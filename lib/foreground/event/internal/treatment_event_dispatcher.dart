@@ -153,7 +153,7 @@ class TreatmentEventDispatcher with Logging {
     }
     if (firstEntry) {
       emitEvent(TreatmentAvailableEvent<BolusWizard>(wizard));
-      if (container.exists(databaseProvider)) {
+      if (container.read(databaseProvider.exists)) {
         unawaited(
           container
               .read(startAcceptedMealFromCalculatorProvider)(wizard)

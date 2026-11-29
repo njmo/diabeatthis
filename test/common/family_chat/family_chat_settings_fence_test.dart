@@ -219,7 +219,7 @@ void main() {
         final raw = sqlite3.open(path);
         raw.execute('DROP TABLE chat_settings_revocations');
         raw.execute('PRAGMA user_version=2');
-        raw.dispose();
+        raw.close();
         fence = SqliteChatGuardFence(NativeDatabase(File(path)));
         expect((await fence.read())['stamp'], 'stamp');
         final next = await fence.nextRegistration();

@@ -5,7 +5,7 @@ import '../../../../core/drift/providers/database_provider.dart';
 
 final mealAddOnBolusContextProvider = StreamProvider.autoDispose
     .family<MealAddOnBolusContext?, int>((ref, mealId) {
-      if (!ref.exists(databaseProvider)) return Stream.value(null);
+      if (!ref.read(databaseProvider.exists)) return Stream.value(null);
       final db = ref.watch(databaseProvider);
       return (db.select(db.meal)..where((row) => row.id.equals(mealId)))
           .watchSingleOrNull()

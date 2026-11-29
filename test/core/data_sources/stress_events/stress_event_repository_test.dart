@@ -195,7 +195,7 @@ void main() {
           raw.execute('ALTER TABLE device_status DROP COLUMN $column');
         }
         raw.execute('PRAGMA user_version = 15');
-        raw.dispose();
+        raw.close();
         final upgraded = DatabaseImpl(NativeDatabase(file));
         try {
           final store = StressEventRepository(upgraded);
@@ -261,7 +261,7 @@ void main() {
         raw.execute('ALTER TABLE device_status DROP COLUMN $column');
       }
       raw.execute('PRAGMA user_version = 14');
-      raw.dispose();
+      raw.close();
       final upgraded = DatabaseImpl(NativeDatabase(file));
       try {
         final store = StressEventRepository(upgraded);

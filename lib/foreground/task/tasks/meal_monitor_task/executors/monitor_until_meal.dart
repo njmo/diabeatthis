@@ -741,7 +741,7 @@ class MonitorUntilMeal extends MealMonitorStateExecutor {
 }
 
 Future<bool> _decisionAlreadyMade(RuntimeContext runtime, int mealId) async {
-  if (!runtime.container.exists(databaseProvider)) return false;
+  if (!runtime.container.read(databaseProvider.exists)) return false;
   final db = runtime.container.read(databaseProvider);
   if (!db.hasOpened) return false;
   final current = await db.mealDao.getMealById(mealId);

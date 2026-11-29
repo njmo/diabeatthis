@@ -19,8 +19,8 @@ void main() {
   }) async {
     final container = ProviderContainer(
       overrides: [
-        mealSummaryControllerProvider.overrideWith(
-          ConfidenceMealController.new,
+        mealSummaryControllerProvider.overrideWith2(
+          (_) => ConfidenceMealController(),
         ),
       ],
     );

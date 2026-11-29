@@ -19,8 +19,8 @@ const mealRequirementRefreshInterval = Duration(seconds: 5);
 
 MealCalculatorRequestController? _calculator(RuntimeContext runtime) {
   final container = runtime.container;
-  if (!container.exists(databaseProvider) &&
-      !container.exists(mealCalculatorRequestControllerProvider)) {
+  if (!container.read(databaseProvider.exists) &&
+      !container.read(mealCalculatorRequestControllerProvider.exists)) {
     return null;
   }
   return container.read(mealCalculatorRequestControllerProvider);
@@ -48,7 +48,7 @@ Future<List<BolusWizard>> waitForMealCarbDeliveries(
   var anchor = first;
   if (required != null &&
       active.updatedAt != null &&
-      runtime.container.exists(databaseProvider)) {
+      runtime.container.read(databaseProvider.exists)) {
     final db = runtime.container.read(databaseProvider);
     if (db.hasOpened && active.updatedAt!.isBefore(first.createdAt)) {
       final persisted = await db.localMirrorDao.getBolusWizardsBetween(
@@ -104,7 +104,7 @@ Future<List<BolusWizard>> _currentUnassignedDeliveries(
   List<BolusWizard> accepted, {
   bool requireUnassigned = true,
 }) async {
-  if (accepted.isEmpty || !runtime.container.exists(databaseProvider)) {
+  if (accepted.isEmpty || !runtime.container.read(databaseProvider.exists)) {
     return accepted;
   }
   final db = runtime.container.read(databaseProvider);
@@ -142,7 +142,7 @@ Future<bool?> commitMealBolusDeliveries(
   List<BolusWizard> accepted,
   String nextStatus,
 ) async {
-  if (!runtime.container.exists(databaseProvider)) return null;
+  if (!runtime.container.read(databaseProvider.exists)) return null;
   final db = runtime.container.read(databaseProvider);
   if (!db.hasOpened) return null;
   final active = meal.activeMeal!;

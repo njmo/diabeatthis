@@ -37,7 +37,7 @@ void main() {
         'CREATE UNIQUE INDEX uq_only_one_open_session ON activity_log(1) WHERE ended_at IS NULL',
       );
       legacy.execute('PRAGMA user_version = 32');
-      legacy.dispose();
+      legacy.close();
 
       final upgraded = DatabaseImpl(NativeDatabase(file));
       addTearDown(upgraded.close);

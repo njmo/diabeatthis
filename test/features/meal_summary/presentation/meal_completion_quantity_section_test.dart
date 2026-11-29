@@ -24,8 +24,8 @@ void main() {
   }) async {
     final container = ProviderContainer(
       overrides: [
-        mealSummaryControllerProvider.overrideWith(
-          CompletionQuantityTestController.new,
+        mealSummaryControllerProvider.overrideWith2(
+          (_) => CompletionQuantityTestController(),
         ),
       ],
     );

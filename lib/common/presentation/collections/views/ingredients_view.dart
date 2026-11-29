@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 
 import '../../../../core/domain/model/ingredient.dart';
 import '../../../../features/ingredients/presentation/widgets/ingredient_list/ingredient_empty_state.dart';

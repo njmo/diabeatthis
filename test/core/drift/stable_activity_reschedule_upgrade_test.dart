@@ -28,7 +28,7 @@ void main() {
       raw.execute('DROP TABLE activity_schedule_exception');
       raw.execute('DROP TABLE activity_occurrence_reschedule');
       raw.execute('PRAGMA user_version=48');
-      raw.dispose();
+      raw.close();
       final upgraded = DatabaseImpl(NativeDatabase(file));
       addTearDown(upgraded.close);
       expect(

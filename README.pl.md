@@ -104,7 +104,7 @@ Przydają się zarówno poprawki kodu, jak i uwagi z codziennego życia z T1D. J
 
 Aplikacja powstaje we **Flutterze i Darcie**. Główną platformą użytkową jest Android; integracje rodzinne i katalog składników mają backend Firebase.
 
-Do pracy lokalnej potrzebujesz Fluttera **3.47+**, Darta **3.12+** oraz środowiska Android:
+Do pracy lokalnej potrzebujesz Fluttera **3.50.1+**, Darta **3.12+** oraz środowiska Android:
 
 ```sh
 flutter pub get

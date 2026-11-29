@@ -177,7 +177,7 @@ void main() {
         raw.execute('ALTER TABLE device_status DROP COLUMN $column');
       }
       raw.execute('PRAGMA user_version = 16');
-      raw.dispose();
+      raw.close();
       final upgraded = DatabaseImpl(NativeDatabase(file));
       try {
         await LocalMirrorWriter(upgraded.localMirrorDao).mirrorTreatments(

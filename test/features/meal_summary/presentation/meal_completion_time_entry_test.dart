@@ -89,8 +89,8 @@ void main() {
       ProviderScope(
         overrides: [
           databaseProvider.overrideWithValue(db),
-          mealSummaryControllerProvider.overrideWith(
-            () => TimeEntryMealController(status),
+          mealSummaryControllerProvider.overrideWith2(
+            (_) => TimeEntryMealController(status),
           ),
         ],
         child: localizedMaterialApp(

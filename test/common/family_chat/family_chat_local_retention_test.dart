@@ -74,7 +74,7 @@ void main() {
         raw.execute('ALTER TABLE chat_outbox DROP COLUMN $column');
       }
       raw.execute('PRAGMA user_version=4');
-      raw.dispose();
+      raw.close();
       db = FamilyChatDatabase(NativeDatabase(file));
       final other = FamilyChatDatabase(NativeDatabase(file));
       try {

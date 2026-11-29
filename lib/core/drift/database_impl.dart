@@ -266,7 +266,10 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
         await customStatement(createIngredientPortionsUnsyncedTrigger);
       }
       if (from < 12) {
-        await m.addColumn(
+        // Before version 9 the table was just created with this column.
+        await addColumnIfMissing(
+          this,
+          m,
           lowTreatmentContext,
           lowTreatmentContext.relatedActivityLogId,
         );
@@ -280,7 +283,8 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
         );
       }
       if (from < 14) {
-        await m.addColumn(ingredient, ingredient.barcode);
+        // Before version 13 the rebuild above already added this column.
+        await addColumnIfMissing(this, m, ingredient, ingredient.barcode);
         await customStatement(
           'CREATE UNIQUE INDEX IF NOT EXISTS ingredient_barcode_unique ON ingredient(barcode) WHERE barcode IS NOT NULL',
         );

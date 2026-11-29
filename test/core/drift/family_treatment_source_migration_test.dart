@@ -55,7 +55,7 @@ Future<File> legacyDatabase(
     }
     raw.execute('PRAGMA user_version=$version');
   } finally {
-    raw.dispose();
+    raw.close();
   }
   return file;
 }
@@ -128,7 +128,7 @@ void main() {
           isEmpty,
         );
       } finally {
-        raw.dispose();
+        raw.close();
       }
     },
   );

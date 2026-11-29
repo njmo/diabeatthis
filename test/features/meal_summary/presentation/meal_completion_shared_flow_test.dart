@@ -41,8 +41,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          mealSummaryControllerProvider.overrideWith(
-            () => SharedCompletionTestController(reportedMeatballs),
+          mealSummaryControllerProvider.overrideWith2(
+            (_) => SharedCompletionTestController(reportedMeatballs),
           ),
           mealCompletionContextProvider(1).overrideWith(
             (ref) async => MealCompletionContext(

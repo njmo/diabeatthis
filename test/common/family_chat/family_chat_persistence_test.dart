@@ -208,7 +208,7 @@ void main() {
         'Draft',
       ]);
       raw.execute('PRAGMA user_version=1');
-      raw.dispose();
+      raw.close();
       final db = FamilyChatDatabase(NativeDatabase(file));
       expect((await db.messages('scope', 'peer')).single['text'], 'Saved');
       expect(

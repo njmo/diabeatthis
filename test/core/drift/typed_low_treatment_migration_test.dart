@@ -94,7 +94,7 @@ void main() {
         legacy.execute(trigger);
       }
       legacy.execute('PRAGMA user_version = 33');
-      legacy.dispose();
+      legacy.close();
 
       db = DatabaseImpl(NativeDatabase(file));
       final migrated = (await db.mealDao.getMealById(low.id))!;

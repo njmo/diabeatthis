@@ -36,8 +36,8 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                mealSummaryControllerProvider.overrideWith(
-                  () => ShortfallGuardController(
+                mealSummaryControllerProvider.overrideWith2(
+                  (_) => ShortfallGuardController(
                     // The second case also proves a positive reported-baseline delta
                     // cannot fall through to the legacy suggestion after suppression.
                     reportedPotatoes: coveredCarbs == null ? 200 : 50,

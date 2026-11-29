@@ -297,7 +297,7 @@ void main() {
         ),
       );
       addTearDown(legacy.dispose);
-      expect(legacy.container.exists(databaseProvider), isFalse);
+      expect(legacy.container.read(databaseProvider.exists), isFalse);
       await FinalizeMealExecutor().execute(
         legacy.runtimeContext,
         MealMonitorContext(
@@ -308,7 +308,7 @@ void main() {
           ),
         ),
       );
-      expect(legacy.container.exists(databaseProvider), isFalse);
+      expect(legacy.container.read(databaseProvider.exists), isFalse);
       expect(
         notifications.scheduledEvents.single.event,
         isA<MealSummaryReminderNotificationEvent>(),
@@ -341,7 +341,7 @@ void main() {
         await lazyDb.close();
       });
       legacy.container.read(databaseProvider);
-      expect(legacy.container.exists(databaseProvider), isTrue);
+      expect(legacy.container.read(databaseProvider.exists), isTrue);
       expect(lazyDb.hasOpened, isFalse);
       await FinalizeMealExecutor().execute(
         legacy.runtimeContext,

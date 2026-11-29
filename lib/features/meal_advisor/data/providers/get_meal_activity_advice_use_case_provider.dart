@@ -15,7 +15,7 @@ final getMealActivityAdviceUseCaseProvider = Provider<GetMealActivityAdviceUseCa
 ) {
   return GetMealActivityAdviceUseCase(
     loadMealTime: (mealId) async {
-      if (!ref.exists(databaseProvider)) return null;
+      if (!ref.read(databaseProvider.exists)) return null;
       final db = ref.read(databaseProvider);
       if (!db.hasOpened) return null;
       final meal = await db.mealDao.getMealById(mealId);
@@ -35,7 +35,7 @@ final getMealActivityAdviceUseCaseProvider = Provider<GetMealActivityAdviceUseCa
       ).startedAt;
     },
     loadWindows: () async {
-      if (!ref.exists(databaseProvider) ||
+      if (!ref.read(databaseProvider.exists) ||
           !ref.read(databaseProvider).hasOpened) {
         return const MealActivityWindows();
       }
@@ -50,7 +50,7 @@ final getMealActivityAdviceUseCaseProvider = Provider<GetMealActivityAdviceUseCa
     loadActivities: (start, end) async {
       // Optional advice uses the active app database; it must not start a
       // separate connection when no meal/history source has been initialized.
-      if (!ref.exists(databaseProvider)) return [];
+      if (!ref.read(databaseProvider.exists)) return [];
       final db = ref.read(databaseProvider);
       if (!db.hasOpened) return [];
       return db.transaction(() async {

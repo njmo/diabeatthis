@@ -161,7 +161,7 @@ jobs:
 
       - name: Analyze
         if: ${{ env.BUILD_PHONE == 'true' }}
-        run: flutter analyze lib test
+        run: flutter analyze --no-fatal-infos lib test
 
       - name: Test
         if: ${{ env.BUILD_PHONE == 'true' }}

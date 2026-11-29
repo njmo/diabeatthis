@@ -6,7 +6,7 @@ import 'planning_repository.dart';
 
 /// Caregiver form scopes override this port with authenticated cloud proposals.
 final planningRepositoryProvider = Provider<PlanningRepository>((ref) {
-  final mode = ref.exists(applicationDeviceModeProvider)
+  final mode = ref.read(applicationDeviceModeProvider.exists)
       ? ref.read(applicationDeviceModeProvider).asData?.value
       : null;
   if (mode == ApplicationDeviceMode.caregiver) {
