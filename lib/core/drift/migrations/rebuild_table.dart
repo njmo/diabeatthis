@@ -15,12 +15,7 @@ Future<void> rebuildTable(
   List<GeneratedColumn> newColumns = const [],
   Map<GeneratedColumn, Expression> columnTransformer = const {},
 }) async {
-  final existing =
-      (await db
-              .customSelect('PRAGMA table_info("${table.actualTableName}")')
-              .get())
-          .map((row) => row.read<String>('name'))
-          .toSet();
+  final existing = await _columnNames(db, table);
   final transformed = columnTransformer.keys.map((column) => column.name);
   final missing = table.$columns.where(
     (column) =>
@@ -29,7 +24,6 @@ Future<void> rebuildTable(
         !newColumns.any((listed) => listed.name == column.name),
   );
   await migrator.alterTable(
-    // ignore: experimental_member_use
     TableMigration(
       table,
       newColumns: [...newColumns, ...missing],
@@ -37,3 +31,25 @@ Future<void> rebuildTable(
     ),
   );
 }
+
+/// Adds [column] unless [table] already has it, for example because an
+/// earlier step created or rebuilt the table from the current definition.
+Future<void> addColumnIfMissing(
+  GeneratedDatabase db,
+  Migrator migrator,
+  TableInfo<Table, dynamic> table,
+  GeneratedColumn column,
+) async {
+  if ((await _columnNames(db, table)).contains(column.name)) return;
+  await migrator.addColumn(table, column);
+}
+
+Future<Set<String>> _columnNames(
+  GeneratedDatabase db,
+  TableInfo<Table, dynamic> table,
+) async =>
+    (await db
+            .customSelect('PRAGMA table_info("${table.actualTableName}")')
+            .get())
+        .map((row) => row.read<String>('name'))
+        .toSet();

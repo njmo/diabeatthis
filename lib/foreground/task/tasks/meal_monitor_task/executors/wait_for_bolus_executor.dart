@@ -73,7 +73,7 @@ class WaitForBolusExecutor extends MealMonitorStateExecutor with Logging {
     MealMonitorContext mealMonitorContext,
   ) async {
     final meal = mealMonitorContext.activeMeal!;
-    if (runtimeContext.container.exists(databaseProvider)) {
+    if (runtimeContext.container.read(databaseProvider.exists)) {
       final db = runtimeContext.container.read(databaseProvider);
       if (db.hasOpened) {
         final current = await db.mealDao.getMealById(meal.id);
@@ -163,7 +163,7 @@ class WaitForBolusExecutor extends MealMonitorStateExecutor with Logging {
     TreatmentAvailableEvent<BolusWizard>? calculatorResponse;
     var latestBolus = runtimeContext.container.read(latestBolusWizardProvider);
     if (latestBolus == null &&
-        runtimeContext.container.exists(databaseProvider)) {
+        runtimeContext.container.read(databaseProvider.exists)) {
       final db = runtimeContext.container.read(databaseProvider);
       if (db.hasOpened) {
         final reference = meal.updatedAt ?? waitingSince;
@@ -181,7 +181,7 @@ class WaitForBolusExecutor extends MealMonitorStateExecutor with Logging {
       }
     }
     if (latestBolus != null &&
-        runtimeContext.container.exists(databaseProvider)) {
+        runtimeContext.container.read(databaseProvider.exists)) {
       final db = runtimeContext.container.read(databaseProvider);
       if (db.hasOpened &&
           await mealBolusWizardAlreadyAssigned(db, latestBolus)) {
@@ -194,9 +194,9 @@ class WaitForBolusExecutor extends MealMonitorStateExecutor with Logging {
       calculatorResponse = TreatmentAvailableEvent<BolusWizard>(latestBolus);
     }
     final hasCalculatorTracker =
-        runtimeContext.container.exists(databaseProvider) ||
-        runtimeContext.container.exists(
-          mealCalculatorRequestControllerProvider,
+        runtimeContext.container.read(databaseProvider.exists) ||
+        runtimeContext.container.read(
+          mealCalculatorRequestControllerProvider.exists,
         );
     BolusReminderSuggestion? suggestion;
     if (hasCalculatorTracker) {
@@ -307,7 +307,7 @@ class WaitForBolusExecutor extends MealMonitorStateExecutor with Logging {
         nextStatus,
       );
       if (committed == false) {
-        if (runtimeContext.container.exists(databaseProvider)) {
+        if (runtimeContext.container.read(databaseProvider.exists)) {
           final current = await runtimeContext.container
               .read(databaseProvider)
               .mealDao

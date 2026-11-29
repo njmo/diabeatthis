@@ -98,7 +98,7 @@ void main() {
       END
     ''');
     legacy.execute('PRAGMA user_version = 51');
-    legacy.dispose();
+    legacy.close();
     final upgraded = DatabaseImpl(NativeDatabase(file));
     addTearDown(upgraded.close);
     expect((await upgraded.mealDao.getMealById(1))!.plannedAt, 1234);

@@ -106,7 +106,7 @@ Code improvements and feedback from everyday life with T1D are both welcome. If 
 
 The app is built with **Flutter and Dart**. Android is the main user platform; family integrations and the ingredient catalog use a Firebase backend.
 
-For local development, you need Flutter **3.47+**, Dart **3.12+** and an Android development environment:
+For local development, you need Flutter **3.50.1+**, Dart **3.12+** and an Android development environment:
 
 ```sh
 flutter pub get

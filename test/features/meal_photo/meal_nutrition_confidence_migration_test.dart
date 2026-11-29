@@ -40,7 +40,7 @@ void main() {
         'ALTER TABLE meal_ingredients DROP COLUMN nutrition_confidence_override',
       );
       legacy.execute('PRAGMA user_version = 46');
-      legacy.dispose();
+      legacy.close();
       final upgraded = DatabaseImpl(NativeDatabase(file));
       final container = ProviderContainer(
         overrides: [databaseProvider.overrideWithValue(upgraded)],

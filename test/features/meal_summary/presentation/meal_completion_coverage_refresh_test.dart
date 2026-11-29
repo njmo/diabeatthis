@@ -34,8 +34,8 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
-                mealSummaryControllerProvider.overrideWith(
-                  () => ShortfallGuardController(reportedPotatoes: 100),
+                mealSummaryControllerProvider.overrideWith2(
+                  (_) => ShortfallGuardController(reportedPotatoes: 100),
                 ),
                 mealCompletionContextProvider(1).overrideWith((ref) async {
                   contextReads++;

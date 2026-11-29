@@ -27,7 +27,7 @@ final mealCalculatorRequestControllerProvider =
       void observeDatabase() {
         if (!ref.mounted ||
             subscription != null ||
-            !ref.exists(databaseProvider)) {
+            !ref.read(databaseProvider.exists)) {
           return;
         }
         final db = ref.read(databaseProvider);
@@ -40,7 +40,7 @@ final mealCalculatorRequestControllerProvider =
       }
 
       MealCalculatorStateUseCase? stateUseCase() {
-        if (!ref.mounted || !ref.exists(databaseProvider)) return null;
+        if (!ref.mounted || !ref.read(databaseProvider.exists)) return null;
         final db = ref.read(databaseProvider);
         return db.hasOpened ? MealCalculatorStateUseCase(db) : null;
       }
@@ -96,7 +96,7 @@ final mealCalculatorRequestControllerProvider =
               );
         },
         onTreatmentSurplus: (id) async {
-          if (!ref.mounted || !ref.exists(databaseProvider)) return;
+          if (!ref.mounted || !ref.read(databaseProvider.exists)) return;
           final db = ref.read(databaseProvider);
           if (db.hasOpened) await recordMealTreatmentSurplus(db, id);
         },

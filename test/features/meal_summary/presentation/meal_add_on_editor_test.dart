@@ -39,8 +39,8 @@ void main() {
             (ref) =>
                 throw StateError('The recording use case owns persistence'),
           ),
-          mealSummaryControllerProvider.overrideWith(
-            AddOnEditorTestController.new,
+          mealSummaryControllerProvider.overrideWith2(
+            (_) => AddOnEditorTestController(),
           ),
           recordMealAddOnUseCaseProvider.overrideWith(
             (ref) => RecordingAddOnUseCase(

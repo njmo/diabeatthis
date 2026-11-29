@@ -4,7 +4,7 @@ The Android release workflow builds signed APKs and app bundles and uploads them
 
 ## Android build toolchain
 
-Both GitHub Actions workflows use Flutter 3.47.0 and Java 17. The project uses Gradle 9.3.1, Android Gradle Plugin 9.1.0, and built-in Kotlin with compiler version 2.4.0. Keep the Flutter version aligned in both workflows when upgrading it.
+Both GitHub Actions workflows use Flutter 3.50.1 and Java 17. The project uses Gradle 9.3.1, Android Gradle Plugin 9.1.0, and built-in Kotlin with compiler version 2.4.0. Keep the Flutter version aligned in both workflows when upgrading it.
 
 Android plugin versions are managed in `android/settings.gradle.kts`, including those used by the local `foreground_power_lock` plugin. Built-in Kotlin is enabled globally in `android/gradle.properties`; neither the app nor the local plugin applies the legacy Kotlin Android plugin. The Kotlin declaration with `apply false` selects the compiler version required by Flutter. The old Android DSL remains enabled for compatibility with Flutter dependencies.
 

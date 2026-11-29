@@ -51,8 +51,8 @@ class BolusReminderHelper with Logging {
     final resolveConsumed =
         consumed &&
         (meal.carbs == null ||
-            runtimeContext.container.exists(databaseProvider) ||
-            runtimeContext.container.exists(consumedProvider));
+            runtimeContext.container.read(databaseProvider.exists) ||
+            runtimeContext.container.read(consumedProvider.exists));
     final consumedMacros = resolveConsumed
         ? await runtimeContext.container.refresh(consumedProvider.future)
         : null;

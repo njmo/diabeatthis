@@ -15,7 +15,7 @@ final mealProgressPlanProvider = StreamProvider.autoDispose
       // The normal meal streams already own the database connection. A standalone
       // presentation of externally supplied meals can still show known stages
       // without opening a second persistence lifecycle just for decoration.
-      if (!ref.exists(databaseProvider)) {
+      if (!ref.read(databaseProvider.exists)) {
         yield mealProgressPlanForStatus(meal.status, addOn: addOn);
         return;
       }

@@ -155,8 +155,8 @@ class ExplicitCorrectionHarness {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          mealSummaryControllerProvider.overrideWith(
-            () => ShortfallGuardController(reportedPotatoes: 300),
+          mealSummaryControllerProvider.overrideWith2(
+            (_) => ShortfallGuardController(reportedPotatoes: 300),
           ),
           mealCompletionContextProvider(1).overrideWith(
             (ref) async => MealCompletionContext(

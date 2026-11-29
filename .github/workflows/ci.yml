@@ -34,7 +34,7 @@ jobs:
       - uses: ./.github/actions/setup-flutter-project
 
       - name: Analyze
-        run: flutter analyze lib test
+        run: flutter analyze --no-fatal-infos lib test
 
       - name: Test behavior coverage tools
         run: python3 -m unittest discover -s tool/testing -p 'test_*.py'

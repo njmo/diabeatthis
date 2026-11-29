@@ -46,7 +46,7 @@ class FinalizeMealExecutor extends MealMonitorStateExecutor with Logging {
       mealMonitorContext.throwIfStopped(runtimeContext);
       var summaryAlreadyConfirmed = false;
       // In-memory legacy workflows have no persisted confirmation to inspect.
-      if (runtimeContext.container.exists(databaseProvider)) {
+      if (runtimeContext.container.read(databaseProvider.exists)) {
         try {
           final db = runtimeContext.container.read(databaseProvider);
           if (db.hasOpened) {

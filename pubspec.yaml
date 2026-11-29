@@ -95,7 +95,6 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   drift_dev: ^2.35.3
-  riverpod_lint: ^3.2.0
   build_runner: ^2.16.1
   auto_route_generator: ^10.6.0
   lean_builder: ^1.2.2

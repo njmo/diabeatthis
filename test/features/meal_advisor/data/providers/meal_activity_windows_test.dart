@@ -27,8 +27,8 @@ void main() {
         await isolated.read(getMealActivityAdviceUseCaseProvider)(mealId: 7),
         isNull,
       );
-      expect(isolated.exists(databaseProvider), isFalse);
-      expect(isolated.exists(sharedPrefsProvider), isFalse);
+      expect(isolated.read(databaseProvider.exists), isFalse);
+      expect(isolated.read(sharedPrefsProvider.exists), isFalse);
     },
   );
 

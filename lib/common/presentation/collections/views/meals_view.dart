@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 
 import '../../../../core/domain/model/meal.dart' as domain;
 import '../../../../features/meals/presentation/widgets/meal_list/meal_card.dart';

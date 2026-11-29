@@ -92,7 +92,7 @@ class WaitForMealBolusDelivery {
           }
 
           requireCurrent();
-          if (runtime.container.exists(databaseProvider)) {
+          if (runtime.container.read(databaseProvider.exists)) {
             final db = runtime.container.read(databaseProvider);
             if (db.hasOpened) {
               final source = wizard.remoteSource == null
@@ -180,7 +180,7 @@ class WaitForMealBolusDelivery {
     bool Function(BolusWizard)? acceptsWizard,
     bool requireRecordedBolus,
   ) async {
-    final db = runtime.container.exists(databaseProvider)
+    final db = runtime.container.read(databaseProvider.exists)
         ? runtime.container.read(databaseProvider)
         : null;
     if (db != null && db.hasOpened) {
@@ -337,7 +337,7 @@ class WaitForMealBolusDelivery {
     BolusWizard wizard,
     ManualBolus? delivery,
   ) async {
-    if (!runtime.container.exists(databaseProvider)) return;
+    if (!runtime.container.read(databaseProvider.exists)) return;
     final db = runtime.container.read(databaseProvider);
     if (!db.hasOpened) return;
     await db.transaction(() async {

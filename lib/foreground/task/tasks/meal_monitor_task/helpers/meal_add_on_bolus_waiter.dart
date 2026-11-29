@@ -36,7 +36,7 @@ class MealAddOnBolusWaiter {
     MealMonitorContext mealContext, {
     required bool remindImmediately,
   }) async {
-    if (!runtime.container.exists(databaseProvider)) return null;
+    if (!runtime.container.read(databaseProvider.exists)) return null;
     final db = runtime.container.read(databaseProvider);
     if (!db.hasOpened) return null;
     final mealId = mealContext.activeMeal!.id;

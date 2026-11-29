@@ -156,7 +156,7 @@ class BolusThenWaitExecutor extends MealMonitorStateExecutor with Logging {
     if (triggeredByUser) {
       waitStartedAt = mealMonitorContext.activeMeal!.updatedAt ?? waitStartedAt;
     }
-    if (runtimeContext.container.exists(databaseProvider) &&
+    if (runtimeContext.container.read(databaseProvider.exists) &&
         runtimeContext.container.read(databaseProvider).hasOpened) {
       final recordedStart = await runtimeContext.container.refresh(
         mealStatusStartedAtProvider(
@@ -176,8 +176,8 @@ class BolusThenWaitExecutor extends MealMonitorStateExecutor with Logging {
     final container = runtimeContext.container;
     final mealId = mealMonitorContext.activeMeal!.id;
     final calculator =
-        container.exists(databaseProvider) ||
-            container.exists(mealCalculatorRequestControllerProvider)
+        container.read(databaseProvider.exists) ||
+            container.read(mealCalculatorRequestControllerProvider.exists)
         ? container.read(mealCalculatorRequestControllerProvider)
         : null;
     Future<bool> publishProgress({DateTime? deadline}) async {
