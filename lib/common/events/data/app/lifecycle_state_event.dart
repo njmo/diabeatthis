@@ -5,7 +5,7 @@ import '../app_event_data.dart';
 part 'lifecycle_state_event.freezed.dart';
 part 'lifecycle_state_event.g.dart';
 
-@Freezed(unionKey: 'type', unionValueCase: FreezedUnionCase.snake)
+@Freezed(unionKey: 'type', unionValueCase: FreezedUnionCase.snake, copyWith: false)
 abstract class LifecycleStateEvent
     with _$LifecycleStateEvent, AppEventData implements ForegroundEvent {
   const LifecycleStateEvent._();

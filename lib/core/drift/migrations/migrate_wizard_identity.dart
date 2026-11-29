@@ -1,18 +1,18 @@
 import 'package:drift/drift.dart';
 
 import '../database_impl.dart';
+import 'rebuild_table.dart';
 
 Future<void> migrateWizardIdentity(DatabaseImpl db, Migrator migrator) async {
   final columns = await db
       .customSelect('PRAGMA table_info(bolus_wizard)')
       .get();
   if (!columns.any((column) => column.read<String>('name') == 'local_id')) {
-    await migrator.alterTable(
-      // ignore: experimental_member_use
-      TableMigration(
-        db.bolusWizard,
-        newColumns: [db.bolusWizard.localId, db.bolusWizard.remoteSource],
-      ),
+    await rebuildTable(
+      db,
+      migrator,
+      db.bolusWizard,
+      newColumns: [db.bolusWizard.localId, db.bolusWizard.remoteSource],
     );
   }
   final index = await db
