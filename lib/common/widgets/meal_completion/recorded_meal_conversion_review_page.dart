@@ -56,6 +56,9 @@ class RecordedMealConversionReviewPage extends HookConsumerWidget {
       },
       [controllers],
     );
+    // Keep the auto-dispose controller alive while this page is open;
+    // otherwise it is disposed during `confirm` and reports a failed save.
+    ref.listen(recordedMealConversionControllerProvider(mealId), (_, _) {});
     final form = useMemoized(GlobalKey<FormState>.new);
     final saving = useState(false);
     final failed = useState(false);

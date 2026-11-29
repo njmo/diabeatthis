@@ -5,7 +5,7 @@ import '../app_event_data.dart';
 part 'dump_logs_event.freezed.dart';
 part 'dump_logs_event.g.dart';
 
-@Freezed(unionKey: 'type', unionValueCase: FreezedUnionCase.snake)
+@Freezed(unionKey: 'type', unionValueCase: FreezedUnionCase.snake, copyWith: false)
 abstract class DumpLogsEvent
     with _$DumpLogsEvent, AppEventData implements ForegroundEvent {
   const DumpLogsEvent._();

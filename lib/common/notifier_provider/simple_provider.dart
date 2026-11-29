@@ -11,11 +11,8 @@ part 'simple_provider.freezed.dart';
 
 @freezed
 class Human with _$Human {
-  @override
   final String name;
-  @override
   final int age;
-  @override
   final int num;
 
   Human({required this.name, required this.age, required this.num});

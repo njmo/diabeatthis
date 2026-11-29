@@ -32,6 +32,7 @@ import 'migrations/migrate_stress_events.dart';
 import 'migrations/migrate_temp_target_operations.dart';
 import 'migrations/migrate_typed_low_treatments.dart';
 import 'migrations/migrate_wizard_identity.dart';
+import 'migrations/rebuild_table.dart';
 import 'seed/seed_standard_portions.dart';
 
 part 'database_impl.g.dart';
@@ -246,10 +247,7 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
         await m.addColumn(deviceStatus, deviceStatus.enactedBasalReceived);
       }
       if (from < 19 || (from >= 20 && from < 23)) {
-        await m.alterTable(
-          // ignore: experimental_member_use
-          TableMigration(mealAdvisorResult),
-        );
+        await rebuildTable(this, m, mealAdvisorResult);
       }
       if (from < 22) {
         await m.addColumn(deviceStatus, deviceStatus.aapsPredictionsJson);
@@ -274,9 +272,11 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
         );
       }
       if (from < 13) {
-        await m.alterTable(
-          // ignore: experimental_member_use
-          TableMigration(ingredient, newColumns: [ingredient.carbsLabelMode]),
+        await rebuildTable(
+          this,
+          m,
+          ingredient,
+          newColumns: [ingredient.carbsLabelMode],
         );
       }
       if (from < 14) {
@@ -289,16 +289,15 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
         await migrateStressEvents(this, m);
       }
       if (from < 17) {
-        await m.alterTable(
-          // ignore: experimental_member_use
-          TableMigration(
-            glucoseReading,
-            newColumns: [
-              glucoseReading.type,
-              glucoseReading.measurementId,
-              glucoseReading.notes,
-            ],
-          ),
+        await rebuildTable(
+          this,
+          m,
+          glucoseReading,
+          newColumns: [
+            glucoseReading.type,
+            glucoseReading.measurementId,
+            glucoseReading.notes,
+          ],
         );
       }
       if (from < 34) {
@@ -401,10 +400,7 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
         (row) => row.read<String>('name') == 'planned_day',
       );
       if (from < 51 || (from == 51 && hasPlannedDay)) {
-        await m.alterTable(
-          // ignore: experimental_member_use
-          TableMigration(lowTreatmentContext),
-        );
+        await rebuildTable(this, m, lowTreatmentContext);
       }
       final hasTreatmentSurplus = mealColumns.any(
         (row) => row.read<String>('name') == 'treatment_surplus',
@@ -418,15 +414,14 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
             );
           }
           // Drift preserves the meal indexes, data and status history triggers.
-          await m.alterTable(
-            // ignore: experimental_member_use
-            TableMigration(
-              meal,
-              newColumns: [
-                meal.plannedDay,
-                if (!hasTreatmentSurplus) meal.treatmentSurplus,
-              ],
-            ),
+          await rebuildTable(
+            this,
+            m,
+            meal,
+            newColumns: [
+              meal.plannedDay,
+              if (!hasTreatmentSurplus) meal.treatmentSurplus,
+            ],
           );
         });
       } else if (from < 53 && !hasTreatmentSurplus) {

@@ -20,7 +20,7 @@ version: 1.0.0+1
 
 environment:
   sdk: ^3.12.0
-  flutter: '>=3.47.0'
+  flutter: '>=3.50.1'
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -33,28 +33,28 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  auto_route: ^10.1.2
+  auto_route: ^11.2.0
   permission_handler: ^12.0.1
   fl_chart: ^1.0.0
-  flutter_riverpod: ^3.0.0
-  hooks_riverpod: ^3.0.3
+  flutter_riverpod: ^3.5.0
+  hooks_riverpod: ^3.5.0
   flutter_hooks:
-  riverpod_annotation: ^3.0.3
+  riverpod_annotation: ^4.0.8
   freezed_annotation: ^3.1.0
-  riverpod_generator: ^3.0.3
+  riverpod_generator: ^4.0.10
   flutter_local_notifications: ^20.0.0
   timezone: ^0.10.1
   google_fonts: ^6.1.0
-  json_annotation: ^4.9.0 # for serilization of the class
+  json_annotation: ^4.12.0 # for serilization of the class
   logger: ^2.3.0
   http: ^1.5.0
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   emoji_picker_flutter: ^4.5.4
-  drift_flutter: ^0.2.7
-  drift: ^2.29.0
-  sqlite3: ^2.9.4
+  drift_flutter: ^0.3.1
+  drift: ^2.35.4
+  sqlite3: ^3.9.2
   path_provider: ^2.0.15
   path: ^1.9.1
   shared_preferences: ^2.2.2
@@ -94,14 +94,13 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  drift_dev: ^2.29.0
-  riverpod_lint: ^3.0.3
-  build_runner: ^2.4.0
-  auto_route_generator: ^10.2.4
-  lean_builder: ^0.1.2
-  custom_lint:
-  freezed: ^3.2.3
-  json_serializable: ^6.11.1
+  drift_dev: ^2.35.3
+  riverpod_lint: ^3.2.0
+  build_runner: ^2.16.1
+  auto_route_generator: ^10.6.0
+  lean_builder: ^1.2.2
+  freezed: ^4.0.1
+  json_serializable: ^6.15.2
   fake_async: ^1.3.3
   shared_preferences_platform_interface: ^2.4.1
 
