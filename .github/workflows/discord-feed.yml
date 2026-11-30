@@ -1,0 +1,39 @@
+name: Discord feed
+
+on:
+  push:
+    branches: [develop]
+  workflow_run:
+    workflows: [CI, Android release, iOS TestFlight, Firebase Hosting, Publish Wiki]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  commits:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Post develop commits
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_COMMITS }}
+        run: python3 .github/scripts/discord_notify.py commits
+
+  ci-failure:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion) &&
+      (github.event.workflow_run.head_branch == 'develop' || startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Post failure to dev-chat
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_CI }}
+        run: python3 .github/scripts/discord_notify.py ci

@@ -336,3 +336,37 @@ jobs:
           prerelease: ${{ env.GITHUB_ONLY_TESTING_RELEASE == 'true' }}
           fail_on_unmatched_files: true
           files: build/release-assets/*
+
+      - name: Announce Android release on Discord
+        if: ${{ env.BUILD_PHONE == 'true' && (env.GITHUB_ONLY_TESTING_RELEASE == 'true' || (env.GOOGLE_PLAY_TRACK != 'internal' && env.GOOGLE_PLAY_RELEASE_STATUS != 'draft')) }}
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_CHANGELOG: ${{ secrets.DISCORD_WEBHOOK_CHANGELOG }}
+          DISCORD_WEBHOOK_BETA: ${{ secrets.DISCORD_WEBHOOK_BETA }}
+        run: |
+          links=()
+          if [[ "$CREATE_GITHUB_RELEASE" == true ]]; then
+            links+=(--link "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME")
+          fi
+          if [[ "$GITHUB_ONLY_TESTING_RELEASE" != true ]]; then
+            links+=(--link "https://play.google.com/apps/testing/pl.diabeatthis.app")
+          fi
+          stage=beta
+          [[ "$GOOGLE_PLAY_TRACK" == production ]] && stage=production
+          python3 .github/scripts/discord_notify.py release android "$RELEASE_VERSION" "$RELEASE_BUILD_NUMBER" \
+            "$RUNNER_TEMP/android-release-notes" --stage "$stage" "${links[@]}"
+
+      - name: Announce Wear OS release on Discord
+        if: ${{ env.RELEASE_WEAR_TO_CLOSED_TEST == 'true' && env.GOOGLE_PLAY_RELEASE_STATUS != 'draft' }}
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_CHANGELOG: ${{ secrets.DISCORD_WEBHOOK_CHANGELOG }}
+          DISCORD_WEBHOOK_BETA: ${{ secrets.DISCORD_WEBHOOK_BETA }}
+        run: |
+          links=()
+          if [[ "$CREATE_GITHUB_RELEASE" == true ]]; then
+            links+=(--link "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME")
+          fi
+          links+=(--link "https://play.google.com/store/apps/details?id=pl.diabeatthis.app")
+          python3 .github/scripts/discord_notify.py release wear "$RELEASE_VERSION" "$((1000000 + RELEASE_BUILD_NUMBER))" \
+            "$RUNNER_TEMP/wear-release-notes" --stage beta "${links[@]}"

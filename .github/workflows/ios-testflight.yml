@@ -343,3 +343,13 @@ jobs:
             distribute_only:true distribute_external:true "groups:$group_id" \
             notify_external_testers:true wait_processing_timeout_duration:1200 \
             "changelog:$changelog"
+
+      - name: Announce TestFlight build on Discord
+        if: ${{ !inputs.build_only && !inputs.internal_only }}
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_CHANGELOG: ${{ secrets.DISCORD_WEBHOOK_CHANGELOG }}
+          DISCORD_WEBHOOK_BETA: ${{ secrets.DISCORD_WEBHOOK_BETA }}
+        run: |
+          python3 .github/scripts/discord_notify.py release ios "$RELEASE_VERSION" "$BUILD_NUMBER" \
+            "$RUNNER_TEMP/ios-release-notes" --stage beta --link "https://testflight.apple.com/join/tkaDcf9a"
