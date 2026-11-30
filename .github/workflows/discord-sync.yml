@@ -1,0 +1,44 @@
+name: Discord sync
+
+# Bug forum threads <-> GitHub issues, release "fixed in" notices and known-issues lists.
+# GitHub-side changes run immediately via issue events; Discord-side changes are picked up by cron.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  issues:
+    types: [opened, closed, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only print what would change"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: discord-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          fetch-tags: true
+
+      - name: Test sync helpers
+        run: python3 -m unittest discover -s .github/scripts -p "test_*.py"
+
+      - name: Sync Discord and GitHub
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: python3 .github/scripts/discord_sync.py $DRY_RUN
