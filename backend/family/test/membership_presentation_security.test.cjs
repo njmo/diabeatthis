@@ -22,7 +22,7 @@ for (const memberId of ['self', 'child']) test(`caregiver unlinks their own memb
   await service.disconnect('parent', {memberId});
   assert.deepEqual((await service.status('parent', {})).members, []);
   assert.deepEqual((await service.status('child', {})).members, []);
-  assert.ok(store.values.get('familyAccounts/child'));
+  assert.ok(store.values.get('users/child/family/current'));
   assert.equal((await service.status('candidate', {})).joinState, 'cancelled');
   await assert.rejects(service.decide('parent', {inviteId: pending.id, approve: true}));
 });

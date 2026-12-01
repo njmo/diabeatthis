@@ -3,6 +3,7 @@ import 'package:diabeatthis/common/auth/google_account.dart';
 import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
 import 'package:diabeatthis/common/family/family_providers.dart';
 import 'package:diabeatthis/common/family_sync/family_planning_controller.dart';
+import 'package:diabeatthis/common/family_sync/family_planning_session_provider.dart';
 import 'package:diabeatthis/common/family_sync/family_planning_view.dart';
 import 'package:diabeatthis/common/family_sync/presentation/family_planning_page.dart';
 import 'package:diabeatthis/common/family_sync/presentation/family_record_page.dart';
@@ -18,7 +19,6 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../helpers/localized_material_app.dart';
 import '../history/nightscout_statistics_fixture.dart';
 import 'caregiver_audit_fixture.dart';
-import 'family_collection_fixtures.dart';
 
 class AuditPlanningPage extends FamilyPlanningPage {
   const AuditPlanningPage({
@@ -42,7 +42,6 @@ class AuditPlanningPageState extends FamilyPlanningPageState {
   @override
   void initState() {
     listeningUid = 'parent';
-    selectedDate = DateTime.fromMillisecondsSinceEpoch(familyRecordTime);
     super.initState();
   }
 }
@@ -62,6 +61,10 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              if (type == 'meal')
+                familyMealHistorySessionProvider.overrideWith(
+                  (ref, uid) => fixture.family,
+                ),
               applicationDeviceModeProvider.overrideWith(
                 (ref) async => ApplicationDeviceMode.caregiver,
               ),
@@ -114,7 +117,8 @@ void main() {
           final card = tester.widget<DashboardActivityCard>(
             find.byType(DashboardActivityCard),
           );
-          expect(card.allowLocalActions, isFalse);
+          expect(card.canControlActivity, isFalse);
+          expect(card.canStopTarget, isFalse);
           expect(card.trailing, isA<IconButton>());
           callback = (card.trailing! as IconButton).onPressed!;
         }

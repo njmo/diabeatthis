@@ -122,6 +122,10 @@ void main() {
       await tester.tap(find.text('Bread child'));
       await tester.pumpAndSettle();
       expect(catalog.gets, 0);
+      await tester.tap(
+        find.text(language.ingredientSelectNamed('Bread child')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text(language.commonSave));
       await tester.pumpAndSettle();
       await tester.tap(find.text(language.mealCompositionAddIngredient));
@@ -134,6 +138,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bread catalog'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text(language.ingredientSelectNamed('Bread catalog')),
+      );
       await tester.pumpAndSettle();
       expect(catalog.gets, 1);
       await tester.tap(find.text(language.commonSave));
@@ -161,6 +169,25 @@ void main() {
         find.widgetWithText(ListTile, language.mealPlanTodayWithoutHour),
       );
       expect(untimedOption.selected, isTrue);
+      final now = DateTime.now();
+      final day = DateTime(now.year, now.month, now.day + 2);
+      final pickDay = find.widgetWithIcon(
+        TextButton,
+        Icons.calendar_month_outlined,
+      );
+      await tester.ensureVisible(pickDay);
+      await tester.tap(pickDay);
+      await tester.pumpAndSettle();
+      tester
+          .widget<CalendarDatePicker>(find.byType(CalendarDatePicker))
+          .onDateChanged(day);
+      await tester.pump();
+      final datePicker = tester.element(find.byType(DatePickerDialog));
+      await tester.tap(
+        find.text(MaterialLocalizations.of(datePicker).okButtonLabel),
+      );
+      await tester.pumpAndSettle();
+
       await tester.tap(find.text(language.mealFlowNextReview));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text(language.mealFlowPlan));
@@ -168,10 +195,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(sent, isNotNull);
       expect(sent!['plannedAt'], isNull);
-      expect(
-        sent!['plannedDay'],
-        DateTime.now().toIso8601String().split('T').first,
-      );
+      expect(sent!['plannedDay'], day.toIso8601String().split('T').first);
       expect(sent!['ingredients'], [
         {
           'ingredientId': 42,

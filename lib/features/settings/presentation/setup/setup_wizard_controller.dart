@@ -14,7 +14,6 @@ import '../../../../common/family/use_cases/create_family_invitation_use_case.da
 import '../../../../common/family/use_cases/disconnect_family_member_use_case.dart';
 import '../../../../common/family/use_cases/simulate_family_pairing_use_case.dart';
 import '../../../../common/family/use_cases/watch_family_members_use_case.dart';
-import '../../../../common/family_chat/domain/family_chat_preferences.dart';
 import '../../../../common/forms/form_submission_controller.dart';
 import '../../../../common/meal_advisor/meal_decision_preferences.dart';
 import '../../../../common/setup/domain/collect_setup_configuration_fields_use_case.dart';
@@ -29,6 +28,7 @@ import '../../../../common/setup/domain/setup_step.dart';
 import '../../../../common/setup/domain/validate_setup_configuration_use_case.dart';
 import '../../../../common/setup/domain/validate_setup_module_use_case.dart';
 import '../../../../core/data_sources/config/data_source_config.dart';
+import '../../../family_chat/domain/family_chat_preferences.dart';
 import 'setup_labels.dart';
 import 'setup_wizard_state.dart';
 
@@ -42,8 +42,8 @@ class SetupWizardController extends ChangeNotifier {
     this.authentication,
     this.permissions,
     this.loadFamilyChatPreferences,
-  }) : familyRepository = familyRepository ?? DemoFamilyPairingRepository(),
-       ownsFamilyRepository = familyRepository == null {
+  }) : _familyRepository = familyRepository ?? DemoFamilyPairingRepository(),
+       _ownsFamilyRepository = familyRepository == null {
     if (isCaregiverOnlyPlatform) state.mode = SetupDeviceMode.caregiver;
     aiSubmission.addListener(changed);
     state.requireGoogleForFamily = authentication != null;
@@ -290,22 +290,21 @@ class SetupWizardController extends ChangeNotifier {
     if (!disposed) changed();
   }
 
-  final FamilyPairingRepository familyRepository;
+  FamilyPairingRepository _familyRepository;
+  FamilyPairingRepository get familyRepository => _familyRepository;
   final SetupConnectionValidator? checkNightscoutConnection;
   bool isValidating = false;
   int configurationRevision = 0;
-  final bool ownsFamilyRepository;
+  bool _ownsFamilyRepository;
   final FamilyManagementContext familyContext;
-  late final createFamilyInvitation = CreateFamilyInvitationUseCase(
-    familyRepository,
-  );
-  late final watchFamilyMembers = WatchFamilyMembersUseCase(familyRepository);
-  late final disconnectFamilyMember = DisconnectFamilyMemberUseCase(
-    familyRepository,
-  );
-  late final simulateFamilyPairing = SimulateFamilyPairingUseCase(
-    familyRepository,
-  );
+  CreateFamilyInvitationUseCase get createFamilyInvitation =>
+      CreateFamilyInvitationUseCase(familyRepository);
+  WatchFamilyMembersUseCase get watchFamilyMembers =>
+      WatchFamilyMembersUseCase(familyRepository);
+  DisconnectFamilyMemberUseCase get disconnectFamilyMember =>
+      DisconnectFamilyMemberUseCase(familyRepository);
+  SimulateFamilyPairingUseCase get simulateFamilyPairing =>
+      SimulateFamilyPairingUseCase(familyRepository);
   bool get canDisconnectFamily =>
       state.signedIn &&
       !state.familyMembersFailed &&
@@ -341,6 +340,33 @@ class SetupWizardController extends ChangeNotifier {
   int invitationRequest = 0;
   int membershipRequest = 0;
 
+  void updateFamilyRepository(FamilyPairingRepository? repository) {
+    if (disposed || identical(repository, _familyRepository)) return;
+    pairingSession++;
+    unawaited(familySubscription?.cancel());
+    familySubscription = null;
+    _disposeOwnedFamilyRepository();
+    _familyRepository = repository ?? DemoFamilyPairingRepository();
+    _ownsFamilyRepository = repository == null;
+    state.pairingInvitation = null;
+    state.generatingInvitation = false;
+    state.invitationFailed = false;
+    state.disconnectingMembers.clear();
+    state.disconnectFailed = false;
+    if (state.signedIn) {
+      refreshFamilyMembers();
+      unawaited(generatePairingInvitation());
+    }
+    changed();
+  }
+
+  void _disposeOwnedFamilyRepository() {
+    final repository = _familyRepository;
+    if (_ownsFamilyRepository && repository is DemoFamilyPairingRepository) {
+      repository.dispose();
+    }
+  }
+
   @override
   void dispose() {
     disposed = true;
@@ -348,10 +374,7 @@ class SetupWizardController extends ChangeNotifier {
     aiSubmission.dispose();
     unawaited(accountSubscription?.cancel());
     unawaited(familySubscription?.cancel());
-    if (ownsFamilyRepository &&
-        familyRepository is DemoFamilyPairingRepository) {
-      (familyRepository as DemoFamilyPairingRepository).dispose();
-    }
+    _disposeOwnedFamilyRepository();
     super.dispose();
   }
 

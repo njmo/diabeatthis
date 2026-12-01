@@ -7,10 +7,10 @@ import 'package:diabeatthis/common/widgets/meal_progress/active_meal_progress_ca
 import 'package:diabeatthis/common/widgets/meal_progress/meal_interruption_dialog.dart';
 import 'package:diabeatthis/core/data/provider/parent_controller_provider.dart';
 import 'package:diabeatthis/core/domain/model/meal.dart';
+import 'package:diabeatthis/features/dashboard/data/providers/dashboard_meals_provider.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/meal_advisor_result_provider.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/time_now_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_activation_guard_provider.dart';
-import 'package:diabeatthis/features/meals/data/providers/meal_database_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_progress_plan_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_status_history_provider.dart';
 import 'package:diabeatthis/features/meals/presentation/widgets/meal_list_today.dart';
@@ -55,7 +55,7 @@ void main() {
           anyMealBlockingActivationProvider.overrideWith(
             (ref) => Stream.value(blockingMeal),
           ),
-          plannedMealsForTodayStreamProvider.overrideWith(
+          dashboardMealsProvider.overrideWith(
             (ref) => Stream.value(meals),
           ),
           if (active != null) ...[

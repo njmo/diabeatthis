@@ -1,13 +1,14 @@
 import 'dart:convert';
 
-import 'package:diabeatthis/common/family_sync/apply_family_plan_use_case.dart';
+import '../../helpers/legacy_apply_family_plan.dart';
 import 'package:diabeatthis/common/family_sync/family_plan_scope.dart';
 import 'package:diabeatthis/common/ingredient_catalog/catalog_ingredient.dart';
 import 'package:diabeatthis/common/ingredient_catalog/ingredient_identity.dart';
 import 'package:diabeatthis/core/domain/model/carbs_label_mode.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
-import 'package:diabeatthis/core/drift/family_sync/family_mirror_outbox.dart';
-import 'package:diabeatthis/core/drift/family_sync/load_family_plan_rows.dart';
+import '../../helpers/family_mirror_outbox.dart';
+import '../../helpers/load_family_plan_rows.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -58,6 +59,73 @@ Future<void> seedPlanIngredient(DatabaseImpl db) => db.customStatement(
   "INSERT INTO ingredient(name,carbs_per_100g,fat_per_100g,fiber_per_100g,protein_per_100g,nutrition_confidence) VALUES('Bread',40,2,3,8,1)",
 );
 void main() {
+  test(
+    'legacy claim fetched before cutover cannot write a meal afterward',
+    () async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      await seedPlanIngredient(db);
+      final claimed = await localPlan(db, 'createMeal');
+      await db.customStatement(
+        'INSERT INTO family_mirror_transport_mode(singleton,typed) VALUES(1,1)',
+      );
+      await expectLater(
+        ApplyFamilyPlanUseCase(db)('child', claimed),
+        throwsStateError,
+      );
+      expect(await db.select(db.meal).get(), isEmpty);
+      expect(
+        await db.customSelect('SELECT 1 FROM family_plan_journal').get(),
+        isEmpty,
+      );
+    },
+  );
+
+  for (final valid in [true, false]) {
+    test(
+      'inline ingredient shares the meal transaction, valid=$valid',
+      () async {
+        final db = DatabaseImpl(NativeDatabase.memory());
+        addTearDown(db.close);
+        final plan = await localPlan(
+          db,
+          'createMeal',
+          values: {
+            'name': 'Lunch with fresh bread',
+            'category': 'lunch',
+            'notes': '',
+            'plannedAt': DateTime.now()
+                .add(const Duration(hours: 2))
+                .millisecondsSinceEpoch,
+            'ingredients': [
+              {
+                'ingredientId': null,
+                'catalogId': null,
+                'catalogRevision': null,
+                'grams': valid ? 100.0 : -1.0,
+                'ingredient': {
+                  'name': 'Fresh bread',
+                  'carbsPer100g': 40,
+                  'fiberPer100g': 2,
+                  'fatPer100g': 2,
+                  'proteinPer100g': 8,
+                  'nutritionConfidence': 1,
+                  'carbsLabelMode': 'eu',
+                  'isReference': false,
+                },
+              },
+            ],
+          },
+        );
+        await ApplyFamilyPlanUseCase(db)('child', plan);
+        expect(await db.select(db.meal).get(), hasLength(valid ? 1 : 0));
+        expect(await db.select(db.ingredient).get(), hasLength(valid ? 1 : 0));
+        final links = await db.select(db.mealIngredients).get();
+        expect(links, hasLength(valid ? 1 : 0));
+        if (valid) expect(links.single.amount, 100);
+      },
+    );
+  }
   test(
     'shared shortcut updates preserve row identity and publish revisions',
     () async {
@@ -128,7 +196,12 @@ void main() {
       final db = DatabaseImpl(NativeDatabase.memory());
       addTearDown(db.close);
       await seedPlanIngredient(db);
-      final day = DateTime.now().toIso8601String().split('T').first;
+      final now = DateTime.now();
+      final day = DateTime(
+        now.year,
+        now.month,
+        now.day + 2,
+      ).toIso8601String().split('T').first;
       final plan = await localPlan(db, 'createMeal');
       final values = plan['values'] as Map<String, dynamic>;
       values['plannedAt'] = null;
@@ -180,8 +253,9 @@ void main() {
       addTearDown(db.close);
       await seedPlanIngredient(db);
       final plan = await localPlan(db, 'createMeal');
-      await db.customStatement(
-        'UPDATE ingredient SET carbs_per_100g=55 WHERE id=1',
+      await db.ingredientDao.writeIngredient(
+        1,
+        IngredientCompanion(carbsPer100g: Value(55)),
       );
       await ApplyFamilyPlanUseCase(db)('child', plan);
       expect(await db.select(db.meal).get(), isEmpty);

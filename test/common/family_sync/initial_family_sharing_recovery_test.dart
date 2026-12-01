@@ -1,8 +1,6 @@
-import 'dart:convert';
 import 'package:diabeatthis/common/auth/google_account.dart';
 import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
 
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
 import 'package:diabeatthis/common/family/family_providers.dart';
 import 'package:diabeatthis/common/family_sync/enable_initial_family_sharing.dart';
 import 'package:diabeatthis/core/data/provider/initial_configuration_provider.dart';
@@ -12,8 +10,6 @@ import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/caregiver/caregiver_configuration_test.dart'
@@ -38,33 +34,22 @@ void main() {
         final auth = CaregiverGoogleRepository(
           const GoogleAccount(uid: 'child'),
         );
-        final transport = AuthenticatedCallableTransport(
-          projectId: 'test',
-          currentUid: () => auth.account?.uid,
-          identity: () async =>
-              CallableIdentity(auth.account!.uid, 'token', 'check'),
-          client: MockClient((request) async {
-            if (scenario == 'offline') throw StateError('Offline');
-            return http.Response(
-              jsonEncode({
-                'result': {
-                  'members': scenario == 'linked'
-                      ? [
-                          {'id': 'parent'},
-                        ]
-                      : [],
-                },
-              }),
-              200,
-            );
-          }),
-        );
         final container = ProviderContainer(
           overrides: [
             sharedPrefsProvider.overrideWith((ref) async => prefs),
             databaseProvider.overrideWithValue(db),
             googleAuthenticationRepositoryProvider.overrideWithValue(auth),
-            authenticatedFamilyTransportProvider.overrideWithValue(transport),
+            familyStatusReaderProvider.overrideWithValue(({expectedUid}) async {
+              expect(expectedUid, 'child');
+              if (scenario == 'offline') throw StateError('Offline');
+              return {
+                'members': scenario == 'linked'
+                    ? [
+                        {'id': 'parent'},
+                      ]
+                    : [],
+              };
+            }),
           ],
         );
         await container.read(enableInitialFamilySharingProvider)();
@@ -101,7 +86,6 @@ void main() {
           scenario == 'unlinked' ? 0 : 1,
         );
         container.dispose();
-        transport.client.close();
         await db.close();
       },
     );

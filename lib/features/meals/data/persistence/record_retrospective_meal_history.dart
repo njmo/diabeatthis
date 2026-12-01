@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../../../common/meal/drift_meal_write_port.dart';
 import '../../../../common/meal/manual_meal_decision.dart';
 import '../../../../core/drift/database_impl.dart';
 import '../../../../core/logger/logger.dart';
@@ -44,16 +45,13 @@ Future<void> recordRetrospectiveMealHistory(
     'MealReviewHistory',
     'Advisor outcome saved: mealId=$mealId, existing=${previous != null}, summarize=$summarize',
   );
+  final writer = DriftMealWritePort(db);
   for (final event in history.entries) {
     if (!summarize && event.key == 'summarized') continue;
     Log.i(
       'MealReviewHistory',
       'Writing status: mealId=$mealId, status=${event.key}, occurredAt=${event.value}',
     );
-    await db.mealDao.updateMealStatus(
-      mealId,
-      event.key,
-      occurredAt: event.value,
-    );
+    await writer.updateMealStatus(mealId, event.key, occurredAt: event.value);
   }
 }

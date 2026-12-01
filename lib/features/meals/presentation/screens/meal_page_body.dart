@@ -36,7 +36,13 @@ class MealPageBody extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final source = presentation ?? PatientMealPreviewController(state);
+    final source =
+        presentation ??
+        MealPreviewController(
+          state,
+          canUseLocalActions: true,
+          showAnalysis: true,
+        );
     final canUseLocalActions = source.canUseLocalActions;
     final chartKey = useMemoized(() => GlobalKey());
     final sharedSelection = useState<DateTime?>(null);

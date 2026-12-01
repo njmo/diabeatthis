@@ -26,9 +26,11 @@ class MealPhotoController extends ChangeNotifier {
     required this.saver,
     this.checkIngredientCreation,
     this.allowIngredientCreation = true,
+    this.canAssignMealPhotoIngredient = true,
     this.validate = const ValidateMealPhotoReviewUseCase(),
   });
   final bool allowIngredientCreation;
+  final bool canAssignMealPhotoIngredient;
   final ProposeMealFromPhotoUseCase propose;
   final MealPhotoMealSaver saver;
   final Future<bool?> Function(MealPhotoReviewItem)? checkIngredientCreation;
@@ -431,6 +433,9 @@ class MealPhotoController extends ChangeNotifier {
   );
 
   void assignProduct(String itemId, MealPhotoCandidate product) {
+    if (!canAssignMealPhotoIngredient) {
+      throw StateError('Ingredient assignment is unavailable for this role');
+    }
     if (state.mode == MealPhotoMode.reference) {
       throw StateError('Whole-plate reference cannot be replaced by a product');
     }

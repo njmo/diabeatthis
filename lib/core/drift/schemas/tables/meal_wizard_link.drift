@@ -16,12 +16,3 @@ CREATE TABLE meal_wizard_link (
   UNIQUE (local_wizard_id),
   UNIQUE (remote_source, remote_wizard_id)
 );
-
--- An invalidated local-only event no longer has an identity to link.
--- Remote-backed links survive mirror deletion via ON DELETE SET NULL.
-CREATE TRIGGER remove_local_only_wizard_links
-BEFORE DELETE ON bolus_wizard
-BEGIN
-  DELETE FROM meal_wizard_link
-  WHERE local_wizard_id = OLD.local_id AND remote_wizard_id IS NULL;
-END;

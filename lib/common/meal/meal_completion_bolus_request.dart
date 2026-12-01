@@ -63,7 +63,8 @@ Future<bool> persistMealCompletionBolusRequest(
     bolusConfirmed: coverage.bolusConfirmed,
     acceptedWizardKeys: previousContext?.acceptedWizardKeys ?? const [],
   );
-  await (db.update(db.meal)..where((row) => row.id.equals(mealId))).write(
+  await db.mealDao.writeMeal(
+    mealId,
     MealCompanion(
       consumptionConfirmedEndedAt: Value(endedAt.millisecondsSinceEpoch),
       addOnBolusContext: Value(pending.encode()),

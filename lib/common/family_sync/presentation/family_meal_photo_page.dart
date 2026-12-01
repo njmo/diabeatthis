@@ -12,7 +12,10 @@ import '../../../features/meal_photo/presentation/screens/meal_photo_review_scre
 import '../../../features/meal_photo/presentation/widgets/meal_photo_capture_step.dart';
 import '../../../features/meal_photo/presentation/widgets/meal_photo_timing_summary.dart';
 import '../../ai/ai_client_providers.dart';
+import '../../app_mode/application_device_mode.dart';
+import '../../app_mode/application_permissions.dart';
 import '../../ingredient_catalog/ingredient_catalog_providers.dart';
+import '../../ingredient_catalog/ingredient_search_normalizer.dart';
 import '../../ingredient_catalog/unified_ingredient_search_use_case.dart';
 import '../../l10n/language.dart';
 import '../../meal/meal_category.dart';
@@ -24,14 +27,22 @@ import 'show_family_ingredient_picker.dart';
 
 /// Shares recognition/review with the child, replacing persistence with a proposal.
 class FamilyMealPhotoPage extends HookConsumerWidget {
-  const FamilyMealPhotoPage({super.key, required this.ingredients});
+  const FamilyMealPhotoPage({
+    super.key,
+    required this.ingredients,
+    this.supportsIngredientDraftWrites = false,
+  });
   final FamilyPhotoIngredientReader ingredients;
+  final bool supportsIngredientDraftWrites;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final category = useState<MealCategory?>(null);
     final planned = useState(DateTime.now().add(const Duration(hours: 1)));
     final catalog = ref.watch(catalogRepositoryProvider);
     final ai = ref.watch(aiPhotoClientProvider);
+    final canAssign = ref
+        .watch(permissionsForRoleProvider(ApplicationDeviceMode.caregiver))
+        .canAssignMealPhotoIngredient;
     final candidates = useMemoized(
       () => CatalogMealPhotoCandidateRepository(
         searchUseCase: UnifiedIngredientSearchUseCase(
@@ -45,7 +56,8 @@ class FamilyMealPhotoPage extends HookConsumerWidget {
     );
     final controller = useMemoized(
       () => MealPhotoController(
-        allowIngredientCreation: false,
+        allowIngredientCreation: supportsIngredientDraftWrites,
+        canAssignMealPhotoIngredient: canAssign,
         propose: ProposeMealFromPhotoUseCase(
           client: LocalLlmMealPhotoRecognitionClient(ai),
           candidates: candidates,
@@ -57,18 +69,29 @@ class FamilyMealPhotoPage extends HookConsumerWidget {
           plannedAt: () => planned.value,
         ),
       ),
-      [candidates, ai],
+      [candidates, ai, supportsIngredientDraftWrites, canAssign],
     );
     useEffect(() => controller.dispose, [controller]);
     useListenable(controller);
     final language = Localizations.localeOf(context).languageCode;
+    // Accepted references are proposed as new child ingredients.
     final allAssigned =
         controller.state.items.isNotEmpty &&
-        controller.state.items.every((item) => item.product != null);
+        controller.state.items.every((item) => item.assigned);
     return MealPhotoReviewScreen(
       controller: controller,
-      allowIngredientCreation: false,
+      allowIngredientCreation: supportsIngredientDraftWrites,
       confirmLabel: context.lang.familyPlanMeal,
+      findReferenceMatches: (name) async {
+        final results = await candidates.search(name, languageCode: language);
+        return results
+            .where(
+              (product) =>
+                  normalizeIngredientSearch(product.name) ==
+                  normalizeIngredientSearch(name),
+            )
+            .toList();
+      },
       canConfirm:
           category.value != null &&
           planned.value.isAfter(DateTime.now()) &&

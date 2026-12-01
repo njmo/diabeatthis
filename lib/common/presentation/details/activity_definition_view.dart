@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import '../../../core/domain/model/activity.dart';
 import '../../../features/activity/presentation/widgets/activity_details_card.dart';
 import '../../l10n/language.dart';
-import '../collections/controllers/activity_logs_controller.dart';
-import '../collections/views/activity_logs_view.dart';
 
 /// Shared definition preview; edit controls belong to the source's page toolbar.
 class ActivityDefinitionView extends StatelessWidget {
@@ -15,7 +13,7 @@ class ActivityDefinitionView extends StatelessWidget {
     this.plans,
   });
   final Activity activity;
-  final ActivityLogsController logs;
+  final Widget logs;
   final Widget? plans;
   @override
   Widget build(BuildContext context) => Column(
@@ -45,7 +43,7 @@ class ActivityDefinitionView extends StatelessWidget {
           style: Theme.of(context).textTheme.titleMedium,
         ),
       ),
-      Expanded(child: ActivityLogsView(controller: logs)),
+      Expanded(child: logs),
     ],
   );
 }

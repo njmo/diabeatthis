@@ -22,12 +22,26 @@ class MealAdvisorResultDao extends DatabaseAccessor<DatabaseImpl>
     return query.getSingleOrNull();
   }
 
+  Future<int> writeResult(int mealId, MealAdvisorResultCompanion changes) =>
+      (update(
+        db.mealAdvisorResult,
+      )..where((row) => row.mealId.equals(mealId))).write(
+        changes.copyWith(
+          updatedAt: Value(
+            (DateTime.now().millisecondsSinceEpoch ~/ 1000) * 1000,
+          ),
+          isSynced: const Value(false),
+        ),
+      );
+
   Future<void> updateAdvisorResultFinalWaitTime(
     int mealId,
     int finalWaitTime,
   ) async {
-    await (update(db.mealAdvisorResult)..where((t) => t.mealId.equals(mealId)))
-        .write(MealAdvisorResultCompanion(finalWaitTime: Value(finalWaitTime)));
+    await writeResult(
+      mealId,
+      MealAdvisorResultCompanion(finalWaitTime: Value(finalWaitTime)),
+    );
   }
 
   Future<int?> getMealAdvisorResultInitialWaitTime(int mealId) async {
@@ -43,9 +57,8 @@ class MealAdvisorResultDao extends DatabaseAccessor<DatabaseImpl>
     required int finalWaitTime,
     required bool waitTimeIgnored,
   }) async {
-    await (update(
-      db.mealAdvisorResult,
-    )..where((t) => t.mealId.equals(mealId))).write(
+    await writeResult(
+      mealId,
       MealAdvisorResultCompanion(
         finalWaitTime: Value(finalWaitTime),
         waitTimeIgnored: Value(waitTimeIgnored),

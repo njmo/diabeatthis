@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:diabeatthis/common/family_chat/application/family_treatment_consumption_recovery.dart';
+import 'package:diabeatthis/features/family_chat/application/family_treatment_consumption_recovery.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

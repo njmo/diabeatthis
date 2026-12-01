@@ -15,6 +15,7 @@ import 'package:diabeatthis/features/ingredients/data/domain/use_cases/update_in
 import 'package:diabeatthis/features/ingredients/data/mappers/ingredient_draft_mapper.dart';
 import 'package:diabeatthis/features/settings/data/database_backup_scope.dart';
 import 'package:diabeatthis/features/settings/data/database_backup_service.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,13 +37,19 @@ CatalogIngredient catalogItem({
   carbsLabelMode: CarbsLabelMode.nonEu,
 );
 
-Future<int> insertLocal(DatabaseImpl db) => db.customInsert(
-  '''
-INSERT INTO ingredient(name,carbs_per_100g,fiber_per_100g,fat_per_100g,protein_per_100g,nutrition_confidence)
-VALUES ('Ryż gotowany', 10, 1, 2, 3, .8)
-''',
-  updates: {db.ingredient},
-);
+Future<int> insertLocal(DatabaseImpl db) async {
+  final row = await db.ingredientDao.add(
+    IngredientCompanion.insert(
+      name: 'Ryż gotowany',
+      carbsPer100g: 10,
+      fiberPer100g: 1,
+      fatPer100g: 2,
+      proteinPer100g: 3,
+      nutritionConfidence: .8,
+    ),
+  );
+  return row!.id;
+}
 
 void main() {
   test(
@@ -175,9 +182,11 @@ void main() {
       final file = File('${directory.path}/test.sqlite');
       final old = DatabaseImpl(NativeDatabase(file));
       final id = await insertLocal(old);
-      await old.customStatement('DROP TRIGGER ingredient_origin_default_local');
       await old.customStatement(
-        'DROP TRIGGER ingredient_catalog_facts_immutable',
+        'DROP TRIGGER IF EXISTS ingredient_origin_default_local',
+      );
+      await old.customStatement(
+        'DROP TRIGGER IF EXISTS ingredient_catalog_facts_immutable',
       );
       await old.customStatement('DROP TABLE ingredient_origin');
       await old.customStatement('PRAGMA user_version = 45');
@@ -196,24 +205,19 @@ void main() {
     },
   );
   test(
-    'finalized origin rejects reassignment and deletion; parent deletion cascades while copy keeps its source snapshot',
+    'finalized origin rejects reassignment; parent deletion cascades while copy keeps its source snapshot',
     () async {
       final db = DatabaseImpl(NativeDatabase.memory());
       addTearDown(db.close);
       final store = DriftSelectedCatalogIngredientStore(db);
       final mirror = await store.mirror(catalogItem());
       final copy = await store.copyAsLocal(catalogItem());
-      await expectLater(
-        db.customStatement(
-          "UPDATE ingredient_origin SET source_revision = 'tampered' WHERE ingredient_id = $mirror",
+      expect(
+        await db.ingredientDao.finalizeOrigin(
+          mirror,
+          const IngredientOriginCompanion(sourceRevision: Value('tampered')),
         ),
-        throwsException,
-      );
-      await expectLater(
-        db.customStatement(
-          'DELETE FROM ingredient_origin WHERE ingredient_id = $mirror',
-        ),
-        throwsException,
+        0,
       );
       await db.customStatement('DELETE FROM ingredient WHERE id = $mirror');
       expect(await store.findLocalId(catalogItem().identity), isNull);
@@ -259,12 +263,6 @@ void main() {
         throwsStateError,
       );
       expect(await store.findLocalId(catalogItem().identity), id);
-      await expectLater(
-        db.customStatement(
-          'DELETE FROM ingredient_origin WHERE ingredient_id = $id',
-        ),
-        throwsException,
-      );
     },
   );
 
@@ -295,7 +293,7 @@ void main() {
   );
 
   test(
-    'catalog write boundary and database reject edits; explicit copy remains editable with durable source facts',
+    'catalog use case and DAO reject edits; explicit copy remains editable with durable source facts',
     () async {
       final db = DatabaseImpl(NativeDatabase.memory());
       final container = ProviderContainer(
@@ -315,10 +313,11 @@ void main() {
         throwsStateError,
       );
       await expectLater(
-        db.customStatement(
-          'UPDATE ingredient SET carbs_per_100g = 50 WHERE id = $id',
+        db.ingredientDao.writeIngredient(
+          id,
+          const IngredientCompanion(carbsPer100g: Value(50)),
         ),
-        throwsException,
+        throwsStateError,
       );
       expect((await db.ingredientDao.getIngredientById(id)).carbsPer100g, 28);
       final copiedId = await container.read(

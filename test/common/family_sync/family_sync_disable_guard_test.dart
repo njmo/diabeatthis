@@ -7,7 +7,9 @@ import 'package:diabeatthis/common/family/family_pairing_member.dart';
 import 'package:diabeatthis/common/family/family_providers.dart';
 import 'package:diabeatthis/common/family/family_status.dart';
 import 'package:diabeatthis/common/family_sync/presentation/family_sync_page.dart';
+import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +39,13 @@ void main() {
     'sync cannot be disabled on loading paired or failed family status; stale actions recheck',
     (tester) async {
       final statuses = StreamController<FamilyStatus>.broadcast();
+      final db = DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      await tester.runAsync(
+        () => db.customStatement(
+          "UPDATE family_sync_identity SET enabled=1, owner_uid='child'",
+        ),
+      );
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -49,9 +58,7 @@ void main() {
             secureFamilyStatusProvider.overrideWith(
               (ref, uid) => statuses.stream,
             ),
-            databaseProvider.overrideWith(
-              (ref) => throw StateError('A blocked toggle must not write'),
-            ),
+            databaseProvider.overrideWithValue(db),
           ],
           child: localizedMaterialApp(home: const GuardedSyncTestPage()),
         ),
@@ -87,6 +94,12 @@ void main() {
       oldToggle(false);
       await tester.pump();
       expect(tester.takeException(), isNull);
+      final identity = await tester.runAsync(
+        () => db
+            .customSelect('SELECT enabled FROM family_sync_identity')
+            .getSingle(),
+      );
+      expect(identity?.read<int>('enabled'), 1);
       statuses.addError(StateError('Offline'));
       await tester.pumpAndSettle();
       expect(

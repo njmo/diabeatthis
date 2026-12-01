@@ -52,7 +52,7 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
               body: MealPageBody.controlled(
-                controller: CaregiverMealPreviewController(
+                controller: MealPreviewController(
                   state.copyWith(analysis: data!),
                   showAnalysis: true,
                 ),
@@ -189,7 +189,7 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: MealPageBody.controlled(
-              controller: CaregiverMealPreviewController(
+              controller: MealPreviewController(
                 state.copyWith(analysis: data),
                 showAnalysis: true,
               ),

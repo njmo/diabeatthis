@@ -2,13 +2,16 @@ import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../common/activity/insert_activity_session.dart';
 import '../../../../common/notifications/scoped_notification_cancellation.dart';
+import '../../../../core/domain/model/upcoming_activity.dart';
 import '../../../../core/drift/database_impl.dart';
 import '../../../../core/drift/providers/database_provider.dart';
 import '../../../../core/notifications/domain/models/notification_event_type.dart';
 import '../../../../core/notifications/domain/models/notification_key.dart';
 import '../../../../core/notifications/providers/notifications_controller_provider.dart';
 import '../../domain/activity_schedule_time.dart';
+import '../providers/activity_provider.dart';
 
 final activityScheduleServiceProvider = Provider<ActivityScheduleService>(
   (ref) => ActivityScheduleService(
@@ -45,12 +48,99 @@ final activityOccurrencesProvider = StreamProvider((ref) {
   )..orderBy([(row) => OrderingTerm.asc(row.startedAt)])).watch();
 });
 
+final localUpcomingActivitiesProvider =
+    Provider.autoDispose<AsyncValue<List<UpcomingActivity>>>((ref) {
+      final occurrences = ref.watch(activityOccurrencesProvider);
+      final reschedules = {
+        for (final row in ref.watch(activityReschedulesProvider).value ?? [])
+          row.occurrenceId: row,
+      };
+      final names = {
+        for (final row in ref.watch(activityListStreamProvider).value ?? [])
+          row.id: row.name,
+      };
+      return occurrences.whenData(
+        (rows) => [
+          for (final row in rows)
+            (
+              id: row.id,
+              activityId: row.activityId,
+              startedAt: row.startedAt,
+              status: row.status,
+              recurring: row.scheduleId != null,
+              durationMinutes: row.durationMinutes,
+              originalStartedAt: reschedules[row.id]?.originalStartedAt,
+              activityLogId: row.activityLogId,
+              notificationRevision:
+                  reschedules[row.id]?.notificationRevision ?? 0,
+              name: names[row.activityId],
+            ),
+        ],
+      );
+    });
+
+enum ActivityOccurrenceChange { confirm, skip, move }
+
 class ActivityScheduleService {
   const ActivityScheduleService(this.db, {this.cancelConfirmation});
   final DatabaseImpl db;
   final Future<void> Function(int occurrenceId)? cancelConfirmation;
 
-  Future<void> save({
+  Future<bool> changeOccurrence(
+    int id,
+    ActivityOccurrenceChange change, {
+    DateTime? start,
+    int? expectedStartedAt,
+    int? expectedRevision,
+  }) async {
+    switch (change) {
+      case ActivityOccurrenceChange.confirm:
+        return await confirm(
+              id,
+              expectedStartedAt: expectedStartedAt,
+              expectedRevision: expectedRevision,
+            ) !=
+            null;
+      case ActivityOccurrenceChange.skip:
+        return _skip(
+          id,
+          expectedStartedAt: expectedStartedAt,
+          expectedRevision: expectedRevision,
+        );
+      case ActivityOccurrenceChange.move:
+        if (start == null) throw ArgumentError.notNull('start');
+        await move(
+          id,
+          start,
+          expectedStartedAt: expectedStartedAt,
+          expectedRevision: expectedRevision,
+        );
+        return true;
+    }
+  }
+
+  Future<void> recordOccurrenceHistory(
+    int occurrenceId, {
+    required Future<int?> Function() saveActivity,
+  }) => db.transaction(() async {
+    final current = await (db.select(
+      db.activityOccurrence,
+    )..where((row) => row.id.equals(occurrenceId))).getSingleOrNull();
+    if (current == null || !['missed', 'pending'].contains(current.status)) {
+      return;
+    }
+    final logId = await saveActivity();
+    await (db.update(
+      db.activityOccurrence,
+    )..where((row) => row.id.equals(occurrenceId))).write(
+      ActivityOccurrenceCompanion(
+        status: const Value('recorded'),
+        activityLogId: Value(logId),
+      ),
+    );
+  });
+
+  Future<int> save({
     int? id,
     required int activityId,
     required Set<int> weekdays,
@@ -72,7 +162,7 @@ class ActivityScheduleService {
         (validUntil != null && validUntil.isBefore(validFrom))) {
       throw ArgumentError('Invalid activity schedule');
     }
-    await db.transaction(() async {
+    return db.transaction(() async {
       if (id != null) await clearFuture(id);
       final days = weekdays.toList()..sort();
       final row = ActivityScheduleCompanion.insert(
@@ -85,15 +175,63 @@ class ActivityScheduleService {
         validFrom: validFrom.millisecondsSinceEpoch,
         validUntil: Value(validUntil?.millisecondsSinceEpoch),
       );
-      if (id == null) {
-        await db.into(db.activitySchedule).insert(row);
-      } else {
+      final savedId = id ?? await db.into(db.activitySchedule).insert(row);
+      if (id != null) {
         await (db.update(
           db.activitySchedule,
         )..where((r) => r.id.equals(id))).write(row);
       }
       await refresh();
+      return savedId;
     });
+  }
+
+  /// Replaces an existing recurring rule from now on and regenerates its
+  /// future sessions. Execution history and current sessions are retained;
+  /// the enabled flag is unchanged. Returns the IDs of removed future
+  /// occurrences so callers can cancel their confirmation notifications.
+  Future<List<int>> update(
+    int id, {
+    required Set<int> weekdays,
+    required int startMinute,
+    required int? durationMinutes,
+    required String mode,
+    required DateTime validFrom,
+    DateTime? validUntil,
+    int previousDayMinute = 19 * 60,
+  }) async {
+    final removed = await db.transaction(() async {
+      final rule = await (db.select(
+        db.activitySchedule,
+      )..where((r) => r.id.equals(id))).getSingleOrNull();
+      if (rule == null) throw StateError('Activity schedule missing');
+      final affected =
+          await (db.select(db.activityOccurrence)..where(
+                (r) =>
+                    r.scheduleId.equals(id) &
+                    r.status.equals('deleted').not() &
+                    r.startedAt.isBiggerThanValue(
+                      clock.now().millisecondsSinceEpoch,
+                    ),
+              ))
+              .get();
+      await save(
+        id: id,
+        activityId: rule.activityId,
+        weekdays: weekdays,
+        startMinute: startMinute,
+        durationMinutes: durationMinutes,
+        mode: mode,
+        previousDayMinute: previousDayMinute,
+        validFrom: validFrom,
+        validUntil: validUntil,
+      );
+      return [for (final row in affected) row.id];
+    });
+    for (final occurrenceId in removed) {
+      await cancelConfirmation?.call(occurrenceId);
+    }
+    return removed;
   }
 
   Future<void> setEnabled(ActivityScheduleData rule, bool enabled) async {
@@ -281,6 +419,20 @@ class ActivityScheduleService {
     bool fromNotification = false,
     int? expectedStartedAt,
     int? expectedRevision,
+  }) async {
+    await _skip(
+      id,
+      fromNotification: fromNotification,
+      expectedStartedAt: expectedStartedAt,
+      expectedRevision: expectedRevision,
+    );
+  }
+
+  Future<bool> _skip(
+    int id, {
+    bool fromNotification = false,
+    int? expectedStartedAt,
+    int? expectedRevision,
   }) => db
       .transaction(() async {
         final row = await (db.select(
@@ -308,6 +460,7 @@ class ActivityScheduleService {
       })
       .then((changed) async {
         if (changed) await cancelConfirmation?.call(id);
+        return changed;
       });
 
   /// Keep the occurrence key as a tombstone so recurring refresh cannot recreate it.
@@ -383,32 +536,50 @@ class ActivityScheduleService {
     await (db.delete(db.activitySchedule)..where((r) => r.id.equals(id))).go();
   });
 
-  Future<void> planOnce({
+  Future<ActivityOccurrenceData> planOnce({
     required int activityId,
     required DateTime start,
     required int? durationMinutes,
-  }) async {
-    if (!start.isAfter(clock.now()) ||
-        (durationMinutes != null && durationMinutes <= 0)) {
-      throw ArgumentError('Invalid planned activity');
+    bool allowInProgress = false,
+  }) => db.transaction(() async {
+    if (durationMinutes != null && durationMinutes <= 0) {
+      throw ArgumentError('Invalid planned activity duration');
     }
-    await db.transaction(() async {
-      final id = await db
-          .into(db.activityOccurrence)
-          .insert(
-            ActivityOccurrenceCompanion.insert(
+    final now = clock.now();
+    final hasStarted = !start.isAfter(now);
+    if (hasStarted) {
+      final activity = await db.activityDao.getActivityById(activityId);
+      final effectiveDuration = durationMinutes ?? activity.durationMinutes;
+      if (!allowInProgress ||
+          (effectiveDuration != null &&
+              !start.add(Duration(minutes: effectiveDuration)).isAfter(now))) {
+        throw ArgumentError('The planned activity cannot be started');
+      }
+    }
+    final log = hasStarted
+        ? await insertActivitySession(db, activityId: activityId, start: start)
+        : await db.activityDao.insertActivityLog(
+            ActivityLogCompanion.insert(
               activityId: activityId,
               startedAt: start.millisecondsSinceEpoch,
-              durationMinutes: Value(durationMinutes),
-              confirmationMode: 'automatic',
-              actionAt: start
-                  .subtract(activityPreparationLeadTime)
-                  .millisecondsSinceEpoch,
             ),
           );
-      await confirm(id);
-    });
-  }
+    return db
+        .into(db.activityOccurrence)
+        .insertReturning(
+          ActivityOccurrenceCompanion.insert(
+            activityId: activityId,
+            startedAt: start.millisecondsSinceEpoch,
+            durationMinutes: Value(durationMinutes),
+            confirmationMode: 'automatic',
+            actionAt: start
+                .subtract(activityPreparationLeadTime)
+                .millisecondsSinceEpoch,
+            status: const Value('planned'),
+            activityLogId: Value(log.id),
+          ),
+        );
+  });
 
   Future<void> move(
     int id,

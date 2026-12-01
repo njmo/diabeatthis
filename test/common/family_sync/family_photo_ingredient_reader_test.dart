@@ -1,13 +1,35 @@
-import 'dart:convert';
-
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
 import 'package:diabeatthis/common/family_sync/child_ingredient_search_repository.dart';
 import 'package:diabeatthis/common/family_sync/photo/family_photo_ingredient_reader.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
+
+import '../../helpers/test_child_ingredient_reader.dart';
 
 void main() {
+  test('typed photo review rejects a changed published ingredient', () async {
+    var carbs = 12;
+    Map<String, dynamic> ingredient() => {
+      'kind': 'ingredients',
+      'id': '2',
+      'payload': {
+        'id': 2,
+        'name': 'Bread',
+        'carbs_per_100g': carbs,
+        'fat_per_100g': 1,
+        'protein_per_100g': 2,
+        'fiber_per_100g': 3,
+      },
+    };
+    final reader = FamilyPhotoIngredientReader.published(
+      readCatalog: () async => [ingredient()],
+      readIngredient: (_) async => ingredient(),
+      isCurrent: () => true,
+    );
+    expect(await reader.search('Bread'), hasLength(1));
+    await reader.verifyReviewedIngredients({2});
+    carbs = 14;
+    await expectLater(reader.verifyReviewedIngredients({2}), throwsStateError);
+  });
+
   test(
     'photo search only loads versions for selected child ingredients',
     () async {
@@ -26,35 +48,19 @@ void main() {
           'fiber_per_100g': 3,
         },
       };
-      final transport = AuthenticatedCallableTransport(
-        client: MockClient((request) async {
-          expect(
-            request.url.pathSegments.last,
-            'searchFamilyMirrorIngredients',
-          );
-          final data = (jsonDecode(request.body) as Map)['data'] as Map;
-          requests.add(Map<String, dynamic>.from(data));
-          final id = data['ingredientDetailsId'] as int?;
-          return http.Response(
-            jsonEncode({
-              'result': {
-                'ownerUid': 'child',
-                'sourceId': source,
-                'records': id == null
-                    ? [ingredient(1), ingredient(2)]
-                    : [ingredient(id)],
-              },
-            }),
-            200,
-          );
-        }),
-        projectId: 'test',
-        currentUid: () => 'parent',
-        identity: () async => const CallableIdentity('parent', 'token', 'app'),
-      );
       final reader = FamilyPhotoIngredientReader(
         ChildIngredientSearchRepository(
-          transport: transport,
+          reader: TestChildIngredientReader(
+            source: () => source,
+            onPrefix: (prefix, after) {
+              requests.add({'prefix': prefix});
+              return [ingredient(1), ingredient(2)];
+            },
+            onEntity: (kind, id) {
+              requests.add({'kind': kind, 'id': id});
+              return ingredient(id as int);
+            },
+          ),
           caregiverUid: 'parent',
           childUid: 'child',
           isCurrent: () => true,
@@ -66,16 +72,23 @@ void main() {
       expect(await reader.search('Bread'), hasLength(2));
       expect((await reader.get(2)).carbsPer100g, 12);
       expect(requests, [
-        {'query': 'Bread'},
+        {'prefix': 'bread'},
       ]);
-      expect(await reader.baseRows({}), isEmpty);
-      expect((await reader.baseRows({2})).single['revision'], 4);
-      expect(requests.last, {'ingredientDetailsId': 2});
+      await reader.verifyReviewedIngredients({3});
+      expect(requests, hasLength(1));
+      await reader.verifyReviewedIngredients({2});
+      expect(requests.last, {'kind': 'ingredients', 'id': 2});
       carbs = 14;
-      await expectLater(reader.baseRows({2}), throwsStateError);
+      await expectLater(
+        reader.verifyReviewedIngredients({2}),
+        throwsStateError,
+      );
       carbs = 12;
       source = 'another-source';
-      await expectLater(reader.baseRows({2}), throwsStateError);
+      await expectLater(
+        reader.verifyReviewedIngredients({2}),
+        throwsStateError,
+      );
     },
   );
 }

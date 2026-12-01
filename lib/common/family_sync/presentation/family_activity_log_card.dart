@@ -8,35 +8,18 @@ import '../../../features/dashboard/presentation/widgets/dashboard_activity_card
 import '../../l10n/language.dart';
 import '../../presentation/widgets/activity_log_card.dart';
 
-/// Cloud adapter; rendering is shared with the child's local history.
 class FamilyActivityLogCard extends ConsumerWidget {
-  const FamilyActivityLogCard({
-    super.key,
-    required this.payload,
-    required this.name,
-    this.durationMinutes,
-    this.onOpen,
-  });
-  final Map payload;
-  final String name;
-  final int? durationMinutes;
+  const FamilyActivityLogCard({super.key, required this.activity, this.onOpen});
+  final ActivityLogSummaryData activity;
   final VoidCallback? onOpen;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (payload['ended_at'] == null) {
+    if (activity.endedAt == null) {
       return DashboardActivityCard(
-        activity: ActivityLogSummaryData(
-          id: payload['id'] as int,
-          activityName: name,
-          activityId: payload['activity_id'] as int,
-          startedAt: DateTime.fromMillisecondsSinceEpoch(
-            payload['started_at'] as int,
-          ),
-          endedAt: null,
-          durationMinutes: durationMinutes,
-        ),
+        activity: activity,
         now: ref.watch(timeNowProvider).value ?? DateTime.now(),
-        allowLocalActions: false,
+        canControlActivity: false,
+        canStopTarget: false,
         trailing: onOpen == null
             ? null
             : IconButton(
@@ -52,23 +35,17 @@ class FamilyActivityLogCard extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Text(
-            DateFormat.yMd(context.lang.localeName).format(
-              DateTime.fromMillisecondsSinceEpoch(
-                payload['started_at'] as int,
-              ).toLocal(),
-            ),
+            DateFormat.yMd(
+              context.lang.localeName,
+            ).format(activity.startedAt.toLocal()),
           ),
         ),
         ActivityLogCard(
-          name: name,
-          startedAt: DateTime.fromMillisecondsSinceEpoch(
-            payload['started_at'] as int,
-          ),
-          endedAt: payload['ended_at'] == null
-              ? null
-              : DateTime.fromMillisecondsSinceEpoch(payload['ended_at'] as int),
+          name: activity.activityName,
+          startedAt: activity.startedAt,
+          endedAt: activity.endedAt,
           onTap: onOpen,
-          notes: payload['notes'] as String?,
+          notes: activity.notes,
         ),
       ],
     );

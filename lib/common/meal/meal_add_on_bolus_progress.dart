@@ -119,7 +119,8 @@ Future<MealAddOnBolusContext?> acceptMealAddOnBolus(
     localWizardId: storedWizard.localId,
     relationType: current.bolusConfirmed ? 'continuation' : 'initial',
   );
-  await (db.update(db.meal)..where((row) => row.id.equals(mealId))).write(
+  await db.mealDao.writeMeal(
+    mealId,
     MealCompanion(addOnBolusContext: Value(updated.encode())),
   );
   return updated;
@@ -171,7 +172,8 @@ Future<MealAddOnBolusContext?> reconcileMealAddOnBolusProgress(
         awaitingBolus: remaining > 0,
         bolusConfirmed: coverage.bolusConfirmed,
       );
-      await (db.update(db.meal)..where((row) => row.id.equals(mealId))).write(
+      await db.mealDao.writeMeal(
+        mealId,
         MealCompanion(addOnBolusContext: Value(context.encode())),
       );
     }
@@ -215,7 +217,8 @@ Future<MealAddOnBolusContext?> reconcileMealAddOnBolusProgress(
     bolusConfirmed: coverage.bolusConfirmed,
   );
   if (updated.encode() != pending.encode()) {
-    await (db.update(db.meal)..where((row) => row.id.equals(mealId))).write(
+    await db.mealDao.writeMeal(
+      mealId,
       MealCompanion(addOnBolusContext: Value(updated.encode())),
     );
   }

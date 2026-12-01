@@ -3,8 +3,8 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:diabeatthis/app/providers/app_lifecycle_state_provider.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/notifications/family_chat_presenter_provider.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/notifications/family_chat_presenter_provider.dart';
 import 'package:diabeatthis/core/notifications/controllers/local_notifications_controller.dart';
 import 'package:diabeatthis/core/notifications/domain/events/family_chat_notification.dart';
 import 'package:diabeatthis/core/notifications/domain/models/notification_action_type.dart';
@@ -131,8 +131,6 @@ void main() {
       final actions = details.actions!;
       expect(actions.map((action) => action.id), [
         NotificationActionType.familyChatConsume.toDarwinString(),
-        NotificationActionType.familyChatTreatmentUnavailable.toDarwinString(),
-        NotificationActionType.familyChatTreatmentFeelsWell.toDarwinString(),
       ]);
       expect(actions.last.allowGeneratedReplies, isFalse);
       expect(actions.last.inputs, isEmpty);
@@ -632,8 +630,7 @@ void main() {
             });
             expect(
               actionId,
-              NotificationActionType.familyChatTreatmentUnavailable
-                  .toDarwinString(),
+              NotificationActionType.familyChatConsume.toDarwinString(),
             );
             expect(input, isNull);
             expect(
@@ -657,7 +654,7 @@ void main() {
         action: banner.actions.singleWhere(
           (action) =>
               action.type ==
-              NotificationActionType.familyChatTreatmentUnavailable,
+              NotificationActionType.familyChatConsume,
         ),
       );
 

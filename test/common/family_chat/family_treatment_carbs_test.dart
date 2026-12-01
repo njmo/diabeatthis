@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:diabeatthis/common/family_chat/domain/family_treatment_carbs.dart';
 import 'package:diabeatthis/common/meal/low_treatment_delivery_carbs.dart';
+import 'package:diabeatthis/features/family_chat/domain/family_treatment_carbs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

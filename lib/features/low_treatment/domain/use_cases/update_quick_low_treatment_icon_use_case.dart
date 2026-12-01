@@ -38,10 +38,10 @@ class UpdateQuickLowTreatmentIconUseCase {
     final images = _session(path);
     try {
       await images.save(() async {
-        final count =
-            await (db.update(db.ingredient)
-                  ..where((row) => row.id.equals(ingredientId)))
-                .write(IngredientCompanion(iconAssetPath: Value(path)));
+        final count = await db.ingredientDao.writeIngredient(
+          ingredientId,
+          IngredientCompanion(iconAssetPath: Value(path)),
+        );
         if (count != 1) throw StateError('Ingredient not found');
       });
     } finally {

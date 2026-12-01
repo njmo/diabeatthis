@@ -3,19 +3,21 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {MemoryStore} = require('./memory_store.cjs');
 const {createDecisionNotifications} = require('../common/decision_notifications.cjs');
+const {requestPath, epoch, decisionRequest, useFirestoreTimestamps} = require('./support/decision_request_fixture.cjs');
 
 function fixture() {
   const store = new MemoryStore();
+  useFirestoreTimestamps(store);
   const messages = [];
-  const service = createDecisionNotifications({store, now: () => 1000, messaging: {sendEachForMulticast: async message => messages.push(message)}});
+  let time = 1000;
+  const service = createDecisionNotifications({store, now: () => time, messaging: {sendEachForMulticast: async message => messages.push(message)}});
   const put = (path, value) => store.values.set(path, value);
-  put('userMirrors/child/mealDecisions/request', {familyId:'family', status:'open', deadline:3000, declinedUids:[]});
+  put(requestPath, decisionRequest());
   put('families/family', {childUid:'child', memberUids:['child','carer'], managerUids:['carer']});
-  put('familyAccounts/carer', {familyId:'family', role:'managingCaregiver'});
+  put('users/carer/family/current', {familyId:'family', role:'managingCaregiver'});
   put('families/family/members/carer', {role:'managingCaregiver'});
-  put('familyMealDecisionPreferences/carer', {enabled:true});
-  put('familyMealDecisionPreferences/carer/devices/a', {token:'device-token'});
-  return {store, service, messages, job: {childUid:'child', recipientUid:'carer', requestId:'request'}};
+  put('familyPushDevices/carer/slots/0', {familyId: 'family', epoch, decisionPush: true, token: 'device-token'});
+  return {store, service, messages, setTime: value => {time = value;}, job: {familyId:'family', childUid:'child', recipientUid:'carer', requestId:'request'}};
 }
 
 test('sends only opaque ID, bounds TTL, and ignores duplicate jobs', async () => {
@@ -29,13 +31,13 @@ test('sends only opaque ID, bounds TTL, and ignores duplicate jobs', async () =>
 
 test('rechecks current membership, opt-in, deadline and request state', async () => {
   for (const [path, value] of [
-    ['familyMealDecisionPreferences/carer',{enabled:false}],
-    ['familyAccounts/carer',{familyId:'other',role:'managingCaregiver'}],
+    ['familyPushDevices/carer/slots/0',{familyId:'family', epoch, decisionPush:false, token:'device-token'}],
+    ['users/carer/family/current',{familyId:'other',role:'managingCaregiver'}],
     ['families/family/members/carer',{role:'child'}],
     ['families/family',{childUid:'child', memberUids:['child'], managerUids:[]}],
-    ['userMirrors/child/mealDecisions/request',{familyId:'family', status:'open',deadline:1000}],
-    ['userMirrors/child/mealDecisions/request',{familyId:'family', status:'responded',deadline:3000}],
-    ['userMirrors/child/mealDecisions/request',{familyId:'family', status:'open',deadline:3000,declinedUids:['carer']}],
+    [requestPath,decisionRequest({deadline:1000})],
+    [requestPath,decisionRequest({status:'answered'})],
+    [requestPath,decisionRequest({eligibleCaregiverKeys:[]})],
   ]) {
     const {store,service,messages,job} = fixture();
     store.values.set(path,value);
@@ -44,33 +46,53 @@ test('rechecks current membership, opt-in, deadline and request state', async ()
   }
 });
 
-test('child response notification requires current child membership and mirror source', async () => {
+test('dispatch uses only opted-in SDK slots in the current membership epoch', async () => {
+  const {store, service, messages, job} = fixture();
+  const slot = {familyId: 'family', epoch, decisionPush: true, installationId: 'a'.repeat(43), counter: 1};
+  store.values.set('familyPushDevices/carer/slots/0', {...slot, token: 'device-token'});
+  store.values.set('familyPushDevices/carer/slots/1', {...slot, token: 'sdk-device-token'});
+  store.values.set('familyPushDevices/carer/slots/2', {...slot, token: 'stale-device', epoch: 'old'});
+  store.values.set('familyPushDevices/carer/slots/3', {...slot, token: 'chat-only', decisionPush: false});
+  await service.dispatch('sdkJob', {...job, familyId: 'family'});
+  assert.equal(messages.length, 1);
+  assert.deepEqual(messages[0].tokens.sort(), ['device-token', 'sdk-device-token']);
+  store.values.set('familyPushDevices/carer/slots/0', {...slot, token: 'device-token', decisionPush: false});
+  await service.dispatch('sdkOptOutJob', {...job, familyId: 'family'});
+  assert.deepEqual(messages[1].tokens, ['sdk-device-token']);
+  store.values.set('familyMealDecisionPreferences/carer', {enabled:true});
+  store.values.set('familyMealDecisionPreferences/carer/devices/a', {token:'retired-device'});
+  await service.dispatch('sdkOnlyJob', {...job, familyId: 'family'});
+  assert.deepEqual(messages[2].tokens, ['sdk-device-token']);
+});
+
+test('child response reaches an SDK-only device and requires current membership and mirror source', async () => {
   const {store,service,messages} = fixture();
-  store.values.set('userMirrors/child', {sourceId:'current'});
-  store.values.set('userMirrors/child/mealDecisions/request', {familyId:'family',sourceId:'current',status:'responded',deadline:3000});
-  store.values.set('familyAccounts/child', {familyId:'family',role:'child'});
+  store.values.set('families/family/mirror/source', {sourceId:'current'});
+  store.values.set(requestPath, decisionRequest({status:'answered'}));
+  store.values.set('users/child/family/current', {familyId:'family',role:'child'});
   store.values.set('families/family/members/child', {role:'child'});
-  store.values.set('familyMealDecisionPreferences/child', {enabled:true});
-  store.values.set('familyMealDecisionPreferences/child/devices/a', {token:'child-token'});
-  const job = {childUid:'child',recipientUid:'child',requestId:'request',kind:'response'};
+  store.values.set('familyPushDevices/child/slots/0', {
+    familyId: 'family', epoch, decisionPush: true,
+    installationId: 'a'.repeat(43), counter: 1, token: 'child-token',
+  });
+  const job = {familyId:'family',childUid:'child',recipientUid:'child',requestId:'request',kind:'response'};
   await service.dispatch('childJob',job);
   assert.equal(messages.length,1);
-  store.values.set('userMirrors/child', {sourceId:'replaced'});
+  assert.deepEqual(messages[0].tokens, ['child-token']);
+  assert.deepEqual(messages[0].data, {requestId: 'request'});
+  store.values.set('families/family/mirror/source', {sourceId:'replaced'});
   await service.dispatch('otherJob',job);
   assert.equal(messages.length,1);
 });
 
-test('registration is device scoped and does not alter account consent', async () => {
-  const {store,service} = fixture();
-  const token = 'a'.repeat(32);
-  store.values.set('familyMealDecisionPreferences/carer', {enabled:false});
-  await service.register('carer', {enabled:true, token});
-  assert.equal(store.values.get('familyMealDecisionPreferences/carer').enabled,false);
-  const devices = [...store.values.keys()].filter(path => path.startsWith('familyMealDecisionPreferences/carer/devices/'));
-  assert.equal(devices.length,2);
-  await service.register('carer', {enabled:false, token});
-  assert.equal([...store.values.keys()].filter(path => path.startsWith('familyMealDecisionPreferences/carer/devices/')).length,1);
-  await assert.rejects(service.register('carer', {enabled:true,token,recipientUid:'other'}));
-  store.values.set('families/family', {childUid:'child',memberUids:['child'],managerUids:[]});
-  await assert.rejects(service.register('carer', {enabled:true,token}));
+test('a dispatch delayed until the deadline does not send a stale push', async () => {
+  const {store, service, messages, job, setTime} = fixture();
+  const runTransaction = store.runTransaction.bind(store);
+  store.runTransaction = async callback => {
+    const result = await runTransaction(callback);
+    setTime(3000);
+    return result;
+  };
+  await service.dispatch('job', job);
+  assert.equal(messages.length, 0);
 });

@@ -69,7 +69,8 @@ class MealReviewStep extends ConsumerWidget {
         if (draft.plannedDay != null)
           DateTimeSummaryCard.labeled(
             title: context.lang.mealFlowWhen,
-            valueLabel: context.lang.mealPlanTodayWithoutHour,
+            valueLabel:
+                '${MaterialLocalizations.of(context).formatMediumDate(DateTime.parse(draft.plannedDay!))} · ${context.lang.mealPlanWithoutHour}',
             actionLabel: context.lang.mealEditTime,
             onChange: onChangeTime,
           )

@@ -2,140 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family_chat/application/family_chat_session.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_remote.dart';
+import 'package:diabeatthis/features/family_chat/application/controllers/family_chat_session.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/data/firestore_family_chat_reads.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
-
-class _Api implements FamilyChatApi {
-  int now = 1000000;
-  int ticket = 0;
-  int sends = 0;
-  bool failAfterCommit = true;
-  bool offline = false;
-  bool authUnavailable = false;
-  bool sendAuthUnavailable = false;
-  bool ackAuthUnavailable = false;
-  int acknowledgements = 0;
-  final rows = <Map<String, dynamic>>[];
-  @override
-  Future<Map<String, dynamic>> call(
-    String operation,
-    Map<String, Object?> data, {
-    Future<bool> Function()? allowRequest,
-  }) async {
-    if (allowRequest != null && !await allowRequest()) {
-      throw const CallableFailure('cancelled');
-    }
-    if (offline) throw const CallableFailure('unavailable');
-    if (authUnavailable) throw const CallableFailure('unauthenticated');
-    switch (operation) {
-      case 'fetchFamilyChatShortcuts':
-        return {'items': null, 'revision': 0, 'order': [], 'orderRevision': 0};
-      case 'getFamilyChatConfig':
-        return {
-          'uid': 'child',
-          'familyId': 'f',
-          'epoch': 'e',
-          'serverTime': now,
-          'account': {'enabled': true, 'revision': 0},
-          'policy': {
-            'enabled': true,
-            'retention': 'week',
-            'revision': 0,
-            'shortenings': [],
-          },
-          'members': [
-            {'uid': 'child', 'role': 'child', 'displayName': 'Dziecko'},
-            {
-              'uid': 'mom',
-              'role': 'managingCaregiver',
-              'displayName': 'Opiekun',
-            },
-          ],
-        };
-      case 'fetchFamilyChatConversations':
-        return {'conversations': [], 'hasMore': false, 'cursor': ''};
-      case 'fetchFamilyChatMessageStates':
-        return {
-          'messages': rows
-              .where((row) => (data['ids'] as List).contains(row['id']))
-              .toList(),
-          'missing': <String>[],
-        };
-      case 'fetchFamilyChatMessages':
-        return {
-          'messages': data['targetUid'] == 'mom'
-              ? rows
-                    .where(
-                      (row) =>
-                          (row['sequence'] as int) >
-                          (data['after'] as int? ?? 0),
-                    )
-                    .toList()
-              : [],
-          'cursor': data['targetUid'] == 'mom' && rows.isNotEmpty
-              ? rows.last['sequence']
-              : data['after'] ?? 0,
-          'hasMore': false,
-        };
-      case 'reserveFamilyChatOperations':
-        return {
-          'tickets': [
-            for (var i = 0; i < (data['count'] as int); i++)
-              {
-                'id': 'op${++ticket}',
-                'token': 'op$ticket',
-                'expiresAt': now + 86400000,
-              },
-          ],
-        };
-      case 'sendFamilyChatMessage':
-        if (sendAuthUnavailable) {
-          throw const CallableFailure(
-            'unavailable',
-            rejectionCode: 'unauthenticated',
-          );
-        }
-        sends++;
-        final message = {
-          'id': data['ticket'],
-          'text': data['text'],
-          'kind': data['kind'],
-          'answers': data['answers'],
-          'senderUid': 'child',
-          'sequence': 1,
-          'sentAt': now,
-          'expiresAt': now + 86400000,
-          'policyRevision': 0,
-          'receipts': {
-            'mom': {'deliveredAt': null, 'readAt': null},
-          },
-        };
-        rows.add(message);
-        if (failAfterCommit) throw const CallableFailure('unavailable');
-        return {'message': message};
-      case 'acknowledgeFamilyChatMessages':
-        if (ackAuthUnavailable) {
-          throw const CallableFailure(
-            'unavailable',
-            rejectionCode: 'unauthenticated',
-          );
-        }
-        acknowledgements++;
-        return {
-          'acknowledged': (data['items'] as List)
-              .map((item) => item['messageId'])
-              .toList(),
-          'ignored': <String>[],
-        };
-    }
-    throw StateError(operation);
-  }
-}
 
 class _DelayedDb extends FamilyChatDatabase {
   _DelayedDb() : super(NativeDatabase.memory());
@@ -157,8 +31,466 @@ class _DelayedDb extends FamilyChatDatabase {
   }
 }
 
+class _MemoryFirestore extends Fake implements FirebaseFirestore {
+  final documents = <String, Map<String, dynamic>>{};
+  final pendingDocumentPaths = <String>{};
+  final pendingWrites = <Completer<void>>[];
+  final changes = StreamController<List<Map<String, dynamic>>>.broadcast();
+  int now = 1000000;
+  int _autoId = 0;
+  int _sequence = 0;
+  int batchCount = 0, writeCount = 0, commitCount = 0;
+  bool offlineWrites = false;
+  Object? beforeCommitFailure, afterCommitFailure, transactionFailure;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      _MemoryCollection(this, path);
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc(String path) =>
+      _MemoryDocument(this, path);
+
+  @override
+  WriteBatch batch() {
+    batchCount++;
+    return _MemoryBatch(this);
+  }
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async {
+    final failure = transactionFailure;
+    if (failure != null) throw failure!;
+    return transactionHandler(_MemoryTransaction(this));
+  }
+
+  Future<void> commit(List<({String path, Map<String, dynamic> data})> writes) {
+    commitCount++;
+    final early = beforeCommitFailure;
+    if (early != null) throw early!;
+    for (final write in writes) {
+      final normalized = _normalize(write.data) as Map<String, dynamic>;
+      final conversation = _conversationForPath(write.path);
+      final message = {
+        ...normalized,
+        'createdAt': now,
+        'sentAt': now,
+        'sequence': ++_sequence,
+        'historyGeneration': 0,
+        'policyRevision': 0,
+        'expiresAt': now + 7 * 86400000,
+      };
+      if (conversation != null) message['conversationId'] = conversation;
+      documents[write.path] = message;
+    }
+    changes.add(messageRows);
+    final late = afterCommitFailure;
+    if (late != null) throw late!;
+    if (!offlineWrites) return Future<void>.value();
+    final pending = Completer<void>();
+    pendingWrites.add(pending);
+    return pending.future;
+  }
+
+  Future<void> confirmPendingWrites() async {
+    offlineWrites = false;
+    final pending = List<Completer<void>>.of(pendingWrites);
+    pendingWrites.clear();
+    for (final write in pending) {
+      if (!write.isCompleted) write.complete();
+    }
+  }
+
+  List<Map<String, dynamic>> get messageRows => [
+    for (final entry in documents.entries)
+      if (entry.key.contains('/chat/') && entry.key.contains('/messages/'))
+        if ((entry.value['expiresAt'] as int? ?? 0) > now)
+          Map<String, dynamic>.of(entry.value)
+            ..['id'] = entry.key.split('/').last,
+  ];
+
+  String? _conversationForPath(String path) {
+    final parts = path.split('/');
+    final index = parts.indexOf('chat');
+    return index >= 0 && index + 1 < parts.length ? parts[index + 1] : null;
+  }
+
+  Object? _normalize(Object? value) {
+    if (value is FieldValue) return now;
+    if (value is Map) {
+      return <String, dynamic>{
+        for (final entry in value.entries)
+          entry.key.toString(): _normalize(entry.value),
+      };
+    }
+    if (value is List) return value.map(_normalize).toList();
+    return value;
+  }
+
+  void _update(String path, Map<Object, Object?> updates) {
+    final row = Map<String, dynamic>.of(documents[path] ?? const {});
+    for (final entry in updates.entries) {
+      final components = entry.key is FieldPath
+          ? (entry.key as FieldPath).components
+          : [entry.key as String];
+      var parent = row;
+      for (final component in components.take(components.length - 1)) {
+        parent = (parent[component] as Map?)?.cast<String, dynamic>() ?? {};
+        row[component] = parent;
+      }
+      parent[components.last] = _normalize(entry.value);
+    }
+    documents[path] = row;
+  }
+}
+
+class _MemoryCollection extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _MemoryCollection(this.firestore, this.path);
+  final _MemoryFirestore firestore;
+  @override
+  final String path;
+
+  @override
+  String get id => path.split('/').last;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? id]) =>
+      _MemoryDocument(firestore, '$path/${id ?? 'auto${++firestore._autoId}'}');
+}
+
+class _MemoryDocument extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  _MemoryDocument(this.owner, this.path);
+  final _MemoryFirestore owner;
+  @override
+  final String path;
+  @override
+  String get id => path.split('/').last;
+  @override
+  FirebaseFirestore get firestore => owner;
+  @override
+  CollectionReference<Map<String, dynamic>> get parent => _MemoryCollection(
+    owner,
+    path.split('/').take(path.split('/').length - 1).join('/'),
+  );
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      _MemoryCollection(owner, '${this.path}/$path');
+
+  @override
+  Future<DocumentSnapshot<Map<String, dynamic>>> get([
+    GetOptions? options,
+  ]) async => _MemorySnapshot<Map<String, dynamic>>(
+    owner.documents[path],
+    id: id,
+    hasPendingWrites: owner.pendingDocumentPaths.contains(path),
+  );
+}
+
+class _MemorySnapshot<T extends Object?> extends Fake
+    implements DocumentSnapshot<T> {
+  _MemorySnapshot(
+    this.value, {
+    this.id = '',
+    this.hasPendingWrites = false,
+  });
+  final T? value;
+  @override
+  final String id;
+  final bool hasPendingWrites;
+  @override
+  bool get exists => value != null;
+  @override
+  T? data() => value;
+  @override
+  SnapshotMetadata get metadata => _MemorySnapshotMetadata(hasPendingWrites);
+}
+
+class _MemorySnapshotMetadata extends Fake implements SnapshotMetadata {
+  _MemorySnapshotMetadata(this.hasPendingWrites);
+  @override
+  final bool hasPendingWrites;
+  @override
+  bool get isFromCache => false;
+}
+
+class _MemoryBatch extends Fake implements WriteBatch {
+  _MemoryBatch(this.firestore);
+  final _MemoryFirestore firestore;
+  final writes = <({String path, Map<String, dynamic> data})>[];
+
+  @override
+  void set<T>(DocumentReference<T> document, T data, [SetOptions? options]) {
+    firestore.writeCount++;
+    writes.add((
+      path: document.path,
+      data: Map<String, dynamic>.from(data as Map),
+    ));
+  }
+
+  @override
+  Future<void> commit() => firestore.commit(writes);
+}
+
+class _MemoryTransaction extends Fake implements Transaction {
+  _MemoryTransaction(this.firestore);
+  final _MemoryFirestore firestore;
+
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> documentReference,
+  ) async =>
+      _MemorySnapshot<T>(firestore.documents[documentReference.path] as T?);
+
+  @override
+  Transaction update(
+    DocumentReference documentReference,
+    Map<Object, Object?> data,
+  ) {
+    firestore._update(documentReference.path, data);
+    return this;
+  }
+
+  @override
+  Transaction set<T>(
+    DocumentReference<T> documentReference,
+    T data, [
+    SetOptions? options,
+  ]) {
+    firestore.documents[documentReference.path] = Map<String, dynamic>.from(
+      firestore._normalize(data) as Map,
+    );
+    return this;
+  }
+}
+
+class _PersistenceReads extends Fake implements FirestoreFamilyChatReads {
+  _PersistenceReads(this.uid, this.store);
+  final String uid;
+  final _MemoryFirestore store;
+  String familyId = 'f', epoch = 'e';
+  bool offlineConfig = false;
+  bool authUnavailable = false;
+
+  @override
+  String? Function() get currentUid =>
+      () => uid;
+
+  @override
+  FirebaseFirestore get firestore => store;
+
+  @override
+  Future<Map<String, dynamic>> fetchConfiguration(String requestedUid) async {
+    if (offlineConfig) throw const CallableFailure('unavailable');
+    if (authUnavailable) throw const CallableFailure('unauthenticated');
+    return {
+      'uid': requestedUid,
+      'familyId': familyId,
+      'epoch': epoch,
+      'serverTime': store.now,
+      'historyGeneration': 0,
+      'account': {'enabled': true, 'revision': 0, 'offGeneration': 0},
+      'policy': {
+        'enabled': true,
+        'retention': 'week',
+        'revision': 0,
+        'offGeneration': 0,
+        'shortenings': [],
+      },
+      'members': [
+        {
+          'uid': requestedUid,
+          'role': 'child',
+          'displayName': 'Dziecko',
+          'epoch': epoch,
+        },
+        {
+          'uid': 'mom',
+          'role': 'managingCaregiver',
+          'displayName': 'Opiekun',
+          'epoch': 'm',
+        },
+      ],
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchPage({
+    required String uid,
+    required Map<String, dynamic> config,
+    required Map<String, Object?> request,
+    required int serverNow,
+    required Future<bool> Function() allowRequest,
+  }) async {
+    if (!await allowRequest()) throw const CallableFailure('cancelled');
+    final target = request['targetUid'];
+    final conversation = FirestoreFamilyChatReads.conversations(
+      uid,
+      config,
+    )[target];
+    final rows =
+        store.documents.entries
+            .where(
+              (entry) =>
+                  entry.key.startsWith(
+                    'families/${config['familyId']}/chat/$conversation/messages/',
+                  ) &&
+                  (entry.value['expiresAt'] as int? ?? 0) > serverNow &&
+                  entry.value['conversationId'] == conversation,
+            )
+            .map(
+              (entry) =>
+                  Map<String, dynamic>.of(entry.value)
+                    ..['id'] = entry.key.split('/').last,
+            )
+            .toList()
+          ..sort(
+            (a, b) => (a['sequence'] as int).compareTo(b['sequence'] as int),
+          );
+    return {
+      'messages': rows,
+      'cursor': rows.lastOrNull?['sequence'] ?? request['after'] ?? 0,
+      'cursorId': rows.lastOrNull?['id'],
+      'oldestCursor': rows.firstOrNull?['sequence'] ?? 9007199254740991,
+      'hasMore': false,
+      'serverTime': serverNow,
+      'familyId': config['familyId'],
+      'epoch': config['epoch'],
+      'historyGeneration': 0,
+      'policy': config['policy'],
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchConversations({
+    required String uid,
+    required Map<String, dynamic> config,
+    required String after,
+    required int serverNow,
+    required Future<bool> Function() allowRequest,
+  }) async => {
+    'conversations': [
+      {
+        'id': FirestoreFamilyChatReads.conversations(uid, config)['mom'],
+        'targetUid': 'mom',
+        'displayName': 'Opiekun',
+        'active': true,
+        'hasUnread': false,
+      },
+      {
+        'id': 'family',
+        'targetUid': 'family',
+        'displayName': 'Rodzina',
+        'active': true,
+        'hasUnread': false,
+      },
+    ].where((row) => (row['id'] as String).compareTo(after) > 0).toList(),
+    'cursor': after,
+    'hasMore': false,
+    'serverTime': serverNow,
+    'familyId': config['familyId'],
+    'epoch': config['epoch'],
+    'historyGeneration': 0,
+  };
+
+  @override
+  Future<Map<String, dynamic>> fetchMessageStates({
+    required String uid,
+    required String familyId,
+    required List<String> ids,
+    required Map policy,
+    required String conversationId,
+    Map<String, dynamic>? config,
+    required Future<bool> Function() allowRequest,
+  }) async => {
+    'messages': [
+      for (final entry in store.documents.entries)
+        if (entry.key.startsWith(
+              'families/$familyId/chat/$conversationId/messages/',
+            ) &&
+            ids.contains(entry.key.split('/').last) &&
+            entry.value['conversationId'] == conversationId)
+          Map<String, dynamic>.of(entry.value)
+            ..['id'] = entry.key.split('/').last,
+    ],
+    'serverTime': store.now,
+  };
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchDirectMessages({
+    required String uid,
+    required Map<String, dynamic> config,
+    required int serverNow,
+  }) => Stream<List<Map<String, dynamic>>>.multi((controller) {
+    controller.add(store.messageRows);
+    final subscription = store.changes.stream.listen(controller.add);
+    controller.onCancel = subscription.cancel;
+  });
+
+  @override
+  Stream<String> watchRoster({required String uid, required String familyId}) =>
+      Stream.empty();
+
+  @override
+  Future<Map<String, dynamic>> fetchShortcuts({
+    required String uid,
+    required String familyId,
+    required String epoch,
+    required bool canShareQuestions,
+    required Future<bool> Function() allowRequest,
+  }) async => {'items': null, 'revision': 0, 'order': [], 'orderRevision': 0};
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('message states exclude snapshots with pending local writes', () async {
+    final store = _MemoryFirestore();
+    const conversationId = 'direct_opaque';
+    final confirmedPath =
+        'families/f/chat/$conversationId/messages/confirmed';
+    final pendingPath = 'families/f/chat/$conversationId/messages/pending';
+    Map<String, dynamic> message(String text) => {
+      'conversationId': conversationId,
+      'senderUid': 'mom',
+      'sentAt': store.now,
+      'expiresAt': store.now + 86400000,
+      'policyRevision': 0,
+      'text': text,
+      'kind': 'text',
+      'receipts': {'child': <String, dynamic>{}},
+      'historyGenerations': {'child': 0},
+      'clientBodyVersion': 1,
+      'digest': 'test',
+    };
+    store.documents[confirmedPath] = message('confirmed');
+    store.documents[pendingPath] = message('pending');
+    store.pendingDocumentPaths.add(pendingPath);
+    final reads = FirestoreFamilyChatReads(store, () => 'child');
+
+    final result = await reads.fetchMessageStates(
+      uid: 'child',
+      familyId: 'f',
+      ids: const ['confirmed', 'pending'],
+      policy: {
+        'enabled': true,
+        'retention': 'week',
+        'revision': 0,
+        'shortenings': <Object>[],
+      },
+      conversationId: conversationId,
+      allowRequest: () async => true,
+    );
+
+    final messages = (result['messages'] as List).cast<Map<String, dynamic>>();
+    expect(messages, hasLength(1));
+    expect(messages.single['id'], 'confirmed');
+    expect(messages.single['text'], 'confirmed');
+  });
   test(
     'v1 database migrates in place without losing messages, outbox or drafts',
     () async {
@@ -226,30 +558,40 @@ void main() {
     () async {
       final db = _DelayedDb();
       addTearDown(db.close);
-      final api = _Api();
+      final firestore = _MemoryFirestore();
+      final reads = _PersistenceReads('child', firestore);
       final session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
-        clock: () => DateTime.fromMillisecondsSinceEpoch(api.now),
+        chatReader: reads,
+        clock: () => DateTime.fromMillisecondsSinceEpoch(firestore.now),
       );
       addTearDown(session.dispose);
       await session.start();
       final oldScope = session.scope!;
       await session.saveDraft('mom', 'Secret draft');
-      api.rows.add({
+      final config = await reads.fetchConfiguration('child');
+      final conversation = FirestoreFamilyChatReads.conversations(
+        'child',
+        config,
+      )['mom']!;
+      firestore.documents['families/f/chat/$conversation/messages/remote'] = {
         'id': 'remote',
         'text': 'Private',
         'kind': 'text',
+        'conversationId': conversation,
         'senderUid': 'mom',
+        'participants': {'child': 'e', 'mom': 'm'},
         'sequence': 1,
-        'sentAt': api.now,
-        'expiresAt': api.now + 86400000,
+        'sentAt': firestore.now,
+        'createdAt': firestore.now,
+        'expiresAt': firestore.now + 86400000,
+        'historyGeneration': 0,
         'receipts': {
-          'child': {'deliveredAt': null, 'readAt': null},
+          'child': {'deliveredAt': firestore.now, 'readAt': null},
         },
-      });
+      };
       db.hold = true;
       final syncing = session.synchronize();
       await db.entered.future;
@@ -268,41 +610,59 @@ void main() {
     },
   );
   test(
-    'local expiry works while remaining offline and temporary auth failure preserves outbox',
+    'local expiry works offline and SDK-queued writes survive temporary auth failure',
     () async {
       final db = FamilyChatDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      final api = _Api()..failAfterCommit = false;
+      final firestore = _MemoryFirestore();
+      final reads = _PersistenceReads('child', firestore);
       final session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
-        clock: () => DateTime.fromMillisecondsSinceEpoch(api.now),
+        chatReader: reads,
+        clock: () => DateTime.fromMillisecondsSinceEpoch(firestore.now),
       );
       addTearDown(session.dispose);
-      await session.start();
+      await session.start(foreground: true, chatVisible: true);
+      session.focusConversation('mom');
       await session.send('mom', 'Will expire');
       await session.synchronize();
-      api.offline = true;
-      api.now += 2 * 86400000;
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        firestore.documents.keys.where((path) => path.contains('/messages/')),
+        hasLength(1),
+      );
+      expect(session.messages('mom'), hasLength(1));
+      firestore.now += 8 * 86400000;
+      reads.offlineConfig = true;
       await session.synchronize();
       expect(session.messages('mom'), isEmpty);
-      api.offline = false;
-      await session.synchronize();
-      api.offline = true;
-      await session.send('mom', 'Keep my draft');
+      reads.offlineConfig = false;
       await session.synchronize();
       final oldScope = session.scope!;
-      api.offline = false;
-      api.authUnavailable = true;
+      await session.saveDraft('mom', 'Still typing');
+      firestore.offlineWrites = true;
+      await session.send('mom', 'Queued by Firestore');
+      expect(firestore.pendingWrites, hasLength(1));
+      expect(session.messages('mom'), hasLength(1));
+      reads.authUnavailable = true;
       await session.synchronize();
       expect(session.enabled, isFalse);
-      expect(await db.outbox(oldScope), hasLength(1));
-      api.authUnavailable = false;
+      expect(await db.draft(oldScope, 'mom'), 'Still typing');
+      expect(
+        firestore.documents.keys.where((path) => path.contains('/messages/')),
+        hasLength(2),
+      );
+      reads.authUnavailable = false;
+      await firestore.confirmPendingWrites();
       await session.synchronize();
       expect(session.enabled, isTrue);
       expect(await db.outbox(oldScope), isEmpty);
+      expect(session.messages('mom').map((row) => row['text']), [
+        'Queued by Firestore',
+      ]);
+      expect(await db.draft(oldScope, 'mom'), 'Still typing');
     },
   );
   test(
@@ -334,56 +694,89 @@ void main() {
     },
   );
   test(
-    'auth expiring during send and receipt flush preserves both operations for recovery',
+    'auth expiring during Firestore send and receipt flush preserves work for recovery',
     () async {
       final db = FamilyChatDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      final api = _Api()..failAfterCommit = false;
+      final firestore = _MemoryFirestore();
+      final reads = _PersistenceReads('child', firestore);
       final session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
-        clock: () => DateTime.fromMillisecondsSinceEpoch(api.now),
+        chatReader: reads,
+        clock: () => DateTime.fromMillisecondsSinceEpoch(firestore.now),
       );
       addTearDown(session.dispose);
-      await session.start();
+      await session.start(foreground: true, chatVisible: true);
+      session.focusConversation('mom');
       final currentScope = session.scope!;
-      api.sendAuthUnavailable = true;
+      firestore.offlineWrites = true;
       await session.send('mom', 'Keep outgoing');
+      expect(session.messages('mom').single['delivery'], 'pending');
+      reads.authUnavailable = true;
       await session.synchronize();
-      expect(await db.outbox(currentScope), hasLength(1));
       expect(session.enabled, isFalse);
-      api.sendAuthUnavailable = false;
+      reads.authUnavailable = false;
+      await firestore.confirmPendingWrites();
       await session.synchronize();
-      expect(await db.outbox(currentScope), isEmpty);
-      await db.queueReceipt(currentScope, 'received', true);
-      api.ackAuthUnavailable = true;
+      await Future<void>.delayed(Duration.zero);
+      expect(session.enabled, isTrue);
+      expect(session.messages('mom').single['text'], 'Keep outgoing');
+
+      final config = await reads.fetchConfiguration('child');
+      final conversation = FirestoreFamilyChatReads.conversations(
+        'child',
+        config,
+      )['mom']!;
+      firestore.documents['families/f/chat/$conversation/messages/received'] = {
+        'id': 'received',
+        'text': 'Incoming',
+        'kind': 'text',
+        'conversationId': conversation,
+        'senderUid': 'mom',
+        'targetUid': 'child',
+        'participants': {'child': 'e', 'mom': 'm'},
+        'sequence': 2,
+        'sentAt': firestore.now,
+        'createdAt': firestore.now,
+        'expiresAt': firestore.now + 86400000,
+        'historyGeneration': 0,
+        'receipts': {
+          'child': {'deliveredAt': firestore.now, 'readAt': null},
+        },
+      };
       await session.synchronize();
+      await Future<void>.delayed(Duration.zero);
+      firestore.transactionFailure = const CallableFailure('unavailable');
+      expect(await session.markRead('mom'), isTrue);
+      await Future<void>.delayed(Duration.zero);
       expect(await db.receipts(currentScope), hasLength(1));
-      api.ackAuthUnavailable = false;
+      firestore.transactionFailure = null;
       await session.synchronize();
+      await Future<void>.delayed(Duration.zero);
       expect(await db.receipts(currentScope), isEmpty);
-      expect(api.acknowledgements, 1);
     },
   );
   test(
-    'clock rollback hides history without deleting drafts and queued messages',
+    'clock rollback keeps verified Firestore history and saved drafts',
     () async {
       final db = FamilyChatDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      final api = _Api()..failAfterCommit = false;
-      var localNow = api.now;
+      final firestore = _MemoryFirestore();
+      final reads = _PersistenceReads('child', firestore);
+      var localNow = firestore.now;
       var session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
+        chatReader: reads,
         clock: () => DateTime.fromMillisecondsSinceEpoch(localNow),
       );
-      await session.start();
-      api.offline = true;
-      await session.send('mom', 'Queued');
+      await session.start(foreground: true, chatVisible: true);
+      session.focusConversation('mom');
+      await session.send('mom', 'Verified remotely');
+      await Future<void>.delayed(Duration.zero);
       await session.synchronize();
       await session.saveDraft('mom', 'Still typing');
       final currentScope = session.scope!;
@@ -391,60 +784,69 @@ void main() {
       localNow -= 60000;
       session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
+        chatReader: reads,
         clock: () => DateTime.fromMillisecondsSinceEpoch(localNow),
       );
-      await session.start();
-      expect(session.messages('mom'), isEmpty);
-      expect(session.draft('mom'), '');
-      expect(await db.outbox(currentScope), hasLength(1));
-      expect(await db.draft(currentScope, 'mom'), 'Still typing');
-      api.offline = false;
+      await session.start(foreground: true, chatVisible: true);
+      session.focusConversation('mom');
       await session.synchronize();
+      await Future<void>.delayed(Duration.zero);
+      expect(session.messages('mom').single['text'], 'Verified remotely');
+      expect(await db.draft(currentScope, 'mom'), 'Still typing');
       expect(session.enabled, isTrue);
-      expect(await db.outbox(currentScope), isEmpty);
       expect(session.draft('mom'), 'Still typing');
       session.dispose();
     },
   );
   test(
-    'timeout after server commit recovers after a real database reopen without resending',
+    'Firestore commit with lost acknowledgement recovers after database reopen without resending',
     () async {
       final directory = await Directory.systemTemp.createTemp(
         'family-chat-db-',
       );
       addTearDown(() => directory.delete(recursive: true));
       final file = File('${directory.path}/chat.sqlite');
-      final api = _Api();
+      final firestore = _MemoryFirestore()
+        ..afterCommitFailure = const CallableFailure('unavailable');
+      final reads = _PersistenceReads('child', firestore);
       var db = FamilyChatDatabase(NativeDatabase(file));
       var session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
-        clock: () => DateTime.fromMillisecondsSinceEpoch(api.now),
+        chatReader: reads,
+        clock: () => DateTime.fromMillisecondsSinceEpoch(firestore.now),
       );
-      await session.start();
+      await session.start(foreground: true, chatVisible: true);
+      session.focusConversation('mom');
       await session.saveDraft('mom', 'Hello');
       await session.send('mom', 'Hello', composerDraft: 'Hello');
       expect(await db.draft(session.scope!, 'mom'), '');
-      await session.synchronize();
-      expect(api.sends, 1);
-      expect(session.messages('mom').single['delivery'], 'pending');
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        firestore.documents.keys.where((path) => path.contains('/messages/')),
+        hasLength(1),
+      );
+      expect(session.messages('mom').single['text'], 'Hello');
+      expect(firestore.commitCount, 1);
       session.dispose();
       await db.close();
+      firestore.afterCommitFailure = null;
       db = FamilyChatDatabase(NativeDatabase(file));
       session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
-        clock: () => DateTime.fromMillisecondsSinceEpoch(api.now),
+        chatReader: reads,
+        clock: () => DateTime.fromMillisecondsSinceEpoch(firestore.now),
       );
-      await session.start();
-      expect(api.sends, 1);
+      await session.start(foreground: true, chatVisible: true);
+      session.focusConversation('mom');
+      await session.synchronize();
+      await Future<void>.delayed(Duration.zero);
+      expect(firestore.commitCount, 1);
       expect(session.messages('mom').single['text'], 'Hello');
       expect(await db.outbox(session.scope!), isEmpty);
       await session.invalidate();
@@ -482,32 +884,36 @@ void main() {
   );
 
   test(
-    'offline reopen advances expiry instead of resetting time to the last server timestamp',
+    'offline reopen expires cached history using the local clock bound',
     () async {
       final db = FamilyChatDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      final api = _Api()..failAfterCommit = false;
+      final firestore = _MemoryFirestore();
+      final reads = _PersistenceReads('child', firestore);
       var session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
-        clock: () => DateTime.fromMillisecondsSinceEpoch(api.now),
+        chatReader: reads,
+        clock: () => DateTime.fromMillisecondsSinceEpoch(firestore.now),
       );
-      await session.start();
+      await session.start(foreground: true, chatVisible: true);
+      session.focusConversation('mom');
       await session.send('mom', 'Expires');
+      await Future<void>.delayed(Duration.zero);
       await session.synchronize();
+      expect(session.messages('mom'), hasLength(1));
       session.dispose();
-      api.now += 2 * 86400000;
-      api.offline = true;
+      firestore.now += 8 * 86400000;
+      reads.offlineConfig = true;
       session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
-        clock: () => DateTime.fromMillisecondsSinceEpoch(api.now),
+        chatReader: reads,
+        clock: () => DateTime.fromMillisecondsSinceEpoch(firestore.now),
       );
-      await session.start();
+      await session.start(foreground: true, chatVisible: true);
       expect(session.messages('mom'), isEmpty);
       session.dispose();
     },

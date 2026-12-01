@@ -27,7 +27,8 @@ class UpdateMealCategoryUseCase {
       final current = await db.mealDao.getMealById(mealId);
       if (current == null) throw StateError('Meal does not exist');
       final name = recategorizeMealName(language, current.name, category);
-      await (db.update(db.meal)..where((row) => row.id.equals(mealId))).write(
+      await db.mealDao.writeMeal(
+        mealId,
         MealCompanion(category: Value(category.name), name: Value(name)),
       );
     });

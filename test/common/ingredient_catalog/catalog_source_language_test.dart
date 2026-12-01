@@ -12,12 +12,9 @@ void main() {
       source['name'] = 'Ryż gotowany';
       source['languageCode'] = 'pl';
       data['englishName'] = null;
-      final repository = FirebaseIngredientCatalogRepository(
-        fixtures.CatalogFixtureTransport(data),
-      );
-      final item = await repository.get(
+      final item = FirebaseIngredientCatalogRepository.decodeIngredient(
         fixtures.catalogIdentity,
-        languageCode: 'pl',
+        data,
       );
       expect(item.name, 'Ryż gotowany');
       expect(item.sourceName, 'Ryż gotowany');
@@ -35,19 +32,16 @@ void main() {
       source['name'] = 'Ryż gotowany';
       source['languageCode'] = 'pl';
       data['englishName'] = 'Cooked rice';
-      final repository = FirebaseIngredientCatalogRepository(
-        fixtures.CatalogFixtureTransport(data),
-      );
-      final polish = await repository.get(
+      final polish = FirebaseIngredientCatalogRepository.decodeIngredient(
         fixtures.catalogIdentity,
-        languageCode: 'pl',
+        data,
       );
       final display = data['display'] as Map<String, dynamic>;
       display['name'] = 'Cooked rice';
       display['languageCode'] = 'en';
-      final english = await repository.get(
+      final english = FirebaseIngredientCatalogRepository.decodeIngredient(
         fixtures.catalogIdentity,
-        languageCode: 'en',
+        data,
       );
       expect(english.name, 'Cooked rice');
       expect(english.sourceName, polish.sourceName);

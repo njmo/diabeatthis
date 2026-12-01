@@ -3,13 +3,25 @@ import 'dart:async';
 /// Polls only while explicitly active and ignores results from a stopped session.
 class VisibleAppRefreshController<T> {
   VisibleAppRefreshController({
-    required this.fetch,
+    required Future<T> Function() fetch,
     required this.onData,
     required this.onError,
     this.onStarted,
     this.interval = const Duration(seconds: 30),
-  });
-  final Future<T> Function() fetch;
+  }) : _fetch = ((_) => fetch()),
+       onPartialData = null;
+
+  VisibleAppRefreshController.progressive({
+    required Future<T> Function(void Function(T)) fetch,
+    required this.onPartialData,
+    required this.onData,
+    required this.onError,
+    this.onStarted,
+    this.interval = const Duration(seconds: 30),
+  }) : _fetch = fetch;
+
+  final Future<T> Function(void Function(T)) _fetch;
+  final void Function(T)? onPartialData;
   final void Function(T) onData;
   final void Function(Object) onError;
   final void Function()? onStarted;
@@ -53,7 +65,11 @@ class VisibleAppRefreshController<T> {
 
   Future<void> _refresh(int generation) async {
     try {
-      final result = await fetch();
+      final result = await _fetch((partial) {
+        if (_active && !_disposed && generation == _generation) {
+          onPartialData?.call(partial);
+        }
+      });
       if (_active && !_disposed && generation == _generation) onData(result);
     } catch (error) {
       if (_active && !_disposed && generation == _generation) onError(error);

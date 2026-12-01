@@ -1,12 +1,8 @@
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family_sync/apply_family_plan_use_case.dart';
+import '../../helpers/legacy_apply_family_plan.dart';
 import 'package:diabeatthis/common/family_sync/family_workflow_guard.dart';
-import 'package:diabeatthis/common/family_sync/publish_family_mirror_use_case.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
-import 'package:diabeatthis/core/drift/family_sync/family_mirror_outbox.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/testing.dart';
 
 import 'family_plan_apply_test.dart' show localPlan, seedPlanIngredient;
 
@@ -43,38 +39,6 @@ void main() {
       guard.record('meal', null, 'idle');
       await guard.writes;
       expect(await guard.persisted('meal', 1), false);
-    },
-  );
-  test(
-    'independent mirror cannot publish a newly created result before its cloud lock is bound',
-    () async {
-      final db = DatabaseImpl(NativeDatabase.memory());
-      addTearDown(db.close);
-      await seedPlanIngredient(db);
-      await ApplyFamilyPlanUseCase(db)(
-        'child',
-        await localPlan(db, 'createMeal'),
-      );
-      final transport = AuthenticatedCallableTransport(
-        client: MockClient(
-          (_) async => throw StateError('Unexpected publication'),
-        ),
-        projectId: 'test',
-        currentUid: () => 'child',
-        identity: () async => throw StateError('Unexpected identity'),
-      );
-      expect(
-        await PublishFamilyMirrorUseCase(
-          outbox: FamilyMirrorOutbox(db),
-          transport: transport,
-          currentUid: () => 'child',
-        )(),
-        0,
-      );
-      expect(
-        (await FamilyMirrorOutbox(db).pending()).any((r) => r.kind == 'meals'),
-        true,
-      );
     },
   );
   test('planned activity stays editable until preparation actually begins', () {

@@ -5,7 +5,7 @@ This codebase provides Google-authenticated, App Check-enforced callable endpoin
 - `createFamilyInvite`: child-owned family activation and a five-minute, single-use QR secret; explicit UI action only.
 - `requestFamilyJoin`: reserve an invitation for the authenticated candidate; no access is granted.
 - `decideFamilyJoin`: first manager approved by the child; subsequent managers approved by an active manager.
-- `getFamilyStatus`: caller's own roster and approvable candidate only; no family selector accepted.
+- Family status is read through Firestore SDK from the caller's `familyStatusViews/{uid}` projection.
 - `disconnectFamilyMember`: server-authorized unlinking: a caregiver can leave their own family, including when they are the only caregiver.
 - `finalizeFamilySetup`: confirm that setup context grants no special removal authority.
 
@@ -23,11 +23,20 @@ npm run test:rules
 
 The emulator command uses the isolated `demo-diabeatthis-family` project, not production. It tests deny rules and real concurrent Firestore transactions. Node 22 and a compatible Java runtime are required.
 
+For Firestore SDK mirror and planning reads, start the local Functions
+and Firestore emulators with this revision's family code, rules, and indexes
+before starting the updated apps. Run the paired child once so its registration
+backfills pending and recent canonical plan statuses, and its meal header
+export completion resumes any historical header scan. The caregiver may see
+family data as unavailable until these projections are ready. A child connected
+to an older backend retains pending plans server-side and pauses discovery
+until registration can confirm the projection.
+
 ## Production release
 
 No deployment is performed automatically. Review the actual deployed Firestore rules before publishing: Firebase rules replace the complete ruleset. The supplied ruleset denies all direct client access, including unrelated paths, and must not be merged with a permissive wildcard. The existing ingredient catalog uses Admin-backed callables and is a separate function codebase.
 
-Confirm the intended Firebase project, Google authentication, App Check registrations (including pilot/debug distribution), billing and service-account permissions before release. Never disable App Check enforcement to make pairing work. Root `firebase.json` defines both function codebases; an approved release can target `functions:family` and the reviewed Firestore rules without replacing the ingredient-catalog functions.
+Confirm the intended Firebase project, Google authentication, App Check registrations (including pilot/debug distribution), billing and service-account permissions before release. Never disable App Check enforcement to make pairing work. Root `firebase.json` defines the family function codebase and the Firestore rules used by the family and shared catalog clients.
 
 Do not enable production callables while older permissive Firestore rules are deployed. Run a staging two-device test: first approval, second manager approval, rejected/expired/stolen invite, revoked user, Google account switch and app pause/resume. Keep invitations/rate-limit data subject to a defined retention policy; expiry checks use server time independently of cleanup.
 
@@ -35,13 +44,17 @@ Do not enable production callables while older permissive Firestore rules are de
 
 ### Family chat implementation (source only, not deployed)
 
-The chat service adds `getFamilyChatConfig`, `configureFamilyChat`,
-`reserveFamilyChatOperations`, `sendFamilyChatMessage`,
-`fetchFamilyChatMessages`, `fetchFamilyChatConversations` and
-`acknowledgeFamilyChatMessage`. These retain verified Google, revocation and App
-Check checks in the common callable entrypoint. Family membership, message
-participant epochs, account/family opt-in, server expiry and bounded operation
-tickets are checked by the service; no direct Firestore chat access is granted.
+Chat configuration is read through the Firestore SDK. The local Functions
+backend no longer exports `getFamilyChatConfig`. The session reads the current
+family, account preferences, policy, and per-member chat profiles. A Firestore
+server timestamp supplies the retention clock. The profile exposes display
+name, photo, role, epoch, and availability. The account preferences remain
+private. Changes to chat availability update both documents atomically.
+
+For testing on a fresh emulator, pair the accounts to create their membership
+and chat profiles. The mirror publisher includes search prefixes when it
+publishes ingredients. The rollout and remaining callable exports are tracked
+in `docs/typed-mirror-migration-plan.md`.
 
 This is an incremental implementation. Push dispatch, physical cleanup and the
 production client integration have later gates in
@@ -51,6 +64,20 @@ by a source commit. Test with Node 22 and Java 21 or newer; `npm run test:rules`
 uses the isolated `demo-diabeatthis-family` emulator project.
 
 The previously deployed pairing increment has no public chat endpoint. Direct message writes, device-token changes and notification jobs are denied. No arbitrary recipient UID, push token or FCM topic is accepted by a pairing callable. Messaging derives recipients from the current family roster server-side and must check revocation again at dispatch. Previously viewed data cannot be recalled from another device.
+
+## Membership cutover
+
+The current app and V2 callables use `users/{uid}/family/current` for the
+account's family ID and role. During cutover, V2 maintains the old
+`familyAccounts/{uid}` link for previously deployed callables. Existing
+families keep their IDs and rosters.
+
+`node tools/migrate_family_membership.cjs PROJECT_ID --dry-run` checks legacy
+links against the family roster and member records. Run with `--apply` to
+create missing membership links and chat profiles. The migration uses
+Application Default Credentials, skips conflicts, and never overwrites or
+removes documents. Child devices publish their retained Drift history to the
+new family mirror after the upgraded apps start.
 
 ## Deployment record — 6 November 2026
 
@@ -67,15 +94,28 @@ The compact themed QR is automatically revealed after expansion. An actual emula
 
 ## Selective mirror and caregiver plans
 
-The source additionally exports registerFamilyMirror, publishFamilyMirror, fetchFamilyMirror, submitFamilyPlan, fetchFamilyPlans, claimFamilyPlan and acknowledgeFamilyPlan. These seven endpoints and the metadata-only read exceptions for familyMirrorSignals/familyPlanSignals were deployed on 6 November 2026 after explicit approval. All document content stays callable-only, with verified Google, App Check and server-derived family authorization.
+The current source reads and writes shared records through the Firestore SDK at `families/{familyId}/entries/data/{kind}/{mirrorId}`. The seven mirror and planning callables listed in the deployment record below have been removed from the local source. Their production retirement is part of the coordinated cutover.
 
-`searchFamilyMirrorIngredients` uses the Firestore single-field array index on `entities.ingredientSearchPrefixes`. After deploying the updated `publishFamilyMirror`, run `node tools/backfill_ingredient_search.cjs PROJECT_ID` from `backend/family` to count older ingredient records missing the field, then rerun with `--apply` to index them before releasing the chat client. A concurrent write causes the precondition to fail, so rerun the same command to finish the remaining rows. The search function returns up to 20 results from the authenticated managing caregiver's paired child's mirror.
+The family chat ingredient picker queries `families/{familyId}/entries/data/ingredients` through the Firestore SDK for the active consent generation. The typed publisher writes the search prefixes with each ingredient.
 
-Plan proposals use per-record locks, bounded typed payloads/aggregate versions and a durable child journal before canonical publication and final ACK. Claim authorization permits only a bounded in-flight lease; claim tokens remain stable for journal recovery. Pending operations are capped at 50 per child, and submissions/reads/claims/ACKs have server-side budgets. No caregiver endpoint accepts execution states or arbitrary notification recipients. See the implementation plan for acceptance gates and limitations.
+The caregiver writes an allowed draft to the record's own collection. The child's phone applies it to Drift and publishes the assigned domain ID to the same Firestore document. Edits reference the last published change token. Firestore rules constrain writes by family membership, role and active sharing consent. See the migration plan for acceptance gates.
 
 
 ### Planning deployment record — 6 November 2026
 
-Explicitly approved deployment to diabeatthis-e634c created all seven mirror/planning endpoints, updated the existing six family endpoints from the reviewed codebase, and released the reviewed Firestore rules. All thirteen family functions and both existing catalog functions report ACTIVE in europe-west1. All seven new endpoints reject unauthenticated callable requests with HTTP 401; submitFamilyPlan also rejects forged authentication/App Check credentials with HTTP 401. Unauthenticated direct reads of mirror entities, plan documents and plan metadata return HTTP 403. These checks were read-only and created no family/plan data. A positive two-device acceptance test remains required.
+The approved deployment to `diabeatthis-e634c` created `registerFamilyMirror`, `publishFamilyMirror`, `fetchFamilyMirror`, `submitFamilyPlan`, `fetchFamilyPlans`, `claimFamilyPlan` and `acknowledgeFamilyPlan` and updated the family rules. At deployment, the seven functions rejected unauthenticated calls, and the rules denied unauthenticated reads of mirror and plan data. This is a historical deployment record.
 
 The ARM64 Android profile APK built successfully. No application was installed on either device. Start acceptance testing with family sync enabled on the child and Family plans open on the caregiver.
+
+### Typed family publication cutover
+
+The child publishes to `families/{familyId}/entries/data`. First child approval creates `mirror/source` and `typedMirrorControls/{sourceId}` in that family. Physical deletes use `typedMirrorDeleteProofs/{sourceId}`.
+
+Build the app with the matching `FAMILY_MIRROR_CUTOVER_PROJECT` and `FAMILY_MIRROR_PUBLISHER_EPOCH`. The cutover expects a clean re-pair with the local Drift data retained. Existing cloud records are removed separately.
+
+
+### Chat retention rollout
+
+Finite retention uses the Firestore Timestamp field `retentionDeleteAfter` on chat messages and older inbox copies. The notification dispatcher sets the deadline for new messages. Changing the policy starts a family-scoped pass that deletes overdue messages and their copies and updates remaining deadlines. This pass preserves the shared cycle deadline and calculates the rolling deadline from the original creation time. Unlimited retention clears finite TTL on surviving documents.
+
+After the phones are upgraded, deploy the Firestore rules and TTL configuration with the updated dispatcher. Policy changes are processed by the managing caregiver through the Firestore SDK. Remove the previously deployed retention functions only at production cutover. Legacy data is removed manually after cutover.

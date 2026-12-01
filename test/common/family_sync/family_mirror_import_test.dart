@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:diabeatthis/common/family_sync/family_mirror_status.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
-import 'package:diabeatthis/core/drift/family_sync/family_mirror_outbox.dart';
+import '../../helpers/family_mirror_outbox.dart';
 import 'package:diabeatthis/features/settings/data/database_backup_scope.dart';
 import 'package:diabeatthis/features/settings/data/database_backup_service.dart';
 import 'package:drift/native.dart';
@@ -42,13 +42,6 @@ void main() {
       );
       await service.importFromJson(backup);
       expect(requests, 1);
-      expect(
-        (await target
-                .customSelect('SELECT requested FROM family_sync_runtime')
-                .getSingle())
-            .read<int>('requested'),
-        1,
-      );
       final pending = await FamilyMirrorOutbox(target).pending();
       expect(
         pending.any(
@@ -76,46 +69,19 @@ void main() {
   );
 
   test(
-    'status distinguishes pending, active, failure and confirmed data',
+    'legacy acknowledgements do not report the mirror as synchronized',
     () async {
       final db = DatabaseImpl(NativeDatabase.memory());
       addTearDown(db.close);
-      final now = DateTime(2026, 11, 6);
-      expect(await readFamilyMirrorStatus(db, now), FamilyMirrorStatus.hidden);
-      await db.customStatement('UPDATE family_sync_identity SET enabled=1');
+      expect(await readFamilyMirrorStatus(db), FamilyMirrorStatus.hidden);
       await db.customStatement(
-        "INSERT INTO portion(name,unit_hint) VALUES('Local','g')",
-      );
-      expect(await readFamilyMirrorStatus(db, now), FamilyMirrorStatus.waiting);
-      await db.customStatement(
-        'UPDATE family_sync_runtime SET active_until=?',
-        [now.add(const Duration(minutes: 1)).millisecondsSinceEpoch],
-      );
-      expect(await readFamilyMirrorStatus(db, now), FamilyMirrorStatus.syncing);
-      await db.customStatement('UPDATE family_sync_runtime SET active_until=0');
-      await db.customStatement(
-        "UPDATE family_sync_identity SET last_error='offline'",
-      );
-      expect(await readFamilyMirrorStatus(db, now), FamilyMirrorStatus.failed);
-      await db.customStatement(
-        'UPDATE family_sync_outbox SET failed_revision=revision',
-      );
-      expect(await readFamilyMirrorStatus(db, now), FamilyMirrorStatus.blocked);
-      await db.customStatement(
-        'UPDATE family_sync_outbox SET acknowledged_revision=revision',
+        'ALTER TABLE family_sync_identity ADD COLUMN last_success INTEGER',
       );
       await db.customStatement(
-        'UPDATE family_sync_identity SET last_success=?',
-        [now.millisecondsSinceEpoch],
+        'UPDATE family_sync_identity SET enabled=1,last_success=?',
+        [DateTime.now().millisecondsSinceEpoch],
       );
-      expect(
-        await readFamilyMirrorStatus(db, now),
-        FamilyMirrorStatus.synchronized,
-      );
-      expect(
-        await readFamilyMirrorStatus(db, now.add(const Duration(seconds: 6))),
-        FamilyMirrorStatus.hidden,
-      );
+      expect(await readFamilyMirrorStatus(db), FamilyMirrorStatus.waiting);
     },
   );
   test('multi-megabyte import queues bounded cloud batches', () async {
@@ -167,7 +133,11 @@ void main() {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       final reply = Completer<void>();
-      messenger.setMockMethodCallHandler(channel, (_) => reply.future);
+      var wakeCalls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) {
+        if (call.method == 'sendData') wakeCalls++;
+        return reply.future;
+      });
       addTearDown(() {
         messenger.setMockMethodCallHandler(channel, null);
         if (!reply.isCompleted) reply.complete();
@@ -181,13 +151,7 @@ void main() {
             'tables': <String, Object?>{},
           })
           .timeout(const Duration(milliseconds: 500));
-      expect(
-        (await db
-                .customSelect('SELECT requested FROM family_sync_runtime')
-                .getSingle())
-            .read<int>('requested'),
-        1,
-      );
+      expect(wakeCalls, 1);
     },
   );
 }

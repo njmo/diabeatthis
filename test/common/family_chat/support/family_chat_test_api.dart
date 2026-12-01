@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_remote.dart';
+import 'legacy_family_chat_test_transport.dart';
 
 class FamilyChatTestApi implements FamilyChatApi {
   FamilyChatTestApi(this.uid, {this.caregiver = false});

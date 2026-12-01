@@ -21,11 +21,14 @@ class CompactNavigationDestination extends StatelessWidget {
     final color = selected
         ? colors.onPrimaryContainer
         : colors.onSurfaceVariant;
+    final style = (Theme.of(context).textTheme.labelMedium ?? const TextStyle())
+        .copyWith(color: color, fontSize: 12.5, fontWeight: FontWeight.w400);
     return Semantics(
       label: label,
       selected: selected,
       button: true,
       excludeSemantics: true,
+      onTap: onTap,
       child: Tooltip(
         message: label,
         child: InkWell(
@@ -33,42 +36,61 @@ class CompactNavigationDestination extends StatelessWidget {
           borderRadius: BorderRadius.circular(22),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
-            child: Center(
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: selected ? 8 : 0,
-                  vertical: selected ? 8 : 0,
-                ),
-                decoration: BoxDecoration(
-                  color: selected
-                      ? colors.primaryContainer
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(icon, color: color, size: 22),
-                    if (selected) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                color: color,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w400,
-                              ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const iconSize = 22.0;
+                const gap = 6.0;
+                const padding = 8.0;
+                var showLabel = false;
+                if (selected) {
+                  final measure = TextPainter(
+                    text: TextSpan(text: label, style: style),
+                    textDirection: Directionality.of(context),
+                    textScaler: MediaQuery.textScalerOf(context),
+                    maxLines: 1,
+                  )..layout();
+                  showLabel =
+                      measure.width.ceil() + iconSize + gap + 2 * padding <=
+                          constraints.maxWidth &&
+                      measure.height + 2 * padding <= constraints.maxHeight;
+                  measure.dispose();
+                }
+                return Center(
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: showLabel ? padding : 0,
+                      vertical: padding,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? colors.primaryContainer
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: showLabel
+                              ? iconSize
+                              : constraints.maxWidth.clamp(0, 38).toDouble(),
+                          child: Icon(icon, color: color, size: iconSize),
                         ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+                        if (showLabel) ...[
+                          const SizedBox(width: gap),
+                          Text(
+                            label,
+                            style: style,
+                            maxLines: 1,
+                            softWrap: false,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),

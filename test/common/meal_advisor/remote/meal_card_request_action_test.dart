@@ -4,6 +4,7 @@ import 'package:diabeatthis/common/meal_advisor/meal_decision_preferences.dart';
 import 'package:diabeatthis/common/meal_advisor/meal_decision_preferences_provider.dart';
 import 'package:diabeatthis/common/meal_advisor/presentation/remote/child_meal_decision_meal_action.dart';
 import 'package:diabeatthis/common/meal_advisor/presentation/remote/meal_decision_remote_meal_action.dart';
+import 'package:diabeatthis/core/domain/model/meal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,25 +43,25 @@ void main() {
     expect(find.byType(Text), findsNothing);
   });
 
-  testWidgets('the existing collapsed meal card exposes its decision request', (
+  testWidgets('the meal card exposes its decision without opening details', (
     tester,
   ) async {
     var opened = false;
+    var openedDetails = false;
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: FamilyPlannedMealCard(
-            payload: {
-              'id': 1,
-              'name': 'Lunch',
-              'status': 'planned',
-              'purpose': 'meal',
-              'planned_at': DateTime.now().millisecondsSinceEpoch,
-            },
-            history: const [],
+            meal: Meal(
+              id: 1,
+              name: 'Lunch',
+              status: 'planned',
+              plannedAt: DateTime.now(),
+            ),
             locked: false,
+            onOpen: () => openedDetails = true,
             decisionAction: TextButton(
               onPressed: () => opened = true,
               child: const Text('Waiting for your decision'),
@@ -75,7 +76,6 @@ void main() {
     );
     await tester.tap(find.text('Waiting for your decision'));
     expect(opened, isTrue);
-    final tile = tester.widget<ExpansionTile>(find.byType(ExpansionTile));
-    expect(tile.initiallyExpanded, isFalse);
+    expect(openedDetails, isFalse);
   });
 }

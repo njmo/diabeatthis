@@ -102,7 +102,9 @@ void main() {
       var db = DatabaseImpl(NativeDatabase(file));
       try {
         await db.customSelect('SELECT 1 FROM bolus_wizard').get();
-        await db.customStatement('DROP TRIGGER remove_local_only_wizard_links');
+        await db.customStatement(
+          'DROP TRIGGER IF EXISTS remove_local_only_wizard_links',
+        );
         await db.customStatement('DROP TABLE meal_wizard_link');
         await db.customStatement('DROP TABLE bolus_wizard');
         final schema = await File(

@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 
 import '../../../common/meal/meal_add_on_bolus_progress.dart';
+import '../../../common/meal_advisor/remote/meal_decision_edit_lock.dart';
 import '../../../common/meal_advisor/remote/scheduled_meal_decision_journal.dart';
 import '../../domain/model/meal_status_flow.dart';
 import '../database_impl.dart';
@@ -13,6 +14,101 @@ part 'meal_dao.g.dart';
 @DriftAccessor(include: {'../schemas/tables/meal.drift'})
 class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
   MealDao(super.db);
+
+  Future<void> saveSnapshot(MealSnapshotCompanion values) async {
+    final snapshot = values.copyWith(
+      calculatedAt: Value(clock.now().millisecondsSinceEpoch),
+    );
+    final updatedAt = (DateTime.now().millisecondsSinceEpoch ~/ 1000) * 1000;
+    await into(db.mealSnapshot).insert(
+      snapshot,
+      onConflict: DoUpdate(
+        (_) => snapshot.copyWith(
+          updatedAt: Value(updatedAt),
+          isSynced: const Value(false),
+        ),
+        target: [db.mealSnapshot.mealId, db.mealSnapshot.snapshotType],
+      ),
+    );
+  }
+
+  Future<void> recordTreatmentSurplus(int mealId) async {
+    await (update(db.meal)..where(
+          (row) => row.id.equals(mealId) & row.treatmentSurplus.equals(false),
+        ))
+        .write(
+          MealCompanion(
+            treatmentSurplus: const Value(true),
+            updatedAt: Value(
+              (DateTime.now().millisecondsSinceEpoch ~/ 1000) * 1000,
+            ),
+            isSynced: const Value(false),
+          ),
+        );
+  }
+
+  Future<void> updateSnapshotNutrition(int mealId, double carbs) async {
+    await (update(
+      db.mealSnapshot,
+    )..where((row) => row.mealId.equals(mealId))).write(
+      MealSnapshotCompanion(
+        totalCarbsG: Value(carbs),
+        totalNetCarbsG: Value(carbs),
+        totalCaloriesKcal: Value(carbs * 4),
+        updatedAt: Value(
+          (DateTime.now().millisecondsSinceEpoch ~/ 1000) * 1000,
+        ),
+        isSynced: const Value(false),
+      ),
+    );
+  }
+
+  Future<int> writeMeal(int id, MealCompanion changes) =>
+      _writeMeal(id, changes, applyingCaregiverDecision: false);
+
+  // Accepting a deferral is part of resolving the request and can change its time.
+  Future<int> applyCaregiverMealDeferral(int id, int plannedAt) => _writeMeal(
+    id,
+    MealCompanion(plannedAt: Value(plannedAt), plannedDay: const Value(null)),
+    applyingCaregiverDecision: true,
+  );
+
+  Future<int> _writeMeal(
+    int id,
+    MealCompanion changes, {
+    required bool applyingCaregiverDecision,
+  }) => transaction(() async {
+    final current = await getMealById(id);
+    if (current == null) return 0;
+    if (!applyingCaregiverDecision &&
+        (changes.category.present ||
+            changes.name.present ||
+            changes.notes.present ||
+            changes.plannedAt.present ||
+            changes.plannedDay.present)) {
+      await MealDecisionEditLock(db).requireEditable(id);
+    }
+    if (changes.status.present) {
+      if (current.status != changes.status.value) {
+        await into(db.mealStatusHistory).insert(
+          MealStatusHistoryCompanion.insert(
+            mealId: id,
+            status: changes.status.value,
+          ),
+        );
+      }
+    }
+    return (update(db.meal)..where((row) => row.id.equals(id))).write(
+      changes.copyWith(
+        updatedAt:
+            changes.updatedAt.present &&
+                changes.updatedAt.value != current.updatedAt
+            ? changes.updatedAt
+            : Value((DateTime.now().millisecondsSinceEpoch ~/ 1000) * 1000),
+        isSynced: const Value(false),
+      ),
+    );
+  });
 
   Future<void> updateMealStatus(
     int id,
@@ -60,12 +156,13 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
       }
       if (occurredAt != null) {
         // Historical confirmation replaces this status's time. Remove the old
-        // slot before the status trigger inserts it again (unique meal/status).
+        // slot before writeMeal inserts it again (unique meal/status).
         await (delete(
           db.mealStatusHistory,
         )..where((t) => t.mealId.equals(id) & t.status.equals(status))).go();
       }
-      await (update(db.meal)..where((t) => t.id.equals(id))).write(
+      await writeMeal(
+        id,
         MealCompanion(
           status: Value(status),
           plannedAt:
@@ -91,7 +188,7 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
       );
       if (occurredAt != null) {
         final timestamp = occurredAt.millisecondsSinceEpoch;
-        // Also covers replaying the current status, when the trigger is idle.
+        // Also covers replaying the current status, when writeMeal leaves the history unchanged.
         await into(db.mealStatusHistory).insert(
           MealStatusHistoryCompanion.insert(
             mealId: id,
@@ -116,7 +213,8 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
       }
       if (occurredAt != null) {
         final timestamp = occurredAt.millisecondsSinceEpoch;
-        await (update(db.meal)..where((t) => t.id.equals(id))).write(
+        await writeMeal(
+          id,
           MealCompanion(
             updatedAt: Value(timestamp),
             summarizedAt: status == 'summarized'
@@ -300,6 +398,7 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
 
   Future<void> deleteMealAndGeneratedData(int id) async {
     await transaction(() async {
+      await MealDecisionEditLock(db).requireEditable(id);
       await (delete(
         db.mealAdvisorResult,
       )..where((tbl) => tbl.mealId.equals(id))).go();
@@ -312,8 +411,18 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
       await (delete(
         db.mealStatusHistory,
       )..where((tbl) => tbl.mealId.equals(id))).go();
-      await (update(db.meal)..where((tbl) => tbl.basedOnMealId.equals(id)))
-          .write(const MealCompanion(basedOnMealId: Value(null)));
+      await (update(
+        db.meal,
+      )..where((tbl) => tbl.basedOnMealId.equals(id))).write(
+        MealCompanion(
+          basedOnMealId: const Value(null),
+          updatedAt: Value(
+            (DateTime.now().millisecondsSinceEpoch ~/ 1000) * 1000,
+          ),
+          isSynced: const Value(false),
+        ),
+      );
+      await db.lowTreatmentContextDao.unlinkRelatedMeal(id);
       await (delete(db.meal)..where((tbl) => tbl.id.equals(id))).go();
     });
   }
@@ -536,11 +645,14 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
       ..where(
         (tbl) =>
             tbl.plannedAt.isBiggerOrEqualValue(todayMillisecondsSinceEpoch) |
-            (tbl.plannedAt.isNull() & tbl.plannedDay.equals(dayKey)) |
+            (tbl.plannedAt.isNull() &
+                tbl.plannedDay.isBiggerOrEqualValue(dayKey)) |
             tbl.status.isIn(
               mealStatusesBlockingAnotherMealActivation.toList(growable: false),
             ) |
-            tbl.status.isIn(['eaten', 'eaten-extra', 'eaten-bolused']),
+            tbl.status.isIn(
+              mealStatusesReadyToSummarize.toList(growable: false),
+            ),
       )
       ..where((tbl) => tbl.purpose.equals('meal'))
       ..where((tbl) => tbl.status.equals('skipped').not())
@@ -550,11 +662,17 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
     return query.watch();
   }
 
+  // Match the family header order before applying the page limit.
+  static const _mealHistoryTime = CustomExpression<int>(
+    "COALESCE(meal.planned_at, CAST(strftime('%s', meal.planned_day) AS INTEGER) * 1000, meal.created_at)",
+  );
+
   Stream<List<MealData>> getAllMeals({int page = 0}) {
     final query = select(db.meal)
       ..where((tbl) => tbl.purpose.equals('meal'))
       ..orderBy([
-        (m) => OrderingTerm(expression: m.plannedAt, mode: OrderingMode.desc),
+        (m) => OrderingTerm.desc(_mealHistoryTime),
+        (m) => OrderingTerm.desc(m.id),
       ])
       ..limit(10, offset: page * 10);
     return query.watch();
@@ -567,7 +685,8 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
     final query = select(db.meal)
       ..where((tbl) => tbl.purpose.equals('meal'))
       ..orderBy([
-        (m) => OrderingTerm(expression: m.plannedAt, mode: OrderingMode.desc),
+        (m) => OrderingTerm.desc(_mealHistoryTime),
+        (m) => OrderingTerm.desc(m.id),
       ])
       ..limit(limit);
     if (category != null) query.where((row) => row.category.equals(category));
@@ -584,7 +703,8 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
       ..where((tbl) => tbl.purpose.equals('meal'))
       ..where((tbl) => tbl.name.like('%$normalizedQuery%'))
       ..orderBy([
-        (m) => OrderingTerm(expression: m.plannedAt, mode: OrderingMode.desc),
+        (m) => OrderingTerm.desc(_mealHistoryTime),
+        (m) => OrderingTerm.desc(m.id),
       ])
       ..limit(limit);
     if (category != null) query.where((row) => row.category.equals(category));
@@ -615,10 +735,8 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
               expression: distinctIngredientCount,
               mode: OrderingMode.desc,
             ),
-            OrderingTerm(
-              expression: db.meal.plannedAt,
-              mode: OrderingMode.desc,
-            ),
+            OrderingTerm.desc(_mealHistoryTime),
+            OrderingTerm.desc(db.meal.id),
           ])
           ..limit(limit);
 

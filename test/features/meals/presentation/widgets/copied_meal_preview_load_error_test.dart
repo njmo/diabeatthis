@@ -20,6 +20,7 @@ void main() {
                 error: RecordedMealConversionUnavailable(),
                 stackTrace: StackTrace.current,
                 mealId: 4,
+                canRepair: true,
                 onRetry: () => retries++,
               ),
             ),
@@ -38,4 +39,21 @@ void main() {
       expect(retries, 0);
     },
   );
+  testWidgets('caregiver sees where to confirm missing grams', (tester) async {
+    await tester.pumpWidget(
+      localizedMaterialApp(
+        home: Scaffold(
+          body: CopiedMealPreviewLoadError(
+            error: RecordedMealConversionUnavailable(),
+            stackTrace: StackTrace.current,
+            mealId: 4,
+            canRepair: false,
+            onRetry: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(MealConversionRepairButton), findsNothing);
+    expect(find.textContaining('na telefonie dziecka'), findsOneWidget);
+  });
 }

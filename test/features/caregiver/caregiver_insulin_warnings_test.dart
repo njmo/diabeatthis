@@ -1,8 +1,8 @@
 import 'package:diabeatthis/common/history/insulin_basal_summary.dart';
 import 'package:diabeatthis/common/history/insulin_bolus_summary.dart';
+import 'package:diabeatthis/common/presentation/day/day_history_content.dart';
 import 'package:diabeatthis/common/presentation/day/day_night_summary_card.dart';
 import 'package:diabeatthis/common/widgets/data_warning_indicator.dart';
-import 'package:diabeatthis/features/caregiver/presentation/widgets/day_presentations/caregiver_day_timeline_view.dart';
 import 'package:diabeatthis/features/day_analysis/domain/models/day_context.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -96,9 +96,7 @@ void main() {
           ProviderScope(
             child: localizedMaterialApp(
               home: Scaffold(
-                body: SingleChildScrollView(
-                  child: CaregiverDayTimelineView(day: day),
-                ),
+                body: SingleChildScrollView(child: DayHistoryContent(day: day)),
               ),
             ),
           ),

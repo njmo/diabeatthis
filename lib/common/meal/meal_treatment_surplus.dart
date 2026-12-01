@@ -5,12 +5,8 @@ import '../../core/domain/model/meal_status_flow.dart';
 import '../../core/drift/database_impl.dart';
 import '../../core/drift/providers/database_provider.dart';
 
-Future<void> recordMealTreatmentSurplus(DatabaseImpl db, int mealId) async {
-  await (db.update(db.meal)..where(
-        (row) => row.id.equals(mealId) & row.treatmentSurplus.equals(false),
-      ))
-      .write(const MealCompanion(treatmentSurplus: Value(true)));
-}
+Future<void> recordMealTreatmentSurplus(DatabaseImpl db, int mealId) =>
+    db.mealDao.recordTreatmentSurplus(mealId);
 
 final mealTreatmentSurplusesProvider = StreamProvider.autoDispose<Set<int>>((
   ref,

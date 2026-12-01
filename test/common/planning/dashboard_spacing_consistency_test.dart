@@ -49,7 +49,8 @@ void main() {
                 panel,
                 DashboardCardPadding(
                   child: DashboardActivityCard(
-                    allowLocalActions: false,
+                    canControlActivity: false,
+                    canStopTarget: false,
                     now: now,
                     activity: ActivityLogSummaryData(
                       id: 1,

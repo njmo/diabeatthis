@@ -1,12 +1,40 @@
 import 'dart:io';
 
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
   const day = 86400000;
+  test(
+    'SDK policy shortens stored messages and extends surviving ones',
+    () async {
+      final db = FamilyChatDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.saveMessage('a', 'peer', {
+        'id': 'recent',
+        'sentAt': 2 * day,
+        'sequence': 1,
+        'policyRevision': 1,
+        'expiresAt': 9 * day,
+        '_directFirestore': true,
+      });
+      await db.applyRetention('a', {
+        'revision': 2,
+        'retention': 'day',
+        'cycleStartedAt': 2 * day + day ~/ 2,
+      });
+      expect((await db.messages('a', 'peer')).single['expiresAt'], 3 * day);
+      await db.applyRetention('a', {
+        'revision': 3,
+        'retention': 'unlimited',
+        'cycleStartedAt': 3 * day,
+        'retiredBefore': day + day ~/ 2,
+      });
+      expect((await db.messages('a', 'peer')).single['expiresAt'], isNull);
+    },
+  );
   for (final promotion in [true, false]) {
     test(
       'retry preserves the original body deadline: promotion=$promotion',

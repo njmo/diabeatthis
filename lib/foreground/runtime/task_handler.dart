@@ -2,25 +2,27 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/router/observers/riverpod_debug_observer.dart';
 import '../../common/app_mode/application_device_mode.dart';
 import '../../common/events/data/task/task_state_synchronization_payload.dart';
-import '../../common/family_sync/family_mirror_background_runtime.dart';
-import '../../common/family_sync/family_plan_background_runtime.dart';
 import '../../common/family_sync/family_workflow_guard.dart';
 import '../../common/family_sync/request_family_mirror_sync.dart';
+import '../../common/family_sync/typed_family_mirror_ui_provider.dart';
+import '../../common/family_sync/typed_family_mirror_ui_runtime.dart';
 import '../../common/l10n/application_language.dart';
 import '../../common/meal/calculator/meal_calculator_request_controller_provider.dart';
 import '../../common/meal_advisor/meal_decision_preferences_provider.dart';
 import '../../core/data/provider/shared_prefs_provider.dart';
+import '../../core/data_sources/firestore/firestore_provider.dart';
 import '../../core/drift/providers/database_provider.dart';
+import '../../core/firebase/initialize_family_firebase.dart';
 import '../../core/logger/logger.dart';
 import '../../core/notifications/controllers/notifications_controller_impl.dart';
 import '../../core/notifications/providers/notifications_controller_provider.dart';
-import '../../features/activity/data/services/activity_schedule_service.dart';
 import '../collector/device_status_collector.dart';
 import '../collector/foreground_collector.dart';
 import '../collector/glucose_collector.dart';
@@ -51,8 +53,8 @@ class MyTaskHandler extends TaskHandler with Logging {
   bool _isStopping = false;
 
   ProviderContainer? _container;
-  FamilyMirrorBackgroundRuntime? _familyMirror;
-  FamilyPlanBackgroundRuntime? _familyPlans;
+  ProviderSubscription<TypedFamilyMirrorUiRuntime?>? _typedFamilyMirror;
+  bool _startingTypedFamilyMirror = false;
   ExternalEventHandler? _externalEventHandler;
   WorkflowScheduler? _taskScheduler;
   List<ForegroundCollector>? _collectors;
@@ -72,6 +74,9 @@ class MyTaskHandler extends TaskHandler with Logging {
 
     _container = ProviderContainer(
       observers: [if (kDebugMode) RiverpodDebugObserver(env: 'fg')],
+      overrides: [
+        typedMirrorForegroundContainerProvider.overrideWithValue(true),
+      ],
     );
 
     LogRuntimeConfig.configure(enableBuffer: true, capacity: 20000);
@@ -104,19 +109,10 @@ class MyTaskHandler extends TaskHandler with Logging {
       runtimeContext,
     );
 
-    _familyMirror = FamilyMirrorBackgroundRuntime(
-      _container!.read(databaseProvider),
-    )..start();
-    final workflowGuard = _container!.read(familyWorkflowGuardProvider)
-      ..attach(_container!.read(databaseProvider));
-    _familyPlans = FamilyPlanBackgroundRuntime(
-      _container!.read(databaseProvider),
-      _familyMirror!,
-      workflowGuard: workflowGuard,
-      cancelConfirmation: (id) => _container!
-          .read(activityScheduleServiceProvider)
-          .cancelConfirmation!(id),
-    )..start();
+    unawaited(_startTypedFamilyMirror());
+    _container!
+        .read(familyWorkflowGuardProvider)
+        .attach(_container!.read(databaseProvider));
 
     final tasks = [
       ServiceStatusUpdaterTask(),
@@ -148,6 +144,7 @@ class MyTaskHandler extends TaskHandler with Logging {
   Future<void> onRepeatEvent(DateTime timestamp) async {
     final container = _container;
     if (_isStopping || container == null) return;
+    unawaited(_startTypedFamilyMirror());
     final controller = container.read(
       notificationsControllerForegroundProvider,
     );
@@ -156,13 +153,40 @@ class MyTaskHandler extends TaskHandler with Logging {
     }
   }
 
+  Future<void> _startTypedFamilyMirror() async {
+    final container = _container;
+    if (!typedMirrorForegroundEnabled ||
+        _isStopping ||
+        container == null ||
+        _startingTypedFamilyMirror ||
+        _typedFamilyMirror != null) {
+      return;
+    }
+    _startingTypedFamilyMirror = true;
+    try {
+      await initializeFamilyFirebase().timeout(const Duration(seconds: 15));
+      if (_isStopping || !identical(container, _container)) return;
+      container.invalidate(firestoreProvider);
+      _typedFamilyMirror = container.listen(
+        typedFamilyMirrorUiRuntimeProvider,
+        (_, _) {},
+      );
+    } catch (error) {
+      final code = error is PlatformException
+          ? error.code
+          : error.runtimeType.toString();
+      logW('Could not initialize the typed family mirror ($code)');
+    } finally {
+      _startingTypedFamilyMirror = false;
+    }
+  }
+
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
-    _familyPlans?.dispose();
-    _familyPlans = null;
-    _familyMirror?.dispose();
-    _familyMirror = null;
     _isStopping = true;
+    _typedFamilyMirror?.read()?.dispose();
+    _typedFamilyMirror?.close();
+    _typedFamilyMirror = null;
     try {
       await _externalEventHandler?.flushPendingTreatments();
       await ForegroundRuntimeDisposer().dispose(
@@ -184,9 +208,10 @@ class MyTaskHandler extends TaskHandler with Logging {
   @override
   void onReceiveData(Object data) {
     if (_isStopping) return;
-    if (data == familyMirrorSyncRequest) {
-      _familyMirror?.requestSync();
-      unawaited(_familyPlans?.tick());
+    if (data == familyMirrorSyncRequest || data == familyMirrorCancelRequest) {
+      final typed = _typedFamilyMirror?.read();
+      if (data == familyMirrorCancelRequest) typed?.cancelPendingRun();
+      typed?.requestSync();
       return;
     }
     final handler = _externalEventHandler;

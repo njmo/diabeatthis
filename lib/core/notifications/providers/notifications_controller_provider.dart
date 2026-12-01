@@ -1,17 +1,15 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' show Variable;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../../common/family_chat/data/family_chat_database_provider.dart';
-import '../../../common/family_chat/notifications/family_chat_push.dart';
-import '../../../common/family_chat/notifications/family_chat_retry_guard.dart';
 import '../../../common/meal/calculator/calculator_instruction_event.dart';
 import '../../../common/meal/calculator/meal_calculator_request_controller_provider.dart';
+import '../../../features/family_chat/data/family_chat_local_store_provider.dart';
+import '../../../features/family_chat/notifications/family_chat_retry_guard.dart';
 import '../../domain/model/meal_status_flow.dart';
 import '../../drift/providers/database_provider.dart';
 import '../base/notifications_controller.dart';
@@ -53,32 +51,7 @@ NotificationsController notificationsControllerForeground(Ref ref) {
     retryStillRelevant: (event) async {
       if (event is FamilyChatNotificationEvent &&
           isActionableFamilyTreatment(event)) {
-        if (Firebase.apps.isEmpty) return false;
-        final uid = FirebaseAuth.instance.currentUser?.uid;
-        final familyId = event.payload['familyId'];
-        final messageId = event.payload['messageId'];
-        if (uid == null ||
-            event.payload['uid'] != uid ||
-            familyId is! String ||
-            messageId is! String) {
-          return false;
-        }
-        final relevant = await revalidateFamilyTreatmentRetry(event);
-        if (relevant != true) return relevant;
-        final confirmed = await ref
-            .read(databaseProvider)
-            .customSelect(
-              'SELECT 1 FROM family_treatment_journal '
-              'WHERE owner_uid=? AND family_id=? AND message_id=? '
-              'AND (confirmed_at IS NOT NULL OR meal_id IS NOT NULL) LIMIT 1',
-              variables: [
-                Variable(uid),
-                Variable(familyId),
-                Variable(messageId),
-              ],
-            )
-            .getSingleOrNull();
-        return confirmed == null;
+        return false;
       }
       if (event is! FinishedEatingNotificationEvent) return true;
       final meal = await ref
@@ -92,7 +65,7 @@ NotificationsController notificationsControllerForeground(Ref ref) {
     withAuthorizedChatRetry: (entry, event, deliver) async {
       if (Firebase.apps.isEmpty) return;
       await withAuthorizedFamilyChatRetry(
-        db: ref.read(familyChatDatabaseProvider),
+        db: ref.read(familyChatLocalStoreProvider),
         currentUid: () => FirebaseAuth.instance.currentUser?.uid,
         entry: entry,
         event: event,

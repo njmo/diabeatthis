@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../common/app_mode/application_permissions.dart';
 import '../../../../common/l10n/language.dart';
 import '../../../../common/widgets/status_info_card.dart';
 import '../../../../core/domain/model/temporary_target.dart';
@@ -19,7 +20,8 @@ class DashboardActivityCard extends ConsumerWidget {
     required this.activity,
     required this.now,
     this.target,
-    this.allowLocalActions = true,
+    this.canControlActivity = true,
+    this.canStopTarget = true,
     this.waitingLabel,
     this.requestLabel,
     this.trailing,
@@ -27,7 +29,8 @@ class DashboardActivityCard extends ConsumerWidget {
   final ActivityLogSummaryData activity;
   final DateTime now;
   final TemporaryTarget? target;
-  final bool allowLocalActions;
+  final bool canControlActivity;
+  final bool canStopTarget;
   final String? waitingLabel;
   final String? requestLabel;
   final Widget? trailing;
@@ -35,9 +38,10 @@ class DashboardActivityCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final planned = activity.startedAt.isAfter(now);
+    final permissions = ref.watch(permissionsProvider);
+    final canControl = canControlActivity && permissions.canControlActivity;
     final busy =
-        allowLocalActions &&
-        ref.watch(activityActionsControllerProvider).isLoading;
+        canControl && ref.watch(activityActionsControllerProvider).isLoading;
     return ConnectedStatusCards(
       primary: StatusInfoCard(
         icon: Icons.directions_run_rounded,
@@ -48,7 +52,7 @@ class DashboardActivityCard extends ConsumerWidget {
           waitingLabel: waitingLabel,
           requestLabel: requestLabel,
         ),
-        trailing: allowLocalActions
+        trailing: canControl
             ? IconButton(
                 tooltip: planned
                     ? context.lang.dashboardCancelPlannedActivity
@@ -73,7 +77,7 @@ class DashboardActivityCard extends ConsumerWidget {
           ? null
           : StatusInfoPanel(
               icon: Icons.track_changes_rounded,
-              trailing: allowLocalActions
+              trailing: canStopTarget && permissions.canStopTemporaryTarget
                   ? DashboardTargetActions(target: target!)
                   : null,
               child: ActivityTargetPreparationDetails(

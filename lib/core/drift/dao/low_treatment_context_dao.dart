@@ -38,12 +38,43 @@ class LowTreatmentContextDao extends DatabaseAccessor<DatabaseImpl>
     return rows.map((row) => row.toDomain()).toList(growable: false);
   }
 
+  Future<int> updateContext(int mealId, LowTreatmentContextCompanion changes) =>
+      (update(
+        db.lowTreatmentContext,
+      )..where((row) => row.mealId.equals(mealId))).write(_edited(changes));
+
+  Future<void> unlinkRelatedMeal(int id) async {
+    await (update(
+      db.lowTreatmentContext,
+    )..where((row) => row.relatedMealId.equals(id))).write(
+      _edited(const LowTreatmentContextCompanion(relatedMealId: Value(null))),
+    );
+  }
+
+  Future<void> unlinkRelatedActivity(int id) async {
+    await (update(
+      db.lowTreatmentContext,
+    )..where((row) => row.relatedActivityLogId.equals(id))).write(
+      _edited(
+        const LowTreatmentContextCompanion(relatedActivityLogId: Value(null)),
+      ),
+    );
+  }
+
+  LowTreatmentContextCompanion _edited(LowTreatmentContextCompanion changes) =>
+      changes.copyWith(
+        updatedAt: changes.updatedAt.present
+            ? changes.updatedAt
+            : Value((DateTime.now().millisecondsSinceEpoch ~/ 1000) * 1000),
+        isSynced: const Value(false),
+      );
+
   Future<domain.LowTreatmentContext> upsertContextForMeal(
     LowTreatmentContextCompanion context,
   ) async {
     final row = await into(
       db.lowTreatmentContext,
-    ).insertReturning(context, onConflict: DoUpdate((_) => context));
+    ).insertReturning(context, onConflict: DoUpdate((_) => _edited(context)));
     return row.toDomain();
   }
 }

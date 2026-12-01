@@ -1,4 +1,3 @@
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
 import 'package:diabeatthis/common/family_sync/family_plan_submission_store.dart';
 import 'package:diabeatthis/common/family_sync/family_planning_controller.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
@@ -13,7 +12,6 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/testing.dart';
 
 import '../history/nightscout_statistics_fixture.dart';
 import '../presentation/family_collection_fixtures.dart';
@@ -27,19 +25,8 @@ void main() {
         addTearDown(() => LanguageStrings.setSelectedLocale(null));
         final db = DatabaseImpl(NativeDatabase.memory());
         addTearDown(db.close);
-        final transport = AuthenticatedCallableTransport(
-          client: MockClient(
-            (_) async => throw StateError('No calls expected'),
-          ),
-          projectId: 'test',
-          currentUid: () => 'parent',
-          identity: () async =>
-              const CallableIdentity('parent', 'token', 'check'),
-        );
-        addTearDown(transport.client.close);
         final family =
             FamilyPlanningController(
-                transport,
                 () => 'parent',
                 FamilyPlanSubmissionStore(db),
               )
@@ -51,6 +38,12 @@ void main() {
         for (final row in familyCollectionFixtures()) {
           family.rows['${row['kind']}/${row['id']}'] = row;
         }
+        family.rows['meals/2'] = {
+          ...family.rows['meals/2']!,
+          'mirrorId': 'meal-2-mirror',
+          'changeToken': 'meal-2-token',
+          'consentRevision': 1,
+        };
         final nightscout = StatisticsNightscout();
         final container = ProviderContainer(
           overrides: [
@@ -72,6 +65,9 @@ void main() {
           'mealName': 'Untrusted request name',
           'ownerUid': 'child-a',
           'sourceId': 'source-a',
+          'mealMirrorId': 'meal-2-mirror',
+          'mealChangeToken': 'meal-2-token',
+          'mirrorConsentRevision': 1,
         });
         await tester.pumpWidget(
           UncontrolledProviderScope(

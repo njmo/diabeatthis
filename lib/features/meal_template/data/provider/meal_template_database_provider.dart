@@ -58,9 +58,7 @@ Future<domain.MealTemplate> insertMealTemplate(
   MealTemplateDraft meal,
 ) async {
   final db = ref.watch(databaseProvider);
-  final value = await db
-      .into(db.mealTemplate)
-      .insertReturningOrNull(meal.toCompanion());
+  final value = await db.mealTemplateDao.add(meal.toCompanion());
   if (value != null) {
     return value.toDomain();
   } else {

@@ -1,10 +1,13 @@
+import '../../../features/meal_photo/data/meal_photo_reference_draft_factory.dart';
 import '../../../features/meal_photo/domain/models/accepted_meal_photo_review.dart';
 import '../../../features/meal_photo/domain/models/meal_photo_review_exception.dart';
 import '../../../features/meal_photo/domain/ports/meal_photo_meal_saver.dart';
 import '../../ingredient_catalog/ingredient_identity.dart';
 import '../../meal/meal_category.dart';
+import '../../planning/family_ingredient_draft_values.dart';
 
-/// Sends a plan only. Ingredient creation and meal execution remain on the child.
+/// Sends a plan only. New ingredients travel as inline drafts the child
+/// allocates when it accepts; meal execution remains on the child.
 class FamilyPhotoPlanSaver implements MealPhotoMealSaver {
   const FamilyPhotoPlanSaver({
     required this.submit,
@@ -28,9 +31,32 @@ class FamilyPhotoPlanSaver implements MealPhotoMealSaver {
     }
     final byIdentity = <String, Map<String, dynamic>>{};
     for (final item in review.items) {
+      if (!item.validWeight) {
+        throw MealPhotoReviewException(MealPhotoReviewFailure.invalidMass);
+      }
       final product = item.product;
+      if (product == null && item.referenceAccepted) {
+        // Accepted AI/manual facts become a new child ingredient on accept.
+        final ingredient = familyIngredientDraftValues(
+          const MealPhotoReferenceDraftFactory().call(item),
+        );
+        final key = familyIngredientDraftIdentity(ingredient);
+        final grams =
+            item.weightGrams! +
+            ((byIdentity[key]?['grams'] as num?)?.toDouble() ?? 0);
+        if (grams > 10000) {
+          throw MealPhotoReviewException(MealPhotoReviewFailure.invalidMass);
+        }
+        byIdentity[key] = {
+          'ingredientId': null,
+          'catalogId': null,
+          'catalogRevision': null,
+          'ingredient': ingredient,
+          'grams': grams,
+        };
+        continue;
+      }
       if (product == null ||
-          !item.validWeight ||
           (product.localIngredientId == null &&
               (product.identity.source != IngredientSource.firebase ||
                   product.catalogRevision == null))) {

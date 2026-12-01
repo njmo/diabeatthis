@@ -1,6 +1,7 @@
 import '../../../../../common/meal/calculator/meal_calculator_request_controller.dart';
 import '../../../../../common/meal/calculator/meal_calculator_request_controller_provider.dart';
 import '../../../../../common/meal/calculator_submission_policy.dart';
+import '../../../../../common/meal/drift_meal_write_port.dart';
 import '../../../../../common/meal/meal_bolus_coverage.dart';
 import '../../../../../common/meal/meal_calculator_submission.dart';
 import '../../../../../common/meal/meal_treatment_surplus.dart';
@@ -177,7 +178,9 @@ Future<bool?> commitMealBolusDeliveries(
         await recordMealTreatmentSurplus(db, active.id);
       }
       meal.throwIfStopped(runtime);
-      if (!await db.mealDao.tryUpdateMealStatus(active.id, nextStatus)) {
+      if (!await DriftMealWritePort(
+        db,
+      ).tryUpdateMealStatus(active.id, nextStatus)) {
         throw const MealBolusDeliveryChanged();
       }
       final latest = await _currentUnassignedDeliveries(

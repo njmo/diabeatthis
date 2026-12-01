@@ -9,13 +9,15 @@ import '../../../features/activity/data/providers/activity_provider.dart';
 import '../../../features/activity/presentation/widgets/activity_definition_sheet.dart';
 import '../../../features/activity/presentation/widgets/activity_picker_sheet.dart';
 import '../../../features/dashboard/presentation/widgets/dashboard_activity_sheet.dart';
+import '../../app_mode/application_device_mode.dart';
+import '../../app_mode/application_permissions.dart';
 import '../../l10n/language.dart';
 import '../../planning/activity_schedule_values.dart';
 import '../../planning/family_activity_reference.dart';
 import '../../planning/family_planning_failure_message.dart';
 import '../../planning/firebase_planning_repository.dart';
 import '../../planning/planning_repository_provider.dart';
-import '../../presentation/collections/controllers/caregiver_activities_controller.dart';
+import '../family_catalog_reader.dart';
 
 /// Only source binding: activity selection, timing and layout are shared.
 class FamilyActivityPlanForm extends HookWidget {
@@ -67,11 +69,7 @@ class FamilyActivityPlanForm extends HookWidget {
       return result;
     }
 
-    final activities = CaregiverActivitiesController(
-      rows: rows,
-      open: null,
-      onRetry: () {},
-    ).state.items;
+    final activities = familyActivityCatalog(rows);
     final occurrence =
         rows
                 .where(
@@ -101,9 +99,12 @@ class FamilyActivityPlanForm extends HookWidget {
       child: Consumer(
         builder: (context, ref, _) => DashboardActivitySheet(
           initialActivity: activity?.toDraft() ?? initialInline,
-          initialMode: operation == 'startActivity'
-              ? ActivityEntryMode.now
-              : operation == 'logActivity'
+          allowImmediateStart: ref
+              .watch(
+                permissionsForRoleProvider(ApplicationDeviceMode.caregiver),
+              )
+              .canStartActivity,
+          initialMode: operation == 'logActivity'
               ? ActivityEntryMode.historical
               : ActivityEntryMode.planned,
           lockMode: moveOnly,

@@ -25,6 +25,54 @@ class IngredientDao extends DatabaseAccessor<DatabaseImpl>
     return query.map((row) => row.readTable(db.ingredient)).get();
   }
 
+  Future<IngredientData?> add(IngredientCompanion values) =>
+      transaction(() async {
+        final row = await into(ingredient).insertReturningOrNull(values);
+        if (row != null) await insertLocalOrigin(row.id);
+        return row;
+      });
+
+  Future<void> insertLocalOrigin(int id) => into(db.ingredientOrigin).insert(
+    IngredientOriginCompanion.insert(
+      ingredientId: Value(id),
+      source: 'local',
+      sourceId: id.toString(),
+    ),
+    mode: InsertMode.insertOrIgnore,
+  );
+
+  Future<int> finalizeOrigin(int id, IngredientOriginCompanion changes) =>
+      (update(db.ingredientOrigin)..where(
+            (row) =>
+                row.ingredientId.equals(id) & row.creationMethod.equals('user'),
+          ))
+          .write(changes);
+
+  Future<void> setIconIfMissing(
+    int id,
+    String name,
+    String? brand,
+    String path,
+  ) => transaction(() async {
+    final row =
+        await (select(ingredient)..where(
+              (row) =>
+                  row.id.equals(id) &
+                  row.name.equals(name) &
+                  row.iconAssetPath.isNull() &
+                  (brand == null
+                      ? row.brand.isNull()
+                      : row.brand.equals(brand)),
+            ))
+            .getSingleOrNull();
+    if (row != null) {
+      await writeIngredient(
+        id,
+        IngredientCompanion(iconAssetPath: Value(path)),
+      );
+    }
+  });
+
   Future<IngredientData> getIngredientById(int id) {
     final query = select(db.ingredient)..where((tbl) => tbl.id.equals(id));
 
@@ -151,41 +199,112 @@ class IngredientDao extends DatabaseAccessor<DatabaseImpl>
     required String? brand,
     required String? barcode,
   }) async {
-    final updatedRows =
-        await (update(
-          ingredient,
-        )..where((tbl) => tbl.id.equals(ingredientId))).write(
-          IngredientCompanion(
-            name: Value(name),
-            carbsPer100g: Value(carbsPer100g),
-            fatPer100g: Value(fatPer100g),
-            fiberPer100g: Value(fiberPer100g),
-            proteinPer100g: Value(proteinPer100g),
-            nutritionConfidence: Value(nutritionConfidence),
-            isReference: Value(isReference ? 1 : 0),
-            brand: Value(brand),
-            barcode: Value(barcode),
-          ),
-        );
+    final count = await writeIngredient(
+      ingredientId,
+      IngredientCompanion(
+        name: Value(name),
+        carbsPer100g: Value(carbsPer100g),
+        fatPer100g: Value(fatPer100g),
+        fiberPer100g: Value(fiberPer100g),
+        proteinPer100g: Value(proteinPer100g),
+        nutritionConfidence: Value(nutritionConfidence),
+        isReference: Value(isReference ? 1 : 0),
+        brand: Value(brand),
+        barcode: Value(barcode),
+      ),
+    );
+    if (count == 0) throw StateError('Ingredient $ingredientId was not found');
+  }
 
-    if (updatedRows == 0) {
-      throw StateError('Ingredient $ingredientId was not found');
+  Future<int> writeIngredient(int id, IngredientCompanion changes) =>
+      transaction(() async {
+        final current = await (select(
+          ingredient,
+        )..where((row) => row.id.equals(id))).getSingleOrNull();
+        if (current == null) return 0;
+        await _validateCatalogEdit(id, current, changes);
+        final count =
+            await (update(ingredient)..where((row) => row.id.equals(id))).write(
+              changes.copyWith(
+                updatedAt:
+                    changes.updatedAt.present &&
+                        changes.updatedAt.value != current.updatedAt
+                    ? changes.updatedAt
+                    : Value(
+                        (DateTime.now().millisecondsSinceEpoch ~/ 1000) * 1000,
+                      ),
+                isSynced: const Value(false),
+              ),
+            );
+        bool changed(Value<double> value, double previous) =>
+            value.present && value.value != previous;
+        if (changed(changes.carbsPer100g, current.carbsPer100g) ||
+            changed(changes.fatPer100g, current.fatPer100g) ||
+            changed(changes.fiberPer100g, current.fiberPer100g) ||
+            changed(changes.proteinPer100g, current.proteinPer100g) ||
+            changed(changes.nutritionConfidence, current.nutritionConfidence)) {
+          await into(ingredientStatusHistory).insert(
+            IngredientStatusHistoryCompanion.insert(
+              ingredientId: id,
+              carbsPer100g: current.carbsPer100g,
+              fatPer100g: current.fatPer100g,
+              fiberPer100g: current.fiberPer100g,
+              proteinPer100g: current.proteinPer100g,
+              nutritionConfidence: current.nutritionConfidence,
+            ),
+          );
+        }
+        return count;
+      });
+
+  Future<void> _validateCatalogEdit(
+    int id,
+    IngredientData current,
+    IngredientCompanion changes,
+  ) async {
+    bool changed<T>(Value<T> value, T previous) =>
+        value.present && value.value != previous;
+    if (!changed(changes.name, current.name) &&
+        !changed(changes.iconAssetPath, current.iconAssetPath) &&
+        !changed(changes.carbsPer100g, current.carbsPer100g) &&
+        !changed(changes.fiberPer100g, current.fiberPer100g) &&
+        !changed(changes.fatPer100g, current.fatPer100g) &&
+        !changed(changes.proteinPer100g, current.proteinPer100g) &&
+        !changed(changes.carbsLabelMode, current.carbsLabelMode) &&
+        !changed(changes.brand, current.brand) &&
+        !changed(changes.barcode, current.barcode) &&
+        !changed(changes.isReference, current.isReference)) {
+      return;
+    }
+
+    final origin = await (select(
+      db.ingredientOrigin,
+    )..where((row) => row.ingredientId.equals(id))).getSingleOrNull();
+    if (origin?.source == 'firebase') {
+      throw StateError(
+        'Catalog facts are immutable; create a local copy to edit',
+      );
     }
   }
 
   Future<void> updateIngredientBarcodeIfMissing({
     required int ingredientId,
     required String barcode,
-  }) {
-    final query = update(ingredient)
-      ..where(
-        (tbl) =>
-            tbl.id.equals(ingredientId) &
-            (tbl.barcode.isNull() | tbl.barcode.equals('')),
+  }) => transaction(() async {
+    final row =
+        await (select(ingredient)..where(
+              (row) =>
+                  row.id.equals(ingredientId) &
+                  (row.barcode.isNull() | row.barcode.equals('')),
+            ))
+            .getSingleOrNull();
+    if (row != null) {
+      await writeIngredient(
+        ingredientId,
+        IngredientCompanion(barcode: Value(barcode)),
       );
-
-    return query.write(IngredientCompanion(barcode: Value(barcode)));
-  }
+    }
+  });
 
   Future<void> _ensureRecordedPortionConversions(int mealId) async {
     final unknown = await customSelect(

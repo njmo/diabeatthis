@@ -22,7 +22,7 @@ class ActivityHistoryStatistics extends HookWidget {
   Widget build(BuildContext context) {
     final selected = useState<DateTime?>(null);
     return ActivityLogBody.controlled(
-      controller: CaregiverActivityLogPreviewController(
+      controller: ActivityLogPreviewController(
         state.copyWith(
           analysis: AsyncData(data),
           selectedTimestamp: selected.value,

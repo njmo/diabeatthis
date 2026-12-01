@@ -16,8 +16,7 @@ List<MealScheduleGroup> mealScheduleGroups(Iterable<Meal> meals) {
         const {'summarized', 'skipped', 'interrupted'}.contains(meal.status)) {
       continue;
     }
-    final scheduled =
-        meal.plannedAt?.toLocal() ?? DateTime.tryParse(meal.plannedDay ?? '');
+    final scheduled = meal.scheduleDate?.toLocal();
     final day = scheduled == null
         ? null
         : DateTime(scheduled.year, scheduled.month, scheduled.day);

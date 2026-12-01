@@ -1,11 +1,57 @@
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/common/meal_advisor/presentation/remote/caregiver_meal_decision_invitation_dialog.dart';
+import 'package:diabeatthis/common/meal_advisor/remote/meal_decision_remote_request.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('decision decline matches assignment and eligible caregivers', () {
+    MealDecisionRemoteRequest request(List<String> eligible, {String? owner}) =>
+        MealDecisionRemoteRequest({
+          'requestStorage': 'sdk',
+          'claimedByUid': owner,
+          'members': [for (final uid in eligible) {'uid': uid}],
+        });
+
+    expect(request(['first']).canDeclineAs('first'), isTrue);
+    expect(request(['first']).canDeclineAs('second'), isFalse);
+    expect(request(['first', 'second']).canDeclineAs('first'), isFalse);
+    final assigned = request(['first', 'second'], owner: 'second');
+    expect(assigned.canDeclineAs('first'), isFalse);
+    expect(assigned.canDeclineAs('second'), isTrue);
+  });
+
+  testWidgets('unassigned shared invitation can close without declining', (
+    tester,
+  ) async {
+    var declined = false;
+    var closed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: CaregiverMealDecisionInvitationDialog(
+            name: 'Alex Smith',
+            canDecline: false,
+            busy: false,
+            failed: false,
+            onAccept: () {},
+            onCancel: () => declined = true,
+            onClose: () => closed = true,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Decline'), findsNothing);
+    await tester.tap(find.text('Close'));
+    expect(closed, isTrue);
+    expect(declined, isFalse);
+  });
+
   testWidgets(
-    'invitation shows child name and routes accept and cancel separately',
+    'invitation shows child and meal names and routes both actions separately',
     (tester) async {
       var accepted = 0;
       var cancelled = 0;
@@ -17,6 +63,7 @@ void main() {
           home: Scaffold(
             body: CaregiverMealDecisionInvitationDialog(
               name: 'Alex Smith',
+              mealName: 'QA meal',
               busy: false,
               failed: false,
               onAccept: () => accepted++,
@@ -30,6 +77,7 @@ void main() {
         find.text('Alex Smith asks you to make a meal decision.'),
         findsOneWidget,
       );
+      expect(find.text('QA meal'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('Accept')).dx,
         lessThan(tester.getTopLeft(find.text('Decline')).dx),

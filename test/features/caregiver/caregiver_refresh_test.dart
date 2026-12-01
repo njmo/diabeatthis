@@ -17,10 +17,14 @@ import 'package:flutter_test/flutter_test.dart';
 class PendingCaregiverRefresh extends RefreshCaregiverNightscoutUseCase {
   PendingCaregiverRefresh(super.ref);
   final requests = <Completer<CaregiverNightscoutSnapshot>>[];
+  final glucoseUpdates = <void Function(CaregiverNightscoutSnapshot)?>[];
   @override
-  Future<CaregiverNightscoutSnapshot> call() {
+  Future<CaregiverNightscoutSnapshot> call({
+    void Function(CaregiverNightscoutSnapshot)? onGlucose,
+  }) {
     final pending = Completer<CaregiverNightscoutSnapshot>();
     requests.add(pending);
+    glucoseUpdates.add(onGlucose);
     return pending.future;
   }
 }
@@ -78,6 +82,7 @@ void main() {
       container
           .read(appLifecycleProvider.notifier)
           .setState(AppLifecycleState.paused);
+      refresh.glucoseUpdates[0]!(caregiverReading(100));
       refresh.requests[0].complete(caregiverReading(100));
       await settleCaregiver(container);
       expect(container.read(caregiverVisibleStateProvider).snapshot, isNull);
@@ -86,8 +91,19 @@ void main() {
           .setState(AppLifecycleState.resumed);
       await settleCaregiver(container);
       expect(refresh.requests, hasLength(2));
-      refresh.requests[1].complete(caregiverReading(123));
+      refresh.glucoseUpdates[1]!(caregiverReading(123));
+      final partial = container.read(caregiverVisibleStateProvider);
+      expect(partial.snapshot?.latestGlucose?.sgv, 123);
+      expect(partial.refreshing, isTrue);
+      refresh.requests[1].complete(
+        CaregiverNightscoutSnapshot(
+          glucose: partial.snapshot!.glucose,
+          targetFetched: false,
+          hasFailures: true,
+        ),
+      );
       await settleCaregiver(container);
+      expect(container.read(caregiverVisibleStateProvider).failed, isFalse);
       expect(
         container
             .read(caregiverVisibleStateProvider)
@@ -128,6 +144,8 @@ void main() {
       url = newUrl.future;
       container.invalidate(nightscoutUrlProvider);
       await settleCaregiver(container);
+      expect(container.read(caregiverVisibleStateProvider).snapshot, isNull);
+      refresh.glucoseUpdates[4]!(caregiverReading(999));
       expect(container.read(caregiverVisibleStateProvider).snapshot, isNull);
       refresh.requests[4].complete(caregiverReading(999));
       await old;

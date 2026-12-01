@@ -10,6 +10,7 @@ import '../../domain/models/day_meal_review_entry.dart';
 class DayMealReviewTile extends StatelessWidget {
   final DayMealReviewEntry entry;
   final bool busy;
+  final bool canLinkMealToCalculatorEntry;
   final ValueChanged<BolusWizard> onLink;
   final ValueChanged<BolusWizard> onCreate;
   final ValueChanged<int> onUnlink;
@@ -18,6 +19,7 @@ class DayMealReviewTile extends StatelessWidget {
     super.key,
     required this.entry,
     required this.busy,
+    required this.canLinkMealToCalculatorEntry,
     required this.onLink,
     required this.onCreate,
     required this.onUnlink,
@@ -69,7 +71,7 @@ class DayMealReviewTile extends StatelessWidget {
           padding: const EdgeInsets.only(top: 4),
           child: Text(subtitle),
         ),
-        trailing: unassigned
+        trailing: unassigned && canLinkMealToCalculatorEntry
             ? Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -110,7 +112,7 @@ class DayMealReviewTile extends StatelessWidget {
               subtitle: Text(
                 '${assignment?.type.label ?? 'Bez przypisania'} · kalkulator: ${insulin?.toStringAsFixed(2) ?? '—'} j.',
               ),
-              trailing: assignment == null
+              trailing: assignment == null || !canLinkMealToCalculatorEntry
                   ? null
                   : IconButton(
                       tooltip: context.lang.uiRemoveLink,
@@ -121,7 +123,7 @@ class DayMealReviewTile extends StatelessWidget {
           }),
           if (unassigned) ...[
             Text(context.lang.uiThisEntryAloneDoesNotConfirmAMealOccurred),
-            if (!canLink)
+            if (canLinkMealToCalculatorEntry && !canLink)
               Text(
                 context.lang.uiTheEntryHasNoIdentifierLinkingWillBeAvailable,
               ),

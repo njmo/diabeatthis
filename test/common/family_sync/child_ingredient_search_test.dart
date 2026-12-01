@@ -1,15 +1,11 @@
-import 'dart:convert';
-
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
 import 'package:diabeatthis/common/family_sync/child_ingredient_search_repository.dart';
 import 'package:diabeatthis/common/family_sync/presentation/show_family_ingredient_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 import '../../helpers/localized_material_app.dart';
+import '../../helpers/test_child_ingredient_reader.dart';
 import 'family_meal_plan_form_test.dart' show FamilyPlanTestCatalog;
 
 const childResult = {
@@ -25,41 +21,65 @@ const childResult = {
   },
 };
 
-ChildIngredientSearchRepository repository(http.Client client) =>
+ChildIngredientSearchRepository repository(TestChildIngredientReader reader) =>
     ChildIngredientSearchRepository(
-      transport: AuthenticatedCallableTransport(
-        client: client,
-        projectId: 'test',
-        identity: () async =>
-            const CallableIdentity('parent', 'token', 'check'),
-        currentUid: () => 'parent',
-      ),
+      reader: reader,
       caregiverUid: 'parent',
       childUid: 'child',
       isCurrent: () => true,
     );
 
-http.Response mirrorResponse(String ownerUid) => http.Response(
-  jsonEncode({
-    'result': {
-      'ownerUid': ownerUid,
-      'records': [childResult],
-    },
-  }),
-  200,
-);
-
 void main() {
+  test(
+    'chat uses the shared family shortcuts and respects an empty list',
+    () async {
+      final local = repository(
+        TestChildIngredientReader(
+          onShortcuts: (_) => fail('Unexpected mirror shortcuts read'),
+          onEntity: (kind, id) => switch ((kind, id)) {
+            ('ingredients', 12) => childResult,
+            ('ingredientPortions', '12_3') => {
+              'kind': 'ingredientPortions',
+              'payload': {'grams_per_portion': 25},
+            },
+            _ => null,
+          },
+        ),
+      );
+      final result = await local.quickFoods(
+        readSettings: (source) async {
+          expect(source, 'source');
+          return [
+            {
+              'ingredientId': 12,
+              'portionId': 3,
+              'name': 'Test shortcut',
+              'amount': 2,
+            },
+          ];
+        },
+      );
+      expect(result.items.single['gramsPerUnit'], 25);
+      expect(result.items.single['amount'], 2);
+      expect(result.canEdit, isTrue);
+      expect(
+        (await local.quickFoods(readSettings: (_) async => [])).items,
+        isEmpty,
+      );
+    },
+  );
+
   testWidgets('chat picker searches the child mirror after a typing pause', (
     tester,
   ) async {
     final queries = <Object?>[];
     final local = repository(
-      MockClient((request) async {
-        expect(request.url.path, '/searchFamilyMirrorIngredients');
-        queries.add((jsonDecode(request.body)['data'] as Map)['query']);
-        return mirrorResponse('child');
-      }),
+      TestChildIngredientReader(
+        onPrefix: (prefix, after) {
+          queries.add(prefix);
+          return [childResult];
+        },
+      ),
     );
     ChildIngredientSearchItem? selected;
     await tester.pumpWidget(
@@ -97,24 +117,52 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Fantasia Maltesers'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Wybierz Fantasia Maltesers'));
+    await tester.pumpAndSettle();
     expect(selected?.ingredient.carbsPer100g, 14);
   });
 
-  test('search rejects results from a different child', () async {
-    final local = repository(MockClient((_) async => mirrorResponse('other')));
+  test('search selects the longest folded prefix and rechecks scope', () async {
+    late final TestChildIngredientReader reader;
+    reader = TestChildIngredientReader(
+      onPrefix: (prefix, after) {
+        expect(prefix, 'fant');
+        expect(after, isNull);
+        reader.ownerUid = 'other';
+        return [childResult];
+      },
+    );
+    await expectLater(repository(reader).search('ŁAK fant'), throwsStateError);
+  });
+
+  test('search matches compatibility forms and macrons', () async {
+    final local = repository(
+      TestChildIngredientReader(
+        onPrefix: (prefix, _) {
+          expect(prefix, 'maori');
+          return [
+            {
+              ...childResult,
+              'payload': {
+                ...childResult['payload'] as Map,
+                'name': 'Māori ＡＰＰＬＥ',
+              },
+            },
+          ];
+        },
+      ),
+    );
+    final items = await local.search('Ｍāｏｒｉ apple');
+    expect(items.single.name, 'Māori ＡＰＰＬＥ');
+  });
+
+  test('search rejects a different child scope', () async {
+    final local = repository(TestChildIngredientReader(ownerUid: 'other'));
     await expectLater(local.search('fantasia'), throwsStateError);
   });
 
-  test(
-    'shortcut edit rows reject a response scoped to another child',
-    () async {
-      final local = repository(
-        MockClient((request) async {
-          expect(jsonDecode(request.body)['data'], {'quickFoodsEditor': true});
-          return mirrorResponse('other');
-        }),
-      );
-      await expectLater(local.quickTreatmentEditorRows(), throwsStateError);
-    },
-  );
+  test('shortcut edit rows reject another child scope', () async {
+    final local = repository(TestChildIngredientReader(ownerUid: 'other'));
+    await expectLater(local.quickTreatmentEditorRows(), throwsStateError);
+  });
 }

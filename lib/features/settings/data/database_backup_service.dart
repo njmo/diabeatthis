@@ -104,8 +104,9 @@ class DatabaseBackupService {
   }
 
   Future<DatabaseBackupResult> importFromJson(
-    Map<String, Object?> payload,
-  ) async {
+    Map<String, Object?> payload, {
+    bool notifyAfterCommit = true,
+  }) async {
     final version = payload['formatVersion'];
     if (version != formatVersion) {
       throw FormatException('Unsupported database backup version: $version');
@@ -166,10 +167,12 @@ class DatabaseBackupService {
     }
 
     // Networking must never turn a committed local import into a failure.
-    try {
-      await requestFamilyMirrorSync(_db);
-      await onImportCommitted?.call();
-    } catch (_) {}
+    if (notifyAfterCommit) {
+      try {
+        await requestFamilyMirrorSync(_db);
+        await onImportCommitted?.call();
+      } catch (_) {}
+    }
 
     return DatabaseBackupResult(
       scope: scope,

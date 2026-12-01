@@ -78,6 +78,29 @@ class ActivityScheduleTask extends WorkflowTask {
             final notifications = context.container.read(
               notificationsControllerForegroundProvider,
             );
+            Future<void> cancelConfirmation(int id) =>
+                notifications.cancelNotification(
+                  NotificationKey(
+                    type: NotificationEventType.activitySchedule,
+                    entityId: id,
+                  ),
+                );
+            // A schedule edit may physically remove an occurrence while its
+            // already delivered confirmation still needs cancellation.
+            final missing = await db.customSelect('''
+              SELECT DISTINCT occurrence_id FROM family_plan_notification_cancellations
+              WHERE cleared=0 AND NOT EXISTS (
+                SELECT 1 FROM activity_occurrence
+                WHERE id=family_plan_notification_cancellations.occurrence_id
+              )
+              ''').get();
+            for (final entry in missing) {
+              await clearPendingActivityConfirmations(
+                db,
+                entry.read<int>('occurrence_id'),
+                cancelConfirmation,
+              );
+            }
             for (final snapshot in rows) {
               // Serialize each notification decision with moves. Reload after
               // acquiring the transaction so a stale scan cannot mark a new slot.
@@ -89,12 +112,7 @@ class ActivityScheduleTask extends WorkflowTask {
                 await clearPendingActivityConfirmations(
                   db,
                   row.id,
-                  (id) => notifications.cancelNotification(
-                    NotificationKey(
-                      type: NotificationEventType.activitySchedule,
-                      entityId: id,
-                    ),
-                  ),
+                  cancelConfirmation,
                 );
                 if (row.startedAt <= now.millisecondsSinceEpoch ||
                     row.status == 'skipped' ||

@@ -1,3 +1,5 @@
+import 'family_plan_record_kind.dart';
+
 /// Read-only aggregate inputs used to detect offline child edits.
 List<Map<String, dynamic>> familyPlanScope(
   List<Map<String, dynamic>> rows,
@@ -31,7 +33,7 @@ List<Map<String, dynamic>> familyPlanScope(
         );
       }
     }
-  } else if (type == 'setActivityScheduleEnabled') {
+  } else if (familyPlanChangesActivitySchedule(type)) {
     final schedule = add('activitySchedules', plan['targetId']);
     add('activities', schedule['activity_id']);
     for (final row in rows.where(
@@ -47,6 +49,8 @@ List<Map<String, dynamic>> familyPlanScope(
         add('activityLogs', p['activity_log_id']);
       }
     }
+  } else if (type == 'createIngredient') {
+    // A new ingredient draft has no existing child dependencies.
   } else if ([
     'createActivity',
     'updateActivity',

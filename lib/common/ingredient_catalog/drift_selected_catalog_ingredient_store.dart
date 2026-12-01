@@ -43,35 +43,34 @@ class DriftSelectedCatalogIngredientStore
     throw StateError('Catalog mirror retry exhausted');
   }
 
-  Future<int> mirrorTransaction(CatalogIngredient ingredient) => db.transaction(
-    () async {
-      validate(ingredient);
-      // Acquire the writer lock with the conditional INSERT before reading
-      // identity; deferred readers must not deadlock upgrading their locks.
-      final id = await insertNutrition(ingredient, onlyIfIdentityMissing: true);
-      if (id == 0) {
-        final existing = await findLocalId(ingredient.identity);
-        if (existing == null) throw StateError('Catalog identity disappeared');
-        return existing;
-      }
-      await db.customUpdate(
-        '''
-UPDATE ingredient_origin SET source = 'firebase', source_id = ?, source_revision = ?,
- english_name = ?, display_language_code = ?, source_snapshot_json = ?, confidence_origin = 'unassessed', creation_method = 'catalog_mirror'
-WHERE ingredient_id = ?
-''',
-        variables: [
-          Variable(ingredient.identity.sourceId),
-          Variable(ingredient.revision),
-          Variable(ingredient.englishName),
-          Variable(ingredient.languageCode),
-          Variable(jsonEncode(snapshot(ingredient))),
-          Variable(id),
-        ],
-      );
-      return id;
-    },
-  );
+  Future<int> mirrorTransaction(
+    CatalogIngredient ingredient,
+  ) => db.transaction(() async {
+    validate(ingredient);
+    // Acquire the writer lock with the conditional INSERT before reading
+    // identity; deferred readers must not deadlock upgrading their locks.
+    final id = await insertNutrition(ingredient, onlyIfIdentityMissing: true);
+    if (id == 0) {
+      final existing = await findLocalId(ingredient.identity);
+      if (existing == null) throw StateError('Catalog identity disappeared');
+      return existing;
+    }
+    final changed = await db.ingredientDao.finalizeOrigin(
+      id,
+      IngredientOriginCompanion(
+        source: const Value('firebase'),
+        sourceId: Value(ingredient.identity.sourceId),
+        sourceRevision: Value(ingredient.revision),
+        englishName: Value(ingredient.englishName),
+        displayLanguageCode: Value(ingredient.languageCode),
+        sourceSnapshotJson: Value(jsonEncode(snapshot(ingredient))),
+        confidenceOrigin: const Value('unassessed'),
+        creationMethod: const Value('catalog_mirror'),
+      ),
+    );
+    if (changed != 1) throw StateError('Catalog origin could not be finalized');
+    return id;
+  });
 
   /// Creates a deliberately independent ingredient. No external identity is
   /// attached, so future catalog selections cannot replace or deduplicate it.
@@ -92,10 +91,17 @@ WHERE ingredient_id = ?
       );
     }
     final id = await insertNutrition(ingredient);
-    await db.customUpdate(
-      "UPDATE ingredient_origin SET confidence_origin = 'unassessed', creation_method = 'catalog_copy', copied_from_json = ? WHERE ingredient_id = ?",
-      variables: [Variable(copiedFrom), Variable(id)],
+    final changed = await db.ingredientDao.finalizeOrigin(
+      id,
+      IngredientOriginCompanion(
+        confidenceOrigin: const Value('unassessed'),
+        creationMethod: const Value('catalog_copy'),
+        copiedFromJson: Value(copiedFrom),
+      ),
     );
+    if (changed != 1) {
+      throw StateError('Local copy origin could not be finalized');
+    }
     return id;
   });
 
@@ -108,18 +114,16 @@ WHERE ingredient_id = ?
     if (!{'component', 'whole_plate'}.contains(referenceScope)) {
       throw ArgumentError.value(referenceScope, 'referenceScope');
     }
-    final changed = await db.customUpdate(
-      """
-UPDATE ingredient_origin SET creation_method = 'photo_reference', reference_scope = ?,
- provenance_json = ?, confidence_origin = ?
-WHERE ingredient_id = ? AND source = 'local' AND creation_method = 'user'
-""",
-      variables: [
-        Variable(referenceScope),
-        Variable(jsonEncode(provenance)),
-        Variable(nutritionConfidenceAssessed ? 'user_assessed' : 'unassessed'),
-        Variable(localIngredientId),
-      ],
+    final changed = await db.ingredientDao.finalizeOrigin(
+      localIngredientId,
+      IngredientOriginCompanion(
+        creationMethod: const Value('photo_reference'),
+        referenceScope: Value(referenceScope),
+        provenanceJson: Value(jsonEncode(provenance)),
+        confidenceOrigin: Value(
+          nutritionConfidenceAssessed ? 'user_assessed' : 'unassessed',
+        ),
+      ),
     );
     if (changed != 1) {
       throw StateError(
@@ -154,7 +158,9 @@ ${onlyIfIdentityMissing ? "WHERE NOT EXISTS (SELECT 1 FROM ingredient_origin WHE
     final changes = await db
         .customSelect('SELECT changes() AS affected')
         .getSingle();
-    return changes.read<int>('affected') == 0 ? 0 : id;
+    if (changes.read<int>('affected') == 0) return 0;
+    await db.ingredientDao.insertLocalOrigin(id);
+    return id;
   }
 
   static void validate(CatalogIngredient ingredient) {

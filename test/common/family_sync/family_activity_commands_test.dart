@@ -1,4 +1,4 @@
-import 'package:diabeatthis/common/family_sync/apply_family_plan_use_case.dart';
+import '../../helpers/legacy_apply_family_plan.dart';
 import 'package:diabeatthis/common/family_sync/family_workflow_guard.dart';
 import 'package:diabeatthis/common/ingredient_catalog/catalog_ingredient.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';

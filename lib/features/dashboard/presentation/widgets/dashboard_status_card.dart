@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../common/app_mode/application_permissions.dart';
 import '../../../../common/l10n/language.dart';
 import '../../../../common/presentation/dashboard/dashboard_card_padding.dart';
 import '../../../../common/temporary_targets/is_activity_temp_target_linked.dart';
@@ -24,7 +25,10 @@ class DashboardStatusCard extends ConsumerWidget {
     final status = ref.watch(dashboardStatusViewModelProvider);
     ref.watch(activityActionsControllerProvider);
     ref.watch(dashboardStatusControllerProvider);
-    return DashboardStatusCards(status: status);
+    return DashboardStatusCards(
+      status: status,
+      permissions: ref.watch(permissionsProvider),
+    );
   }
 }
 
@@ -32,13 +36,13 @@ class DashboardStatusCards extends StatelessWidget {
   const DashboardStatusCards({
     super.key,
     required this.status,
-    this.allowLocalActions = true,
+    required this.permissions,
     this.activityTrailing,
     this.activityRequestLabel,
   });
 
   final DashboardStatusViewModel status;
-  final bool allowLocalActions;
+  final ApplicationPermissions permissions;
   final Widget? activityTrailing;
   final String? activityRequestLabel;
 
@@ -51,7 +55,8 @@ class DashboardStatusCards extends StatelessWidget {
       if (activity != null)
         DashboardActivityCard(
           activity: activity,
-          allowLocalActions: allowLocalActions,
+          canControlActivity: permissions.canControlActivity,
+          canStopTarget: permissions.canStopTemporaryTarget,
           trailing: activityTrailing,
           requestLabel: activityRequestLabel,
           now: status.now,
@@ -62,7 +67,8 @@ class DashboardStatusCards extends StatelessWidget {
       for (final completed in status.completedActivities)
         DashboardCompletedActivityCard(
           activity: completed,
-          allowLocalActions: allowLocalActions,
+          canSummarize: permissions.canSummarizeActivity,
+          canStopTarget: permissions.canStopTemporaryTarget,
           now: status.now,
           target: completed.id == status.linkedCompletedActivityId
               ? status.linkedTarget
@@ -72,18 +78,19 @@ class DashboardStatusCards extends StatelessWidget {
         DashboardActivityTargetCard(
           target: target,
           now: status.now,
-          canAttach: status.canAttachActivity,
-          allowLocalActions: allowLocalActions,
+          canAttach: permissions.canStartActivity && status.canAttachActivity,
+          canStop: permissions.canStopTemporaryTarget,
         ),
       if (target != null &&
           target.targetTop == DashboardStatusCard.mealTargetValue)
         DashboardMealTargetCard(
           target: target,
           now: status.now,
-          allowLocalActions: allowLocalActions,
+          canAttach: permissions.canAttachMealToTemporaryTarget,
+          canStop: permissions.canStopTemporaryTarget,
         ),
       if (target != null &&
-          !allowLocalActions &&
+          !permissions.canStopTemporaryTarget &&
           !isActivityTempTarget(target) &&
           target.targetTop != DashboardStatusCard.mealTargetValue)
         StatusInfoCard(

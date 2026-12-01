@@ -1,4 +1,9 @@
+import 'package:drift/drift.dart';
+
 import '../../core/drift/database_impl.dart';
+import '../../core/drift/family_sync/family_mirror_transport_mode.dart';
+import '../../core/firebase/family_mirror_firebase_config.dart';
+import 'family_mirror_integration.dart';
 
 enum FamilyMirrorStatus {
   hidden,
@@ -9,28 +14,47 @@ enum FamilyMirrorStatus {
   synchronized,
 }
 
-Future<FamilyMirrorStatus> readFamilyMirrorStatus(
-  DatabaseImpl db,
-  DateTime now,
-) async {
-  final row = await db.customSelect('''SELECT enabled,last_error,last_success,
-    (SELECT active_until FROM family_sync_runtime WHERE singleton=1) AS active_until,
-    (SELECT COUNT(*) FROM family_sync_outbox WHERE revision>acknowledged_revision) AS pending,
-    (SELECT COUNT(*) FROM family_sync_outbox WHERE revision>acknowledged_revision AND failed_revision=revision) AS blocked
-    FROM family_sync_identity WHERE singleton=1''').getSingle();
-  if (row.read<int>('enabled') != 1) return FamilyMirrorStatus.hidden;
-  if (row.read<int>('blocked') > 0) return FamilyMirrorStatus.blocked;
-  if (row.read<int>('pending') > 0) {
-    if (row.read<int>('active_until') > now.millisecondsSinceEpoch) {
-      return FamilyMirrorStatus.syncing;
-    }
-    return row.readNullable<String>('last_error') == null
-        ? FamilyMirrorStatus.waiting
-        : FamilyMirrorStatus.failed;
-  }
-  final lastSuccess = row.readNullable<int>('last_success');
-  if (lastSuccess != null && now.millisecondsSinceEpoch - lastSuccess < 5000) {
+Future<FamilyMirrorStatus> readFamilyMirrorStatus(DatabaseImpl db) async {
+  if (typedFamilyMirrorRequested || await usesTypedFamilyMirror(db)) {
+    final kinds = [
+      for (final integration in familyMirrorIntegrations) integration.kind,
+    ];
+    final placeholders = List.filled(kinds.length, '?').join(', ');
+    final row = await db
+        .customSelect(
+          '''
+      WITH pending_changes AS (
+        SELECT rejected_token, token FROM typed_family_mirror_changes
+        WHERE is_synced=0 AND kind IN ($placeholders)
+      )
+      SELECT identity.enabled,
+        EXISTS(
+          SELECT 1 FROM typed_family_mirror_generation AS generation
+          WHERE generation.singleton=1 AND generation.owner_uid=identity.owner_uid
+            AND generation.source_id=identity.source_id
+            AND generation.consent_revision=identity.enabled_revision
+        ) AS prepared,
+        EXISTS(SELECT 1 FROM pending_changes) AS pending,
+        EXISTS(
+          SELECT 1 FROM pending_changes WHERE rejected_token=token
+        ) AS blocked
+      FROM family_sync_identity AS identity WHERE identity.singleton=1
+      ''',
+          variables: [for (final kind in kinds) Variable(kind)],
+        )
+        .getSingle();
+    if (row.read<int>('enabled') != 1) return FamilyMirrorStatus.hidden;
+    if (row.read<int>('prepared') == 0) return FamilyMirrorStatus.waiting;
+    if (row.read<int>('blocked') != 0) return FamilyMirrorStatus.blocked;
+    if (row.read<int>('pending') != 0) return FamilyMirrorStatus.syncing;
     return FamilyMirrorStatus.synchronized;
   }
-  return FamilyMirrorStatus.hidden;
+  final identity = await db
+      .customSelect(
+        'SELECT enabled FROM family_sync_identity WHERE singleton=1',
+      )
+      .getSingle();
+  return identity.read<int>('enabled') == 1
+      ? FamilyMirrorStatus.waiting
+      : FamilyMirrorStatus.hidden;
 }

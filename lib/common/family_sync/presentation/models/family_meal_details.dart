@@ -24,7 +24,9 @@ class FamilyMealDetails {
     bool includePlannedPreview = false,
   }) {
     final meal = ofKind('meals').where((p) => p['id'] == id).firstOrNull;
-    if (meal == null) return null;
+    if (meal == null || meal['created_at'] is! int || meal['updated_at'] is! int) {
+      return null;
+    }
     final snapshots = ofKind(
       'mealSnapshots',
     ).where((p) => p['meal_id'] == id).toList();

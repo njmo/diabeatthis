@@ -58,6 +58,8 @@ jobs:
     env:
       GOOGLE_PLAY_RELEASE_STATUS: ${{ github.event.inputs.release_status || 'completed' }}
       GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+      FAMILY_MIRROR_CUTOVER_PROJECT: diabeatthis-e634c
+      FAMILY_MIRROR_PUBLISHER_EPOCH: 3612220e6d6029f09674ab6fe1f2823a
 
     steps:
       - name: Resolve release scope and version
@@ -183,7 +185,10 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build appbundle --release --build-name "$RELEASE_VERSION" --build-number "$RELEASE_BUILD_NUMBER"
+        run: |
+          flutter build appbundle --release --build-name "$RELEASE_VERSION" --build-number "$RELEASE_BUILD_NUMBER" \
+            --dart-define="FAMILY_MIRROR_CUTOVER_PROJECT=$FAMILY_MIRROR_CUTOVER_PROJECT" \
+            --dart-define="FAMILY_MIRROR_PUBLISHER_EPOCH=$FAMILY_MIRROR_PUBLISHER_EPOCH"
 
       - name: Build signed APK
         if: ${{ env.BUILD_PHONE == 'true' }}
@@ -192,7 +197,10 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release --build-name "$RELEASE_VERSION" --build-number "$RELEASE_BUILD_NUMBER"
+        run: |
+          flutter build apk --release --build-name "$RELEASE_VERSION" --build-number "$RELEASE_BUILD_NUMBER" \
+            --dart-define="FAMILY_MIRROR_CUTOVER_PROJECT=$FAMILY_MIRROR_CUTOVER_PROJECT" \
+            --dart-define="FAMILY_MIRROR_PUBLISHER_EPOCH=$FAMILY_MIRROR_PUBLISHER_EPOCH"
 
       - name: Verify notification icon and Wear capability in signed APK
         if: ${{ env.BUILD_PHONE == 'true' }}

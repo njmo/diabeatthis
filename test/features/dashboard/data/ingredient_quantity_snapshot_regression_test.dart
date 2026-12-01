@@ -3,6 +3,7 @@ import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/meal_snapshot_controller_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_ingredients_list_provider.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,11 +67,15 @@ void main() {
             'INSERT INTO ingredient_portions (ingredient_id,portion_id,grams_per_portion) VALUES (901,901,150)',
           );
         }
-        await db.customStatement(
-          '''INSERT INTO meal_ingredients
-        (id,meal_id,ingredient_id,portion_id,amount,quantity_confidence)
-        VALUES (901,901,901,?,?,0.5)''',
-          [example.portion ? 901 : null, example.amount],
+        await db.mealIngredientsDao.add(
+          MealIngredientsCompanion.insert(
+            id: const Value(901),
+            mealId: 901,
+            ingredientId: 901,
+            portionId: Value(example.portion ? 901 : null),
+            amount: Value(example.amount),
+            quantityConfidence: .5,
+          ),
         );
 
         final drafts = await container.read(

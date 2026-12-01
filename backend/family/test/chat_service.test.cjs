@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {MemoryStore} = require('./memory_store.cjs');
-const {createChatService, DAY} = require('../common/chat_service.cjs');
+const {createChatService, DAY} = require('./support/chat_service.cjs');
 const {createChatNotifications} = require('../common/chat_notifications.cjs');
 const {hash} = require('../common/security.cjs');
 
@@ -14,7 +14,7 @@ function fixture() {
     store.values.set(`families/${fid}`, {childUid: child, memberUids: [child, ...parents], managerUids: parents});
     for (const uid of [child, ...parents]) {
       const role = uid === child ? 'child' : 'managingCaregiver';
-      store.values.set(`familyAccounts/${uid}`, {familyId: fid, role});
+      store.values.set(`users/${uid}/family/current`, {familyId: fid, role});
       store.values.set(`families/${fid}/members/${uid}`, {role, invitationId: uid, joinedAt: 1, displayName: uid});
     }
   }
@@ -25,6 +25,17 @@ function fixture() {
   return {store, service, send, advance: value => {time += value;}};
 }
 const denied = error => ['permission-denied', 'not-found', 'failed-precondition', 'invalid-argument', 'already-exists'].includes(error.code);
+
+const sdkDevicePath = (uid, token) => `familyPushDevices/${uid}/slots/${hash(token)}`;
+async function registerSdkDevice(store, service, uid, token, options = {}) {
+  const {familyId, epoch} = await service.getConfig(uid, {});
+  const path = sdkDevicePath(uid, token);
+  const previous = store.values.get(path);
+  store.values.set(path, {
+    familyId, epoch, token, installationId: hash(token), chatPush: true,
+    counter: (previous?.counter ?? 0) + 1, ...options,
+  });
+}
 
 test('canonical unread covers uncached history, independent group reads and personal clear', async () => {
   const {service, send, advance} = fixture();
@@ -219,7 +230,7 @@ test('identical membership epochs never carry history clearing into another fami
   const epoch = (await service.getConfig('child', {})).epoch;
   await service.clearHistory('child', {familyId: 'one', epoch, expectedGeneration: 0, operationId: 'clear-one'});
   store.values.set('families/two', {childUid: 'child', memberUids: ['child', 'stranger'], managerUids: ['stranger']});
-  store.values.set('familyAccounts/child', {familyId: 'two', role: 'child'});
+  store.values.set('users/child/family/current', {familyId: 'two', role: 'child'});
   store.values.set('families/two/members/child', {...store.values.get('families/one/members/child')});
   assert.equal((await service.getConfig('child', {})).epoch, epoch);
   await assert.rejects(service.clearHistory('child', {familyId: 'one', epoch, expectedGeneration: 0, operationId: 'clear-one'}), e => e.code === 'failed-precondition');
@@ -361,51 +372,163 @@ test('founder setup initializes absent policy once and never overwrites an exist
   assert.equal(config.policy.enabled, true);
 });
 
-test('installation counters prevent a late old-account registration from replacing the new binding', async () => {
-  const {store, service} = fixture();
-  const notifications = createChatNotifications({store, chat: service, messaging: {}});
-  const data = {token: 'shared-physical-device-token', enabled: true, installationId: 'a'.repeat(43), revocationToken: 'b'.repeat(43), counter: 1};
-  await notifications.register('child', data);
-  await notifications.register('mom', {...data, counter: 3});
-  await assert.rejects(notifications.register('child', {...data, counter: 2}), denied);
-  await assert.rejects(notifications.register('child', {...data, counter: 2, enabled: false}), denied);
-  await notifications.register('mom', {...data, counter: 3});
-  assert.equal(store.values.get(`familyChatDevices/${hash(data.token)}`).uid, 'mom');
-});
-
-test('device capability revokes after signout, waits for an uncertain registration, and cannot remove a newer binding', async () => {
-  const {store, service} = fixture();
-  const notifications = createChatNotifications({store, chat: service, messaging: {}});
-  const data = {token: 'shared-physical-device-token', enabled: true, installationId: 'a'.repeat(43), revocationToken: 'b'.repeat(43), counter: 1};
-  const capability = ({enabled, ...value}) => value;
-  assert.deepEqual(await notifications.revoke(capability(data)), {pending: true});
-  await notifications.register('child', data);
-  await assert.rejects(notifications.revoke({...capability(data), revocationToken: 'x'.repeat(43)}), denied);
-  await notifications.revoke(capability(data));
-  assert.equal(store.values.has(`familyChatDevices/${hash(data.token)}`), false);
-  await notifications.register('child', data);
-  assert.equal(store.values.has(`familyChatDevices/${hash(data.token)}`), false);
-  await notifications.register('mom', {...data, counter: 2, revocationToken: 'c'.repeat(43)});
-  await notifications.revoke(capability(data));
-  assert.equal(store.values.get(`familyChatDevices/${hash(data.token)}`).uid, 'mom');
-});
 
 test('chat push dispatch sends opaque IDs once and does not manufacture a delivery receipt', async () => {
   const {store, service, send} = fixture();
   const delivered = [];
   const notifications = createChatNotifications({store, chat: service, now: () => 1000000, messaging: {sendEachForMulticast: async value => {delivered.push(value); return {responses: value.tokens.map(() => ({success: true}))};}}});
-  await notifications.register('child', {enabled: true, token: 'child-notification-token'});
+  await registerSdkDevice(store, service, 'child', 'child-notification-token');
   const {message} = await send();
-  const job = hash(`${message.id}:child`);
+  const job = hash(`one:${message.conversationId}:${message.id}:child`);
   await notifications.dispatch(job);
   await notifications.dispatch(job);
   assert.equal(delivered.length, 1);
-  assert.deepEqual(Object.keys(delivered[0].data).sort(), ['epoch', 'familyId', 'messageId', 'type', 'uid']);
+  assert.deepEqual(Object.keys(delivered[0].data).sort(), ['conversationId', 'epoch', 'familyId', 'messageId', 'type', 'uid']);
   assert.equal(delivered[0].apns.headers['apns-push-type'], 'alert');
   assert.equal(delivered[0].apns.headers['apns-expiration'], String((1000000 + delivered[0].android.ttl) / 1000));
   assert.deepEqual(delivered[0].apns.payload.aps.alert, {title: 'Diabeatthis', locKey: 'FAMILY_CHAT_NEW_MESSAGE'});
   assert.equal(JSON.stringify(delivered[0]).includes('Hello'), false);
   assert.equal((await service.states('mom', {ids: [message.id]})).messages[0].receipts.child.deliveredAt, null);
+});
+
+test('ordinary chat push budget allows 30 per sender-recipient window and retries reuse a slot', async () => {
+  const {store, service, send, advance} = fixture();
+  let dispatchTime = 1000000;
+  let transientMessageId;
+  const attempts = new Map();
+  const delivered = [];
+  const notifications = createChatNotifications({
+    store, chat: service, now: () => dispatchTime,
+    messaging: {sendEachForMulticast: async payload => {
+      const messageId = payload.data.messageId;
+      const count = (attempts.get(messageId) ?? 0) + 1;
+      attempts.set(messageId, count);
+      if (messageId === transientMessageId && count === 1) {
+        return {responses: [{success: false, error: {code: 'messaging/internal-error'}}]};
+      }
+      delivered.push(messageId);
+      return {responses: [{success: true}]};
+    }},
+  });
+  await registerSdkDevice(store, service, 'child', 'chat-budget-device');
+
+  // Space legacy callable sends beyond their own limiter, then dispatch their
+  // durable jobs together as a backlog inside one FCM budget window.
+  const messages = [];
+  for (let index = 0; index < 32; index++) {
+    if (index > 0) advance(60001);
+    messages.push((await send('mom', 'child', {text: `Message ${index}`})).message);
+  }
+  dispatchTime = messages[30].sentAt;
+  transientMessageId = messages[0].id;
+
+  const pushBudgetPath = `familyRateLimits/${hash(JSON.stringify([
+    'chat-push', 'one', 'mom', 'child',
+  ]))}`;
+  const jobId = message => hash(`one:${message.conversationId}:${message.id}:child`);
+  const initialDispatches = await Promise.allSettled(
+    messages.slice(0, 30).map(message => notifications.dispatch(jobId(message))),
+  );
+  assert.equal(initialDispatches.filter(result => result.status === 'rejected').length, 1);
+  assert.equal(store.values.get(`familyChatNotificationJobs/${jobId(messages[0])}`).status, 'pending');
+  assert.equal(store.values.get(`familyChatNotificationJobs/${jobId(messages[0])}`).pushBudgetGranted, true);
+  assert.equal(store.values.get(pushBudgetPath).count, 30);
+
+  await notifications.dispatch(jobId(messages[0]));
+  assert.equal(attempts.get(messages[0].id), 2);
+  assert.equal(store.values.get(pushBudgetPath).count, 30);
+  assert.equal(new Set(delivered).size, 30);
+
+  const thirtyFirst = messages[30];
+  await notifications.dispatch(jobId(thirtyFirst));
+  assert.equal(delivered.length, 30);
+  assert.equal(store.values.get(`familyChatNotificationJobs/${jobId(thirtyFirst)}`).status, 'cancelled');
+  const persisted = store.values.get(
+    `families/one/chat/${thirtyFirst.conversationId}/messages/${thirtyFirst.id}`,
+  );
+  assert.equal(persisted.senderUid, 'mom');
+  assert.equal(store.values.get(pushBudgetPath).count, 30);
+
+  dispatchTime = messages[31].sentAt;
+  await notifications.dispatch(jobId(messages[31]));
+  assert.equal(delivered.at(-1), messages[31].id);
+  assert.equal(store.values.get(pushBudgetPath).count, 1);
+  assert.equal(store.values.get(pushBudgetPath).start, dispatchTime);
+});
+
+test('text push selects the registered device payload format', async () => {
+  const {store, service, send} = fixture();
+  const deliveries = [];
+  const notifications = createChatNotifications({
+    store, chat: service, now: () => 1000000,
+    messaging: {sendEachForMulticast: async payload => {
+      deliveries.push(payload);
+      return {responses: payload.tokens.map(() => ({success: true}))};
+    }},
+  });
+  await registerSdkDevice(store, service, 'child', 'legacy-notification-token');
+  await registerSdkDevice(store, service, 'child', 'current-notification-token', {conversationPush: true});
+  await registerSdkDevice(store, service, 'child', 'reference-notification-token', {conversationPush: true, messageReferencePush: true});
+  const {message} = await send();
+  await notifications.dispatch(hash(`one:${message.conversationId}:${message.id}:child`));
+  await notifications.dispatch(hash(`one:${message.conversationId}:${message.id}:child`));
+  assert.equal(deliveries.length, 2);
+  const legacy = deliveries.find(value => value.tokens.includes('legacy-notification-token'));
+  const current = deliveries.find(value => value.tokens.includes('current-notification-token'));
+  const reference = deliveries.find(value => value.tokens.includes('reference-notification-token'));
+  assert.strictEqual(legacy, reference);
+  assert.equal(legacy.data.messageId, message.id);
+  assert.equal(legacy.data.conversationId, message.conversationId);
+  assert.equal(current.data.conversationId, message.conversationId);
+  assert.equal(current.data.messageId, undefined);
+  assert.equal(current.android.notification.bodyLocKey, 'family_chat_new_message');
+  assert.equal(JSON.stringify(current).includes('Hello'), false);
+  assert.equal(reference.data.conversationId, message.conversationId);
+  assert.equal(reference.data.messageId, message.id);
+  assert.equal(reference.android.notification, undefined);
+  assert.equal(JSON.stringify(reference).includes('Hello'), false);
+});
+
+test('chat dispatch ignores retired registrations, including when an SDK slot opts out', async () => {
+  const {store, service, send} = fixture();
+  const deliveries = [];
+  const notifications = createChatNotifications({store, chat: service, now: () => 1000000,
+    messaging: {sendEachForMulticast: async payload => {
+      deliveries.push(payload);
+      return {responses: payload.tokens.map(() => ({success: true}))};
+    }},
+  });
+  const token = 'test-shared-notification-token';
+  const {familyId, epoch} = await service.getConfig('child', {});
+  const legacy = {uid: 'child', familyId, epoch, token};
+  store.values.set(`familyChatDevices/${hash(token)}`, legacy);
+  store.values.set('familyPushDevices/child/slots/0', {
+    familyId: legacy.familyId, epoch: legacy.epoch, token,
+    installationId: 'a'.repeat(43), counter: 1, chatPush: true,
+    conversationPush: true, messageReferencePush: true,
+  });
+  const {message} = await send();
+  const job = hash(`one:${message.conversationId}:${message.id}:child`);
+  await notifications.dispatch(job);
+  await notifications.dispatch(job);
+  assert.equal(deliveries.length, 1);
+  assert.deepEqual(deliveries[0].tokens, [token]);
+  assert.equal(deliveries[0].data.conversationId, message.conversationId);
+  assert.equal(deliveries[0].data.messageId, message.id);
+  const slot = 'familyPushDevices/child/slots/0';
+  store.values.set(slot, {...store.values.get(slot), chatPush: false, counter: 2});
+  const next = await send('mom', 'child', {text: 'New message after opting out'});
+  await notifications.dispatch(hash(`one:${next.message.conversationId}:${next.message.id}:child`));
+  assert.equal(deliveries.length, 1);
+
+  store.values.delete(`familyChatDevices/${hash(token)}`);
+  store.values.set(slot, {...store.values.get(slot), chatPush: true, counter: 3});
+  const sdkOnly = await send('mom', 'child', {text: 'Message to an SDK-only registration'});
+  await notifications.dispatch(hash(`one:${sdkOnly.message.conversationId}:${sdkOnly.message.id}:child`));
+  assert.equal(deliveries.length, 2);
+  assert.deepEqual(deliveries[1].tokens, [token]);
+  assert.equal(deliveries[1].data.conversationId, sdkOnly.message.conversationId);
+  assert.equal(deliveries[1].data.messageId, sdkOnly.message.id);
 });
 
 test('partial chat push retries only missing current bindings and a late error cannot delete a refreshed token', async () => {
@@ -423,15 +546,15 @@ test('partial chat push retries only missing current bindings and a late error c
     // Re-register at exactly the same clock instant before the old response.
     if (!refreshed) {
       refreshed = true;
-      await notifications.register('child', {enabled: true, token: 'child-device-two-token'});
+      await registerSdkDevice(store, service, 'child', 'child-device-two-token');
       return {responses: [{success: false, error: {code: 'messaging/registration-token-not-registered'}}]};
     }
     return {responses: [{success: true}]};
   }}});
-  await notifications.register('child', {enabled: true, token: 'child-device-one-token'});
-  await notifications.register('child', {enabled: true, token: 'child-device-two-token'});
+  await registerSdkDevice(store, service, 'child', 'child-device-one-token');
+  await registerSdkDevice(store, service, 'child', 'child-device-two-token');
   const {message} = await send();
-  const job = hash(`${message.id}:child`);
+  const job = hash(`one:${message.conversationId}:${message.id}:child`);
   await assert.rejects(notifications.dispatch(job));
   await assert.rejects(notifications.dispatch(job));
   assert.equal(store.values.get(`familyChatNotificationJobs/${job}`).status, 'pending');
@@ -439,19 +562,20 @@ test('partial chat push retries only missing current bindings and a late error c
   assert.equal(calls[0].length, 2);
   assert.deepEqual(calls[1], ['child-device-two-token']);
   assert.deepEqual(calls[2], ['child-device-two-token']);
-  assert.equal(store.values.has(`familyChatDevices/${hash('child-device-two-token')}`), true);
+  assert.equal(store.values.has(sdkDevicePath('child', 'child-device-two-token')), true);
 });
 
 test('a token rebound to another account between push retries receives no retry', async () => {
   const {store, service, send} = fixture();
   const calls = [];
   const notifications = createChatNotifications({store, chat: service, now: () => 1000000, messaging: {sendEachForMulticast: async value => {calls.push(value.tokens); return {responses: value.tokens.map(token => ({success: token === 'child-device-one-token', error: {code: 'messaging/internal-error'}}))};}}});
-  await notifications.register('child', {enabled: true, token: 'child-device-one-token'});
-  await notifications.register('child', {enabled: true, token: 'child-device-two-token'});
+  await registerSdkDevice(store, service, 'child', 'child-device-one-token');
+  await registerSdkDevice(store, service, 'child', 'child-device-two-token');
   const {message} = await send();
-  const id = hash(`${message.id}:child`);
+  const id = hash(`one:${message.conversationId}:${message.id}:child`);
   await assert.rejects(notifications.dispatch(id));
-  await notifications.register('mom', {enabled: true, token: 'child-device-two-token'});
+  store.values.delete(sdkDevicePath('child', 'child-device-two-token'));
+  await registerSdkDevice(store, service, 'mom', 'child-device-two-token');
   await notifications.dispatch(id);
   assert.equal(calls.length, 1);
 });
@@ -461,7 +585,7 @@ test('device cleanup failure preserves successful push acceptance markers', asyn
   const run = store.runTransaction.bind(store);
   let failCleanup = false;
   store.runTransaction = action => run(tx => action({...tx, get: async ref => {
-    if (failCleanup && ref.path === `familyChatDevices/${hash('child-device-two-token')}`) { failCleanup = false; throw new Error('Injected cleanup failure'); }
+    if (failCleanup && ref.path === sdkDevicePath('child', 'child-device-two-token')) { failCleanup = false; throw new Error('Injected cleanup failure'); }
     return tx.get(ref);
   }}));
   const calls = [];
@@ -470,10 +594,10 @@ test('device cleanup failure preserves successful push acceptance markers', asyn
     if (calls.length === 1) { failCleanup = true; return {responses: [{success: true}, {success: false, error: {code: 'messaging/invalid-registration-token'}}]}; }
     return {responses: value.tokens.map(() => ({success: true}))};
   }}});
-  await notifications.register('child', {enabled: true, token: 'child-device-one-token'});
-  await notifications.register('child', {enabled: true, token: 'child-device-two-token'});
+  await registerSdkDevice(store, service, 'child', 'child-device-one-token');
+  await registerSdkDevice(store, service, 'child', 'child-device-two-token');
   const {message} = await send();
-  const id = hash(`${message.id}:child`);
+  const id = hash(`one:${message.conversationId}:${message.id}:child`);
   await assert.rejects(notifications.dispatch(id));
   assert.equal(store.values.get(`familyChatNotificationJobs/${id}`).completed.length, 1);
   await notifications.dispatch(id);
@@ -485,7 +609,7 @@ for (const revoke of ['off', 'familyOff', 'rejoin', 'unlink', 'expired', 'sender
     const {store, service, send, advance} = fixture();
     let delivered = false;
     const notifications = createChatNotifications({store, chat: service, now: () => revoke === 'expired' ? 1000000 + 8 * DAY : 1000000, messaging: {sendEachForMulticast: async () => {delivered = true; return {responses: [{success: true}]};}}});
-    await notifications.register('child', {enabled: true, token: 'child-notification-token'});
+    await registerSdkDevice(store, service, 'child', 'child-notification-token');
     const {message} = await send();
     if (revoke === 'off') await service.configure('child', {accountEnabled: false, expectedRevision: 0});
     if (revoke === 'familyOff') {
@@ -494,36 +618,26 @@ for (const revoke of ['off', 'familyOff', 'rejoin', 'unlink', 'expired', 'sender
     }
     if (revoke === 'senderOff') await service.configure('mom', {accountEnabled: false, expectedRevision: 0});
     if (revoke === 'rejoin') store.values.set('families/one/members/child', {role: 'child', invitationId: 'new', joinedAt: 2});
-    if (revoke === 'unlink') store.values.delete('familyAccounts/child');
+    if (revoke === 'unlink') store.values.delete('users/child/family/current');
     if (revoke === 'expired') advance(8 * DAY);
-    await notifications.dispatch(hash(`${message.id}:child`));
+    await notifications.dispatch(hash(`one:${message.conversationId}:${message.id}:child`));
     assert.equal(delivered, false);
   });
 }
 
-test('chat token account rebinding cannot be removed by the old owner', async () => {
-  const {store, service} = fixture();
-  const notifications = createChatNotifications({store, chat: service, messaging: {}});
-  const data = {enabled: true, token: 'shared-device-token-123'};
-  await notifications.register('child', data);
-  await notifications.register('mom', data);
-  await notifications.register('child', {...data, enabled: false});
-  assert.equal(store.values.get(`familyChatDevices/${hash(data.token)}`).uid, 'mom');
-  await assert.rejects(notifications.register('pending', data), denied);
-});
 
 test('transient chat push retry keeps the durable job and invalid token cleanup is scoped', async () => {
   const {store, service, send} = fixture();
   let attempts = 0;
   const notifications = createChatNotifications({store, chat: service, now: () => 1000000, messaging: {sendEachForMulticast: async () => {attempts++; return {responses: [{success: false, error: {code: attempts === 1 ? 'messaging/internal-error' : 'messaging/registration-token-not-registered'}}]};}}});
   const token = 'child-notification-token';
-  await notifications.register('child', {enabled: true, token});
+  await registerSdkDevice(store, service, 'child', token);
   const {message} = await send();
-  const id = hash(`${message.id}:child`);
+  const id = hash(`one:${message.conversationId}:${message.id}:child`);
   await assert.rejects(notifications.dispatch(id));
   assert.equal(store.values.get(`familyChatNotificationJobs/${id}`).status, 'pending');
   await notifications.dispatch(id);
-  assert.equal(store.values.has(`familyChatDevices/${hash(token)}`), false);
+  assert.equal(store.values.has(sdkDevicePath('child', token)), false);
   assert.equal(store.values.get(`familyChatNotificationJobs/${id}`).status, 'sent');
 });
 
@@ -632,9 +746,9 @@ test('pending, revoked and rejoined members cannot read or ACK historic content'
   const {store, service, send} = fixture();
   const {message} = await send('child', 'family');
   await assert.rejects(service.getConfig('pending', {}), denied);
-  store.values.delete('familyAccounts/mom');
+  store.values.delete('users/mom/family/current');
   await assert.rejects(service.fetch('mom', {targetUid: 'family', after: 0}), denied);
-  store.values.set('familyAccounts/mom', {familyId: 'one', role: 'managingCaregiver'});
+  store.values.set('users/mom/family/current', {familyId: 'one', role: 'managingCaregiver'});
   store.values.set('families/one/members/mom', {role: 'managingCaregiver', invitationId: 'new', joinedAt: 2});
   assert.equal((await service.fetch('mom', {targetUid: 'family', after: 0})).messages.length, 0);
   await assert.rejects(service.acknowledge('mom', {messageId: message.id, read: true}), denied);
@@ -651,13 +765,13 @@ test('account OFF excludes recipients, invalidates tickets and preserves unrelat
   await service.configure('mom', {accountEnabled: true, expectedRevision: 1});
   assert.equal((await service.fetch('mom', {targetUid: 'family', after: 0})).messages.length, 0);
   await assert.rejects(service.send('mom', {ticket: tickets[0].token, targetUid: 'child', kind: 'text', text: 'old'}), denied);
-  assert.equal(store.values.get('familyAccounts/mom').familyId, 'one');
+  assert.equal(store.values.get('users/mom/family/current').familyId, 'one');
 });
 
 test('child retains direct history after caregiver leaves, revoked caregiver loses it', async () => {
   const {store, service, send} = fixture();
   await send('mom', 'child');
-  store.values.delete('familyAccounts/mom');
+  store.values.delete('users/mom/family/current');
   store.values.delete('families/one/members/mom');
   store.values.set('families/one', {childUid: 'child', memberUids: ['child', 'dad'], managerUids: ['dad']});
   assert.equal((await service.fetch('child', {targetUid: 'mom', after: 0})).messages.length, 1);
@@ -704,7 +818,7 @@ test('inbox preserves earlier group rights while OFF and paginates more than thi
   assert.equal((await service.conversations('mom', {})).conversations[0].targetUid, 'family');
   for (let index = 0; index < 32; index++) {
     const uid = `historical${index}`;
-    store.values.set(`familyAccounts/${uid}`, {familyId: 'one', role: 'managingCaregiver'});
+    store.values.set(`users/${uid}/family/current`, {familyId: 'one', role: 'managingCaregiver'});
     store.values.set(`families/one/members/${uid}`, {role: 'managingCaregiver', invitationId: uid, joinedAt: 1});
     store.values.set('families/one', {childUid: 'child', memberUids: ['child', uid], managerUids: [uid]});
     advance(60001);

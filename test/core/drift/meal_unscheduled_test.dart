@@ -12,6 +12,59 @@ void main() {
   setUp(() => db = DatabaseImpl(NativeDatabase.memory()));
   tearDown(() => db.close());
 
+  test('future calendar-day meal appears without a reminder time', () async {
+    final now = DateTime(2026, 11, 19, 12);
+    final id = await db
+        .into(db.meal)
+        .insert(
+          MealCompanion.insert(
+            name: 'Tomorrow lunch',
+            plannedDay: const Value('2026-11-20'),
+          ),
+        );
+
+    final visible = await db.mealDao.getAllPlannedMealForToday(asOf: now).first;
+    expect(visible.single.id, id);
+    expect(visible.single.plannedDay, '2026-11-20');
+    expect(visible.single.plannedAt, isNull);
+    expect(
+      await withClock(Clock.fixed(now), () => db.mealDao.getNearestMeal()),
+      isNull,
+    );
+  });
+
+  test(
+    'history orders untimed meals by day before limiting the page',
+    () async {
+      await db
+          .into(db.meal)
+          .insert(
+            MealCompanion.insert(
+              name: 'Past meal',
+              plannedAt: Value(
+                DateTime.utc(2026, 11, 18, 12).millisecondsSinceEpoch,
+              ),
+              status: const Value('summarized'),
+            ),
+          );
+      final untimed = await db
+          .into(db.meal)
+          .insert(
+            MealCompanion.insert(
+              name: 'Untimed meal',
+              plannedDay: const Value('2026-11-19'),
+            ),
+          );
+
+      final recent = await db.mealDao.watchRecentMeals(limit: 1).first;
+      final search = await db.mealDao
+          .watchMealsByName(queryString: 'meal', limit: 1)
+          .first;
+      expect(recent.single.id, untimed);
+      expect(search.single.id, untimed);
+    },
+  );
+
   test(
     'untimed meal is visible today but is not a timed reminder candidate',
     () async {
@@ -89,6 +142,7 @@ void main() {
     final legacy = sqlite3.open(file.path);
     for (final event in ['insert', 'update', 'delete']) {
       legacy.execute('DROP TRIGGER family_sync_meal_$event');
+      legacy.execute('DROP TRIGGER typed_family_mirror_meal_$event');
     }
     legacy.execute('ALTER TABLE meal DROP COLUMN planned_day');
     legacy.execute('''

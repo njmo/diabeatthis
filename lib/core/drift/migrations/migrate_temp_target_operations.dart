@@ -23,12 +23,4 @@ Future<void> migrateTempTargetOperations(
   ]) {
     if (!existing.contains(index.entityName)) await migrator.createIndex(index);
   }
-  for (final trigger in [
-    db.tempTargetOperationActivityEnded,
-    db.tempTargetOperationActivityDeleted,
-  ]) {
-    if (!existing.contains(trigger.entityName)) {
-      await migrator.createTrigger(trigger);
-    }
-  }
 }

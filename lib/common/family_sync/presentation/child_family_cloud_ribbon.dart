@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/drift/database_impl.dart';
+import '../../../core/drift/family_sync/family_mirror_transport_mode.dart';
 import '../../../core/drift/providers/database_provider.dart';
+import '../../../core/firebase/family_mirror_firebase_config.dart';
 import '../../l10n/language.dart';
 import '../../presentation/dashboard/family_sync_ribbon.dart';
 import '../family_mirror_status.dart';
@@ -16,20 +18,26 @@ class FamilyCloudState {
 }
 
 Future<FamilyCloudState> readChildFamilyCloudState(DatabaseImpl db) async {
+  if (typedFamilyMirrorRequested || await usesTypedFamilyMirror(db)) {
+    final status = await readFamilyMirrorStatus(db);
+    return FamilyCloudState(
+      enabled: status != FamilyMirrorStatus.hidden,
+      status: status,
+    );
+  }
   final row = await db
       .customSelect(
-        "SELECT enabled,last_error,(SELECT CASE WHEN c.owner_uid=i.owner_uid THEN c.state ELSE 'connecting' END FROM family_cloud_connection c WHERE c.singleton=1) AS connection_state FROM family_sync_identity i WHERE singleton=1",
+        "SELECT enabled,(SELECT CASE WHEN c.owner_uid=i.owner_uid THEN c.state ELSE 'connecting' END FROM family_cloud_connection c WHERE c.singleton=1) AS connection_state FROM family_sync_identity i WHERE singleton=1",
       )
       .getSingle();
   return FamilyCloudState(
     enabled: row.read<int>('enabled') == 1,
     status:
-        row.readNullable<String>('connection_state') == 'disconnected' ||
-            row.readNullable<String>('last_error') != null
+        row.readNullable<String>('connection_state') == 'disconnected'
         ? FamilyMirrorStatus.failed
         : row.readNullable<String>('connection_state') != 'connected'
         ? FamilyMirrorStatus.syncing
-        : await readFamilyMirrorStatus(db, DateTime.now()),
+        : await readFamilyMirrorStatus(db),
   );
 }
 

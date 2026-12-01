@@ -126,10 +126,10 @@ search release. These statuses do not claim human approval. No nutrition fields
 were changed. Every translation and index chunk was read back and compared.
 
 The active bilingual search release is stored under common/ingredient_search,
-with immutable release metadata and 15 chunks. These chunks are server inputs,
-not a whole-catalog download for the Flutter app.
+with immutable release metadata and 15 chunks. The Flutter app reads these search-index chunks through Firestore SDK.
+Full ingredient details are fetched on selection.
 
-Callable source: backend/ingredient_catalog. Deployed 2026-11-03 to
+Former callables were deployed on 2026-11-03 to
 project diabeatthis-e634c, europe-west1: searchIngredients and getCatalogIngredient.
 Live Polish search and ingredient retrieval passed with valid App Check;
 unattested requests to both functions returned HTTP 401. The temporary probe

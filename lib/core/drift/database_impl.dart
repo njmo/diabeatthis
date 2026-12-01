@@ -4,7 +4,16 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../common/drift/database_open_tracker.dart';
 import '../../common/drift/mirrored_statement_table.dart';
+import '../../common/ingredient_catalog/drift_local_ingredient_search_repository.dart';
+import '../../common/ingredient_catalog/ingredient_search_item.dart';
+import '../../common/meal/drift_meal_write_port.dart';
+import '../../common/meal_advisor/remote/meal_decision_edit_lock.dart';
 import '../../common/meal_advisor/remote/scheduled_meal_decision_journal.dart';
+import '../../features/ingredients/data/drafts/ingredient_draft.dart';
+import '../../features/ingredients/data/persistence/insert_ingredient_draft.dart';
+import '../domain/database.dart';
+import '../domain/model/ingredient.dart' as ingredients;
+import '../domain/model/meal.dart' as domain;
 import 'dao/activity_dao.dart';
 import 'dao/ingredient_dao.dart';
 import 'dao/local_mirror_dao.dart';
@@ -17,9 +26,11 @@ import 'dao/meal_template_ingredients_dao.dart';
 import 'dao/meal_wizard_link_dao.dart';
 import 'dao/portion_dao.dart';
 import 'dao/quick_low_treatment_item_dao.dart';
-import 'database.dart';
 import 'family_sync/install_family_mirror_schema.dart';
 import 'family_sync/install_family_treatment_journal.dart';
+import 'family_sync/install_typed_family_mirror.dart';
+import 'mappers/meal_drift_mapper.dart';
+import 'migrations/install_sync_flags.dart';
 import 'migrations/migrate_activity_rescheduling.dart';
 import 'migrations/migrate_activity_summary.dart';
 import 'migrations/migrate_ingredient_origin.dart';
@@ -54,7 +65,55 @@ part 'database_impl.g.dart';
     QuickLowTreatmentItemDao,
   ],
 )
-class DatabaseImpl extends _$DatabaseImpl implements Database {
+class DatabaseImpl extends _$DatabaseImpl implements Database, MealWriter {
+  @override
+  Future<void> cancelMirroringQueue() async {}
+
+  @override
+  Future<List<IngredientSearchItem>> searchIngredients(
+    String query, {
+    int limit = 20,
+  }) => DriftLocalIngredientSearchRepository(this).search(query, limit: limit);
+
+  @override
+  Future<ingredients.Ingredient> createIngredient(IngredientDraft draft) =>
+      insertIngredientDraft(this, draft);
+
+  @override
+  Stream<List<domain.Meal>> watchMeals() =>
+      allMeals().watch().map((rows) => rows.toDomainList());
+
+  @override
+  Stream<List<domain.Meal>> watchMealsForToday() =>
+      mealDao.getAllMealForToday().map((rows) => rows.toDomainList());
+
+  @override
+  Stream<List<domain.Meal>> watchPlannedMealsForDay(DateTime day) => mealDao
+      .getAllPlannedMealForToday(asOf: day)
+      .map((rows) => rows.toDomainList());
+
+  @override
+  Stream<List<domain.Meal>> watchMealHistory() =>
+      mealDao.getAllMeals().map((rows) => rows.toDomainList());
+
+  @override
+  Future<domain.Meal?> findMeal(int id) async =>
+      (await mealDao.getMealById(id))?.toDomain();
+
+  @override
+  Future<domain.Meal?> findMealForMonitoring(DateTime now) async =>
+      (await mealDao.getMealForMonitoring(now))?.toDomain();
+
+  @override
+  Future<void> setMealStatus(int id, String status) async {
+    await DriftMealWritePort(this).tryUpdateMealStatus(id, status);
+  }
+
+  @override
+  Future<void> deleteMeal(int id) async {
+    await DriftMealWritePort(this).delete(id);
+  }
+
   /// The app-owned connection includes defaults. Injected databases remain
   /// isolated for backups, migrations and other temporary database workflows.
   DatabaseImpl([QueryExecutor? executor])
@@ -80,7 +139,7 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
       );
 
   @override
-  int get schemaVersion => 54;
+  int get schemaVersion => 55;
 
   final DatabaseOpenTracker _openTracker;
   final bool _includeStandardPortions;
@@ -113,32 +172,11 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
 
   Future<void> withRecordedFactsPreserved(Future<void> Function() restore) =>
       transaction(() async {
-        await customStatement(
-          'DROP TRIGGER IF EXISTS meal_ingredients_capture_portion',
-        );
-        await customStatement(
-          'DROP TRIGGER IF EXISTS ingredient_origin_default_local',
-        );
-        await customStatement(
-          'DROP TRIGGER IF EXISTS ingredient_origin_protect_finalized',
-        );
-        await customStatement(
-          'DROP TRIGGER IF EXISTS ingredient_origin_protect_delete',
-        );
-        try {
-          await restore();
-          await customStatement(backfillLocalIngredientOrigins);
-          final violations = await customSelect(
-            'PRAGMA foreign_key_check',
-          ).get();
-          if (violations.isNotEmpty) {
-            throw StateError('Backup contains invalid database references');
-          }
-        } finally {
-          await Migrator(this).createTrigger(ingredientOriginDefaultLocal);
-          await Migrator(this).createTrigger(ingredientOriginProtectFinalized);
-          await Migrator(this).createTrigger(ingredientOriginProtectDelete);
-          await Migrator(this).createTrigger(mealIngredientsCapturePortion);
+        await restore();
+        await customStatement(backfillLocalIngredientOrigins);
+        final violations = await customSelect('PRAGMA foreign_key_check').get();
+        if (violations.isNotEmpty) {
+          throw StateError('Backup contains invalid database references');
         }
       });
 
@@ -262,9 +300,6 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
       if (from < 10) {
         await m.createTable(quickLowTreatmentItem);
       }
-      if (from < 11) {
-        await customStatement(createIngredientPortionsUnsyncedTrigger);
-      }
       if (from < 12) {
         // Before version 9 the table was just created with this column.
         await addColumnIfMissing(
@@ -352,13 +387,8 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
         // Legacy conversions are intentionally left unknown; current mappings
         // cannot establish the conversion used by an already recorded meal.
         await customStatement(
-          'DROP TRIGGER IF EXISTS meal_ingredients_capture_portion',
-        );
-        await Migrator(this).createTrigger(mealIngredientsCapturePortion);
-        await customStatement(
           'DROP TRIGGER IF EXISTS meal_ingredients_summary_set_updated_at',
         );
-        await m.createTrigger(mealIngredientsSummarySetUpdatedAt);
       }
       if (from < 46) {
         await migrateIngredientOrigin(this);
@@ -410,6 +440,7 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
         (row) => row.read<String>('name') == 'treatment_surplus',
       );
       if (from < 52 && !hasPlannedDay) {
+        await customStatement('DELETE FROM meal_decision_edit_lock');
         await customStatement('PRAGMA foreign_keys = OFF');
         await transaction(() async {
           for (final event in ['insert', 'update', 'delete']) {
@@ -445,18 +476,49 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      for (final trigger in [
+        'meal_status_changed',
+        'ingredient_nutrition_changed',
+        'activity_any_change_marks_unsynced',
+        'activity_log_set_updated_at',
+        'activity_log_any_change_marks_unsynced',
+        'meal_ingredients_capture_portion',
+        'meal_snapshot_set_updated_at',
+        'meal_snapshot_any_change_marks_unsynced',
+        'ingredient_any_change_marks_unsynced',
+        'ingredient_catalog_facts_immutable',
+        'ingredient_origin_default_local',
+        'ingredient_origin_protect_delete',
+        'ingredient_origin_protect_finalized',
+        'ingredient_set_updated_at',
+        'meal_template_only_favorite_update',
+        'remove_local_only_wizard_links',
+        'temp_target_operation_activity_deleted',
+        'temp_target_operation_activity_ended',
+        'ingredient_portions_any_change_marks_unsynced',
+        'low_treatment_context_any_change_marks_unsynced',
+        'low_treatment_context_set_updated_at',
+        'meal_advisor_result_any_change_marks_unsynced',
+        'meal_advisor_result_set_updated_at',
+        'meal_any_change_marks_unsynced',
+        'meal_ingredients_any_change_marks_unsynced',
+        'meal_ingredients_summary_set_updated_at',
+        'meal_set_updated_at',
+        'quick_low_treatment_item_any_change_marks_unsynced',
+        'quick_low_treatment_item_set_updated_at',
+      ]) {
+        await customStatement('DROP TRIGGER IF EXISTS $trigger');
+      }
       if (_includeStandardPortions) await seedStandardPortions(this);
-      await customStatement(
-        'DROP TRIGGER IF EXISTS ingredient_nutrition_changed',
-      );
-      await customStatement(createIngredientNutritionChangedTrigger);
-      await customStatement(
-        'DROP TRIGGER IF EXISTS ingredient_portions_any_change_marks_unsynced',
-      );
-      await customStatement(createIngredientPortionsUnsyncedTrigger);
       await installFamilyMirrorSchema(this);
       await installFamilyTreatmentJournal(this);
       await installScheduledMealDecisionJournal(this);
+      await MealDecisionEditLock(this).install();
+      await installSyncFlags(this);
+      await installTypedFamilyMirror(this);
+      if (details.versionBefore != null && details.versionBefore! < 55) {
+        await customStatement('DELETE FROM typed_family_mirror_generation');
+      }
     },
   );
 
@@ -473,48 +535,3 @@ class DatabaseImpl extends _$DatabaseImpl implements Database {
     }
   }
 }
-
-const createIngredientNutritionChangedTrigger = '''
-CREATE TRIGGER ingredient_nutrition_changed
-AFTER UPDATE OF carbs_per_100g, fat_per_100g, fiber_per_100g, protein_per_100g, nutrition_confidence
-ON ingredient
-FOR EACH ROW
-WHEN
-  OLD.carbs_per_100g IS NOT NEW.carbs_per_100g OR
-  OLD.fat_per_100g IS NOT NEW.fat_per_100g OR
-  OLD.fiber_per_100g IS NOT NEW.fiber_per_100g OR
-  OLD.protein_per_100g IS NOT NEW.protein_per_100g OR
-  OLD.nutrition_confidence IS NOT NEW.nutrition_confidence
-BEGIN
-  INSERT INTO ingredient_status_history (
-    ingredient_id,
-    carbs_per_100g,
-    fat_per_100g,
-    fiber_per_100g,
-    protein_per_100g,
-    nutrition_confidence
-  )
-  VALUES (
-    OLD.id,
-    OLD.carbs_per_100g,
-    OLD.fat_per_100g,
-    OLD.fiber_per_100g,
-    OLD.protein_per_100g,
-    OLD.nutrition_confidence
-  );
-END;
-''';
-
-const createIngredientPortionsUnsyncedTrigger = '''
-CREATE TRIGGER ingredient_portions_any_change_marks_unsynced
-AFTER UPDATE OF grams_per_portion ON ingredient_portions
-FOR EACH ROW
-WHEN OLD.grams_per_portion IS NOT NEW.grams_per_portion
-  AND NEW.is_synced <> 0
-BEGIN
-  UPDATE ingredient_portions
-  SET is_synced = 0
-  WHERE ingredient_id = NEW.ingredient_id
-    AND portion_id = NEW.portion_id;
-END;
-''';

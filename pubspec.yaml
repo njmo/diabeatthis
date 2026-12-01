@@ -84,6 +84,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   crypto: ^3.0.8
   jose: ^0.3.5+2
+  unorm_dart: ^0.3.3
   url_launcher: ^6.3.3
   lucide_icons_flutter: ^4.0.1
   firebase_auth: ^6.7.1

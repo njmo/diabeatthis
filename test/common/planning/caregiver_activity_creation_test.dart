@@ -87,11 +87,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ActivityDefinitionSheet), findsNothing);
       expect(find.text('Walking'), findsOneWidget);
-      await tester.tap(find.text(language.activityEntryNow));
+      expect(find.text(language.activityEntryNow), findsNothing);
+      await tester.tap(find.text(language.activitySingleSave));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(language.activityStartNow));
-      await tester.pumpAndSettle();
-      expect(operation, 'startActivity');
+      expect(operation, 'planActivity');
       expect(sent!['activityId'], isNull);
       expect(sent!['activity'], {
         'name': 'Walking',
@@ -118,7 +117,7 @@ void main() {
           home: Scaffold(
             body: FamilyActivityPlanForm(
               rows: const [],
-              operation: 'startActivity',
+              operation: 'planActivity',
               initial: const {
                 'activityId': null,
                 'activity': {
@@ -142,7 +141,7 @@ void main() {
     final language = AppLocalizations.of(
       tester.element(find.byType(FamilyActivityPlanForm)),
     );
-    await tester.tap(find.text(language.activityStartNow));
+    await tester.tap(find.text(language.activitySingleSave));
     await tester.pumpAndSettle();
     expect(sent!['activity'], {
       'name': 'Retry walk',

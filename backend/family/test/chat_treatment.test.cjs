@@ -2,8 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {MemoryStore} = require('./memory_store.cjs');
-const {createChatService} = require('../common/chat_service.cjs');
-const {createChatTreatment, WINDOW} = require('../common/chat_treatment.cjs');
+const {createChatService} = require('./support/chat_service.cjs');
+const {createChatTreatment, WINDOW} = require('./support/chat_treatment.cjs');
 const {createChatNotifications} = require('../common/chat_notifications.cjs');
 const {hash} = require('../common/security.cjs');
 const authorization = {epoch: hash(JSON.stringify(['child', 1])), accountOffGeneration: 0, familyOffGeneration: 0};
@@ -13,7 +13,7 @@ function fixture() {
   let time = 1000000;
   for (const uid of ['child', 'mom']) {
     const role = uid === 'child' ? 'child' : 'managingCaregiver';
-    store.values.set(`familyAccounts/${uid}`, {familyId: 'one', role});
+    store.values.set(`users/${uid}/family/current`, {familyId: 'one', role});
     store.values.set(`families/one/members/${uid}`, {role, joinedAt: 1, invitationId: uid});
   }
   store.values.set('families/one', {childUid: 'child', memberUids: ['child', 'mom'], managerUids: ['mom']});
@@ -42,7 +42,9 @@ for (const clearingUid of ['child', 'mom']) {
     assert.deepEqual(await treatment.complete('child', {claimId: claim.claimId, proof: request.proof}), {ok: true});
     const source = store.values.get(`families/one/chatMessages/${message.id}`);
     assert.equal(source.treatmentResult.uid, 'child');
-    const results = [...store.values.values()].filter(value => value.kind === 'treatmentResult');
+    const results = [...store.values.entries()]
+      .filter(([path, value]) => path.includes('/chatMessages/') && value.kind === 'treatmentResult')
+      .map(([, value]) => value);
     assert.equal(results.length, clearingUid === 'child' ? 0 : 1);
     if (results.length) {
       const visible = await chat.states('mom', {ids: [results[0].id]});
@@ -170,14 +172,14 @@ test('successful confirmation atomically creates one ordinary child response wit
   assert.equal(answer.sequence, rows[0].sequence + 1);
   assert.equal(answer.text, 'Zjadłem · 2 × Candy · 8 g WW');
   assert.deepEqual(answer.receipts.mom, {deliveredAt: null, readAt: null});
-  assert.equal(store.values.get(`familyChatNotificationJobs/${hash(`${answer.id}:mom`)}`).recipientUid, 'mom');
+  assert.equal(store.values.get(`familyChatNotificationJobs/${hash(`one:${answer.conversationId}:${answer.id}:mom`)}`).recipientUid, 'mom');
   await assert.rejects(send({kind: 'treatmentResult'}, 'child'), rejected);
 });
 
 test('group confirmation includes only original caregivers still enabled, never a later family member', async () => {
   const {send, chat, treatment, store} = fixture();
   const addParent = uid => {
-    store.values.set(`familyAccounts/${uid}`, {familyId: 'one', role: 'managingCaregiver'});
+    store.values.set(`users/${uid}/family/current`, {familyId: 'one', role: 'managingCaregiver'});
     store.values.set(`families/one/members/${uid}`, {role: 'managingCaregiver', joinedAt: 1, invitationId: uid});
     const family = store.values.get('families/one');
     store.values.set('families/one', {...family, memberUids: [...family.memberUids, uid], managerUids: [...family.managerUids, uid]});
@@ -209,13 +211,17 @@ test('instruction push TTL cannot outlive medical validity and a delayed job sen
   const {send, chat, store, now, advance} = fixture();
   const pushes = [];
   const notifications = createChatNotifications({store, chat, now, messaging: {sendEachForMulticast: async value => {pushes.push(value); return {responses: [{success: true}]};}}});
-  await notifications.register('child', {enabled: true, token: 'child-notification-token'});
+  const {familyId, epoch} = await chat.getConfig('child', {});
+  store.values.set('familyPushDevices/child/slots/0', {
+    familyId, epoch, chatPush: true, token: 'child-notification-token',
+    installationId: 'a'.repeat(43), counter: 1,
+  });
   const first = (await send()).message;
-  await notifications.dispatch(hash(`${first.id}:child`));
+  await notifications.dispatch(hash(`one:${first.conversationId}:${first.id}:child`));
   assert.equal(pushes[0].android.ttl, WINDOW);
   const second = (await send()).message;
   advance(WINDOW);
-  const delayed = hash(`${second.id}:child`);
+  const delayed = hash(`one:${second.conversationId}:${second.id}:child`);
   await notifications.dispatch(delayed);
   assert.equal(pushes.length, 1);
   assert.equal(store.values.get(`familyChatNotificationJobs/${delayed}`).status, 'cancelled');
@@ -296,7 +302,7 @@ test('invalid portions, stale instructions and child-authored treatment are reje
 
 test('family treatment cannot omit a disabled child while another caregiver is active', async () => {
   const {store, send} = fixture();
-  store.values.set('familyAccounts/dad', {familyId: 'one', role: 'managingCaregiver'});
+  store.values.set('users/dad/family/current', {familyId: 'one', role: 'managingCaregiver'});
   store.values.set('families/one/members/dad', {role: 'managingCaregiver', joinedAt: 1, invitationId: 'dad'});
   store.values.set('families/one', {childUid: 'child', memberUids: ['child', 'mom', 'dad'], managerUids: ['mom', 'dad']});
   store.values.set('familyChatAccounts/child', {enabled: false, revision: 1});
@@ -342,7 +348,7 @@ test('already performed consumption can finalize minimally after expiry, OFF and
   await assert.rejects(treatment.claim('mom', data), rejected);
   const claim = await treatment.claim('child', data);
   advance(WINDOW);
-  store.values.delete('familyAccounts/child');
+  store.values.delete('users/child/family/current');
   store.values.delete(`families/one/chatMessages/${message.id}`);
   await assert.rejects(treatment.complete('mom', {claimId: claim.claimId, proof: data.proof}), rejected);
   await assert.rejects(treatment.complete('child', {claimId: claim.claimId, proof: 'b'.repeat(43)}), rejected);

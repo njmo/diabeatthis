@@ -1,5 +1,6 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../../common/app_mode/application_permissions.dart';
 import '../../../../core/domain/model/bolus_wizard.dart';
 import '../../../../core/logger/logger.dart';
 import '../../../meals/common/models/meal_wizard_relation_type.dart';
@@ -15,6 +16,9 @@ part 'day_meal_review_controller.g.dart';
 class DayMealReviewController extends _$DayMealReviewController {
   @override
   Future<void> build(DateTime date) async {}
+
+  bool get canLinkMealToCalculatorEntry =>
+      ref.read(permissionsProvider).canLinkMealToCalculatorEntry;
 
   Future<void> link(
     BolusWizard wizard,
@@ -50,6 +54,9 @@ class DayMealReviewController extends _$DayMealReviewController {
     Future<bool> Function() action, {
     bool mealWasCreated = false,
   }) async {
+    if (!canLinkMealToCalculatorEntry) {
+      throw StateError('Calculator-entry linking is unavailable for this role');
+    }
     if (state.isLoading) {
       throw StateError('A review change is already being saved');
     }

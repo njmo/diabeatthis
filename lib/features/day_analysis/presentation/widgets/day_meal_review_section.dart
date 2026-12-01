@@ -24,7 +24,9 @@ class DayMealReviewSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = dayMealReviewProvider(date);
     final entries = ref.watch(provider);
-    final busy = ref.watch(dayMealReviewControllerProvider(date)).isLoading;
+    final review = dayMealReviewControllerProvider(date);
+    final busy = ref.watch(review).isLoading;
+    final canLink = ref.watch(review.notifier).canLinkMealToCalculatorEntry;
     Future<void> refresh() async {
       ref.invalidate(dayContextProvider);
       ref.invalidate(dayContextForDateProvider(date));
@@ -81,6 +83,7 @@ class DayMealReviewSection extends ConsumerWidget {
                     key: ValueKey(entry.meal?.id ?? entry.wizards.first),
                     entry: entry,
                     busy: busy,
+                    canLinkMealToCalculatorEntry: canLink,
                     onLink: (wizard) => _pickMeal(context, ref, wizard),
                     onCreate: (wizard) => _createMeal(context, ref, wizard),
                     onUnlink: (id) => _unlink(context, ref, id),

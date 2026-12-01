@@ -11,7 +11,12 @@ class DriftIngredientOriginRepository implements IngredientOriginRepository {
   Future<IngredientOriginSnapshot?> read(int localIngredientId) async {
     final row = await db
         .customSelect(
-          'SELECT * FROM ingredient_origin WHERE ingredient_id = ?',
+          '''SELECT origin.*, mirror.mirror_id FROM ingredient_origin AS origin
+          LEFT JOIN family_sync_identity AS identity ON identity.singleton=1
+          LEFT JOIN typed_family_mirror_document_key AS mirror
+            ON mirror.owner_uid=identity.owner_uid AND mirror.source_id=identity.source_id
+            AND mirror.kind='ingredients' AND mirror.entity_id=CAST(origin.ingredient_id AS TEXT)
+          WHERE origin.ingredient_id = ?''',
           variables: [Variable(localIngredientId)],
         )
         .getSingleOrNull();
@@ -25,6 +30,7 @@ class DriftIngredientOriginRepository implements IngredientOriginRepository {
       nutritionConfidenceAssessed:
           row.read<String>('confidence_origin') == 'user_assessed',
       creationMethod: row.read<String>('creation_method'),
+      mirrorId: row.readNullable<String>('mirror_id'),
       sourceRevision: row.readNullable<String>('source_revision'),
       englishName: row.readNullable<String>('english_name'),
       displayLanguageCode: row.readNullable<String>('display_language_code'),

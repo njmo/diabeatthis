@@ -1,7 +1,6 @@
 import '../../../../common/auth/google_account.dart';
 import '../../../../common/family/family_pairing_invitation.dart';
 import '../../../../common/family/family_pairing_member.dart';
-import '../../../../common/family_chat/domain/family_chat_preferences.dart';
 import '../../../../common/l10n/application_language.dart';
 import '../../../../common/meal_advisor/meal_decision_preferences.dart';
 import '../../../../common/setup/domain/setup_account_choice.dart';
@@ -10,6 +9,7 @@ import '../../../../common/setup/domain/setup_feature_option.dart';
 import '../../../../common/setup/domain/setup_step.dart';
 import '../../../../common/setup/domain/validate_setup_module_use_case.dart';
 import '../../../../core/data_sources/config/data_source_config.dart';
+import '../../../family_chat/domain/family_chat_preferences.dart';
 
 class SetupWizardState {
   SetupWizardState({

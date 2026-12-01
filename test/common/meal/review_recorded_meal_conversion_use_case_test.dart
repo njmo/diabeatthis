@@ -16,7 +16,7 @@ void main() {
     db = DatabaseImpl(NativeDatabase.memory());
     addTearDown(db.close);
     await db.withRecordedFactsPreserved(() async {
-      await seedRecordedPortionMeal(db);
+      await seedRecordedPortionMeal(db, legacy: true);
     });
     container = ProviderContainer(
       overrides: [databaseProvider.overrideWithValue(db)],

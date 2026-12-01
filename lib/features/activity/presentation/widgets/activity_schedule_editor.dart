@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../common/l10n/language.dart';
+import '../../../../common/planning/activity_schedule_values.dart';
 import '../../data/drafts/activity_schedule_draft.dart';
 import 'activity_schedule_fields.dart';
 
@@ -10,9 +11,11 @@ class ActivityScheduleEditor extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChanged,
+    this.cloud = false,
   });
   final ActivityScheduleDraft value;
   final ValueChanged<ActivityScheduleDraft> onChanged;
+  final bool cloud;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -51,11 +54,16 @@ class ActivityScheduleEditor extends StatelessWidget {
           ),
         ),
         onPressed: () async {
+          final lastDate = clock.now().add(
+            cloud ? activityCloudStartHorizon : const Duration(days: 3650),
+          );
           final date = await showDatePicker(
             context: context,
-            initialDate: value.validFrom,
+            initialDate: value.validFrom.isAfter(lastDate)
+                ? lastDate
+                : value.validFrom,
             firstDate: DateTime(2000),
-            lastDate: clock.now().add(const Duration(days: 3650)),
+            lastDate: lastDate,
           );
           if (date != null) onChanged(value.copyWith(validFrom: date));
         },
@@ -70,6 +78,7 @@ class ActivityScheduleEditor extends StatelessWidget {
         onPreviousDayMinuteChanged: (minute) =>
             onChanged(value.copyWith(previousDayMinute: minute)),
         validUntil: value.validUntil,
+        endHorizon: cloud ? activityCloudEndHorizon : null,
         onUntilChanged: (date) => onChanged(
           value.copyWith(validUntil: date, clearUntil: date == null),
         ),

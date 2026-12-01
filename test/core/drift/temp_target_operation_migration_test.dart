@@ -20,10 +20,10 @@ class Version35TempTargetDatabase extends DatabaseImpl {
     onCreate: (migrator) async {
       await migrator.createAll();
       await customStatement(
-        'DROP TRIGGER temp_target_operation_activity_ended',
+        'DROP TRIGGER IF EXISTS temp_target_operation_activity_ended',
       );
       await customStatement(
-        'DROP TRIGGER temp_target_operation_activity_deleted',
+        'DROP TRIGGER IF EXISTS temp_target_operation_activity_deleted',
       );
       await customStatement('DROP TABLE temp_target_operation');
     },
@@ -76,8 +76,11 @@ void main() {
       );
       expect(operation.status, TempTargetOperationStatus.pendingDelivery);
       expect((await db.select(db.activityLog).get()).single.startedAt, 1000);
-      await (db.update(db.activityLog)..where((row) => row.id.equals(logId)))
-          .write(const ActivityLogCompanion(endedAt: Value(2000)));
+      await db.activityDao.finishActivityLogIfOpen(
+        logId,
+        DateTime.fromMillisecondsSinceEpoch(1000),
+        DateTime.fromMillisecondsSinceEpoch(2000),
+      );
       expect(
         (await repository.get(
           'migration-offer',
@@ -104,9 +107,10 @@ void main() {
         ),
         now: now,
       );
-      await (db.delete(
-        db.activityLog,
-      )..where((row) => row.id.equals(openLogId))).go();
+      await db.activityDao.removeActivityLogIfOpen(
+        openLogId,
+        DateTime.fromMillisecondsSinceEpoch(3000),
+      );
       expect(
         (await repository.get('deleted-after-migration'))!.closedAt,
         isNotNull,

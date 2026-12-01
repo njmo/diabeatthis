@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../../common/app_mode/application_permissions.dart';
 import '../../../ingredients/data/models/ingredient_filter_item.dart';
 import '../../data/models/meal_list_filter.dart';
 import '../../data/providers/meal_database_provider.dart';
@@ -55,6 +56,9 @@ class MealListController extends _$MealListController {
   }
 
   Future<void> deleteMeal(int mealId) async {
+    if (!ref.read(permissionsProvider).canDeleteMeal) {
+      throw StateError('Meal deletion is unavailable for this role');
+    }
     await ref.read(removeMealByIdProvider(mealId).future);
   }
 

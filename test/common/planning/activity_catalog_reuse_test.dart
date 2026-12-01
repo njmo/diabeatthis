@@ -42,7 +42,7 @@ class RecordingCatalogRepository implements ActivityCatalogRepository {
 
 class RecordingCatalogFamily extends FamilyPlanningController {
   RecordingCatalogFamily(CaregiverAuditFixture f)
-    : super(f.transport, () => f.uid, f.family.submissions) {
+    : super(() => f.uid, f.family.submissions) {
     uid = f.uid;
     owner = 'child';
     source = 'child-source';

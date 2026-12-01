@@ -37,7 +37,19 @@ class CaregiverRefreshStateNotifier extends Notifier<CaregiverRefreshState> {
     connection: state.connection,
     snapshot: state.snapshot,
   );
-  void finished({CaregiverNightscoutSnapshot? snapshot, required bool failed}) {
+  void receivedGlucose(CaregiverNightscoutSnapshot snapshot) =>
+      _merge(snapshot, failed: false, refreshing: true);
+
+  void finished({
+    CaregiverNightscoutSnapshot? snapshot,
+    required bool failed,
+  }) => _merge(snapshot, failed: failed, refreshing: false);
+
+  void _merge(
+    CaregiverNightscoutSnapshot? snapshot, {
+    required bool failed,
+    required bool refreshing,
+  }) {
     final previous = state.snapshot;
     final merged = snapshot == null
         ? previous
@@ -56,6 +68,7 @@ class CaregiverRefreshStateNotifier extends Notifier<CaregiverRefreshState> {
             hasFailures: failed,
           );
     state = CaregiverRefreshState(
+      refreshing: refreshing,
       connection: state.connection,
       snapshot: merged,
       lastSuccess: snapshot?.hasData == true

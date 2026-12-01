@@ -1,11 +1,9 @@
-export 'catalog_callable_transport.dart';
 export 'catalog_ingredient.dart';
 export 'catalog_search_page.dart';
 export 'drift_ingredient_origin_repository.dart';
 export 'drift_local_ingredient_search_repository.dart';
 export 'drift_selected_catalog_ingredient_store.dart';
 export 'firebase_ingredient_catalog_repository.dart';
-export 'http_catalog_callable_transport.dart';
 export 'ingredient_catalog_exception.dart';
 export 'ingredient_catalog_repository.dart';
 export 'ingredient_identity.dart';

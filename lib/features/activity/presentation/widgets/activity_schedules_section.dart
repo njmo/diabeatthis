@@ -13,7 +13,8 @@ class ActivitySchedulesSection extends ConsumerWidget {
     : rules = null,
       onAdd = null,
       changeEnabled = null,
-      canChangeEnabled = null;
+      canChangeEnabled = null,
+      edit = null;
   final Activity activity;
   const ActivitySchedulesSection.controlled({
     super.key,
@@ -22,11 +23,15 @@ class ActivitySchedulesSection extends ConsumerWidget {
     required this.onAdd,
     this.changeEnabled,
     this.canChangeEnabled,
+    this.edit,
   });
   final List<ActivityScheduleData>? rules;
   final VoidCallback? onAdd;
   final Future<void> Function(ActivityScheduleData, bool)? changeEnabled;
+
+  /// Gates both the enabled switch and editing of a controlled rule.
   final bool Function(ActivityScheduleData)? canChangeEnabled;
+  final void Function(ActivityScheduleData)? edit;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final schedules = rules == null
@@ -75,7 +80,9 @@ class ActivitySchedulesSection extends ConsumerWidget {
                                 .setEnabled(rule, value),
                           ),
                     onEdit: this.rules != null
-                        ? null
+                        ? (edit == null || canChangeEnabled?.call(rule) == false
+                              ? null
+                              : () => edit!(rule))
                         : () => showActivityScheduleSheet(
                             context,
                             activity,

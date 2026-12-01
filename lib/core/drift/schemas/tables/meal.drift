@@ -38,32 +38,7 @@ CREATE TABLE meal_status_history (
   UNIQUE (meal_id, status)
 );
 
-CREATE TRIGGER meal_set_updated_at
-AFTER UPDATE ON meal
-FOR EACH ROW
-WHEN NEW.updated_at = OLD.updated_at
-BEGIN
-  UPDATE meal
-  SET updated_at = (CAST(strftime('%s','now') AS INTEGER) * 1000)
-  WHERE id = NEW.id;
-END;
 
-CREATE TRIGGER meal_status_changed
-BEFORE UPDATE OF status ON meal
-FOR EACH ROW
-WHEN OLD.status IS NOT NEW.status
-BEGIN
-  INSERT INTO meal_status_history (meal_id, status)
-  VALUES (NEW.id, NEW.status);
-END;
-
-CREATE TRIGGER meal_any_change_marks_unsynced
-AFTER UPDATE ON meal
-FOR EACH ROW
-WHEN NEW.is_synced <> 0
-BEGIN
-  UPDATE meal SET is_synced = 0 WHERE id = NEW.id;
-END;
 
 markMealsAsSynced:
   UPDATE meal SET

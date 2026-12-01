@@ -13,15 +13,17 @@ class DashboardTargetActions extends ConsumerWidget {
     super.key,
     required this.target,
     this.onAttach,
+    this.canStop = true,
     this.attachTooltip,
   });
   final TemporaryTarget target;
+  final bool canStop;
   final Future<void> Function()? onAttach;
   final String? attachTooltip;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final enabled = ref.watch(dashboardTargetControlEnabledProvider);
+    final enabled = canStop && ref.watch(dashboardTargetControlEnabledProvider);
     final busy =
         ref.watch(dashboardStatusControllerProvider).isLoading ||
         ref.watch(activityActionsControllerProvider).isLoading;

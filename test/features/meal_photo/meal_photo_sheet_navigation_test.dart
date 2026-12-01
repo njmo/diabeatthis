@@ -1,6 +1,7 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:diabeatthis/app/router/app_router.dart';
 import 'package:diabeatthis/app/router/guards/initial_configuration_guard.dart';
+import 'package:diabeatthis/common/app_mode/application_device_mode.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/common/widgets/form_step_header.dart';
 import 'package:diabeatthis/common/widgets/keyboard_aware_sheet_frame.dart';
@@ -25,6 +26,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          applicationDeviceModeProvider.overrideWith(
+            (ref) async => ApplicationDeviceMode.patient,
+          ),
           anyMealBlockingActivationProvider.overrideWith(
             (ref) => Stream.value(null),
           ),
@@ -37,6 +41,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
     final photo = tester.getRect(find.byType(MealPhotoAction));

@@ -110,9 +110,8 @@ Future<bool> confirmPlannedMeal(
             return false;
           },
           snooze: (_, _, _) async {
-            await (db.update(
-              db.meal,
-            )..where((row) => row.id.equals(meal.id))).write(
+            await db.mealDao.writeMeal(
+              meal.id,
               MealCompanion(
                 plannedAt: Value(
                   plannedAt

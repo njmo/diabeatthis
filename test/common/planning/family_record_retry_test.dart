@@ -1,35 +1,25 @@
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
+import 'package:diabeatthis/common/family_sync/family_meal_history_reader.dart';
 import 'package:diabeatthis/common/family_sync/family_plan_submission_store.dart';
 import 'package:diabeatthis/common/family_sync/family_planning_controller.dart';
 import 'package:diabeatthis/common/family_sync/family_planning_view.dart';
 import 'package:diabeatthis/common/family_sync/presentation/family_collections_body.dart';
 import 'package:diabeatthis/common/family_sync/presentation/family_plan_status_card.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
+import 'package:diabeatthis/common/presentation/collections/controllers/meal_history_provider.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/testing.dart';
 
 void main() {
   testWidgets(
-    'meal history shows rejected status and retries the preserved proposal on the shared row',
+    'a caregiver without meal edit permission cannot retry a rejected edit',
     (tester) async {
       final db = DatabaseImpl(NativeDatabase.memory());
       addTearDown(db.close);
-      final client = MockClient(
-        (_) async => throw StateError('No network needed'),
-      );
-      addTearDown(client.close);
       final family = FamilyPlanningController(
-        AuthenticatedCallableTransport(
-          client: client,
-          projectId: 'test',
-          currentUid: () => 'parent',
-          identity: () async =>
-              const CallableIdentity('parent', 'token', 'appcheck'),
-        ),
         () => 'parent',
         FamilyPlanSubmissionStore(db),
       );
@@ -58,9 +48,16 @@ void main() {
           },
         },
       ];
-      Map<String, dynamic>? retry;
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            mealHistoryReaderProvider.overrideWithValue(
+              familyMealHistoryReader(family),
+            ),
+            permissionsProvider.overrideWithValue(
+              const ApplicationPermissions(canCreateMeal: true),
+            ),
+          ],
           child: MaterialApp(
             locale: const Locale('en'),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -70,11 +67,8 @@ void main() {
                 family: family,
                 view: FamilyPlanningView.meals,
                 enabled: true,
-                edit: (type, {targetId, initial}) async {
-                  retry = initial;
-                  expect(type, 'updateMeal');
-                  expect(targetId, 7);
-                },
+                edit: (type, {targetId, initial}) async =>
+                    fail('Unexpected meal edit: $type'),
                 mealValues: (_) => {},
               ),
             ),
@@ -86,13 +80,8 @@ void main() {
         tester.element(find.byType(FamilyCollectionsBody)),
       );
       expect(find.text(language.familyPlanRejected), findsOneWidget);
-      await tester.tap(find.text(language.familyPlanRetry));
-      await tester.pumpAndSettle();
-      expect(retry, {
-        'name': 'Proposed name',
-        'plannedAt': 123,
-        'ingredients': [],
-      });
+      expect(find.text(language.familyPlanRetry), findsNothing);
+      expect(find.text(language.familyPlanEdit), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

@@ -7,6 +7,7 @@ import 'package:diabeatthis/features/meal_photo/domain/models/meal_photo_candida
 import 'package:diabeatthis/features/meal_photo/domain/models/meal_photo_item.dart';
 import 'package:diabeatthis/features/meal_photo/domain/models/meal_photo_nutrition.dart';
 import 'package:diabeatthis/features/meal_photo/domain/models/meal_photo_proposal.dart';
+import 'package:diabeatthis/features/meal_photo/domain/models/meal_photo_review_exception.dart';
 import 'package:diabeatthis/features/meal_photo/domain/models/meal_photo_review_item.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -60,6 +61,52 @@ MealPhotoReviewItem selected(MealPhotoCandidate? product) =>
       nutritionConfidence: .8,
     );
 void main() {
+  test('accepted photo reference uses the inline ingredient payload', () async {
+    Map<String, dynamic>? sent;
+    final saver = FamilyPhotoPlanSaver(
+      submit: (values) async => sent = values,
+      category: () => MealCategory.lunch,
+      plannedAt: () => DateTime.now().add(const Duration(hours: 1)),
+    );
+    final reference = selected(null)
+        .withManualReference(
+          const MealPhotoNutrition(
+            carbs: 15,
+            fiber: 0,
+            fat: 1,
+            protein: 2,
+            carbsLabelMode: CarbsLabelMode.eu,
+          ),
+        )
+        .acceptReference();
+    await saver.save(review([reference]));
+    final entry = (sent!['ingredients'] as List).single as Map;
+    expect(entry['ingredientId'], isNull);
+    expect(entry['catalogId'], isNull);
+    expect(entry['grams'], 50);
+    expect((entry['ingredient'] as Map)['name'], 'Apple');
+    sent = null;
+    await expectLater(
+      saver.save(
+        review([
+          reference.adjust(
+            grams: double.nan,
+            quantityConfidence: .9,
+            nutritionConfidence: .8,
+            reviewed: true,
+          ),
+        ]),
+      ),
+      throwsA(
+        isA<MealPhotoReviewException>().having(
+          (error) => error.failure,
+          'failure',
+          MealPhotoReviewFailure.invalidMass,
+        ),
+      ),
+    );
+    expect(sent, isNull);
+  });
   test(
     'photo submits only canonical ingredient references as a family plan',
     () async {

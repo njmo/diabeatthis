@@ -2,19 +2,22 @@ import 'package:flutter/material.dart';
 
 import '../../../features/meals/presentation/widgets/meal_details/meal_detail_formatters.dart';
 import '../../../features/meals/presentation/widgets/meal_progress/meal_schedule_labels.dart';
-import '../../l10n/language.dart';
 import '../../meal/meal_add_on_progress.dart';
 import '../../meal/meal_decision.dart';
 import '../../meal/meal_display_name.dart';
 import '../../meal/meal_progress_plan.dart';
+import '../../widgets/meal_progress/active_meal_progress_card.dart';
 import '../../widgets/meal_progress/meal_progress_steps.dart';
-import '../../widgets/meal_progress/meal_treatment_surplus_warning.dart';
 
 class FamilyActiveMealCard extends StatelessWidget {
   const FamilyActiveMealCard({
     super.key,
-    required this.payload,
+    required this.name,
+    required this.status,
     required this.now,
+    this.plannedAt,
+    this.addOn,
+    this.treatmentSurplus = false,
     this.decision,
     this.decisionLoading = false,
     this.history = const [],
@@ -23,8 +26,12 @@ class FamilyActiveMealCard extends StatelessWidget {
     this.monitoring = false,
   });
 
-  final Map payload;
+  final String name;
+  final String status;
   final DateTime now;
+  final DateTime? plannedAt;
+  final MealAddOnProgress? addOn;
+  final bool treatmentSurplus;
   final MealDecision? decision;
 
   /// The caregiver decision is still loading; guessing the stages from
@@ -37,24 +44,7 @@ class FamilyActiveMealCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final borderColor = isDark
-        ? const Color(0xFF334155)
-        : const Color(0xFFE2E8F0);
-    final numColor = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final mutedColor = isDark
-        ? const Color(0xFF94A3B8)
-        : const Color(0xFF64748B);
-
-    final name = payload['name'] as String? ?? '';
-    final status = payload['status'] as String? ?? 'waiting-for-bolus';
-    final plannedAtMs = payload['planned_at'] as int?;
-    final plannedAt = plannedAtMs != null
-        ? DateTime.fromMillisecondsSinceEpoch(plannedAtMs)
-        : null;
     final schedule = mealScheduleLabel(context, plannedAt, now);
-    final addOn = readMirroredAddOnProgress(payload['add_on_progress']);
     final progress = status == 'eating-extra' && addOn == null
         ? const MealProgressPlan(
             stages: [MealProgressStage.extra],
@@ -73,115 +63,17 @@ class FamilyActiveMealCard extends StatelessWidget {
           : status,
     );
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      elevation: 0,
-      color: cardBg,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: borderColor),
-      ),
-      child: InkWell(
-        onTap: onOpen,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.04),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Nagłówek: Chip statusu + harmonogram + wskaźnik monitoringu + strzałka przejścia
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF00A3FF).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      statusText,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF00A3FF),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      schedule,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: mutedColor,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (monitoring) ...[
-                    const SizedBox(width: 4),
-                    Tooltip(
-                      message: context.lang.uiMonitoringActive,
-                      child: Icon(
-                        Icons.monitor_heart_outlined,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                  if (onOpen != null) ...[
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 20,
-                      color: mutedColor,
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 8),
-              // Nazwa posiłku
-              Text(
-                mealDisplayName(name),
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: numColor,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 10),
-              if (payload['treatment_surplus'] == 1) ...[
-                const MealTreatmentSurplusWarning(),
-                const SizedBox(height: 8),
-              ],
-              // Paski kroków (np. Bolus -> Jedzenie)
-              if (!decisionLoading) MealProgressSteps(plan: progress),
-              if (decisionAction != null) ...[
-                const SizedBox(height: 8),
-                decisionAction!,
-              ],
-            ],
-          ),
-        ),
-      ),
+    return ActiveMealProgressCard(
+      name: mealDisplayName(name),
+      status: statusText,
+      schedule: schedule,
+      steps: decisionLoading
+          ? const SizedBox.shrink()
+          : MealProgressSteps(plan: progress),
+      treatmentSurplus: treatmentSurplus,
+      monitoring: monitoring,
+      onOpen: onOpen,
+      footer: decisionAction,
     );
   }
 }

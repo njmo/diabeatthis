@@ -54,6 +54,15 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
   }
 
   @override
+  void didUpdateWidget(covariant SecureFamilyPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository != widget.repository) {
+      latestStatus = null;
+      updates = widget.repository.watchStatus().map(observeStatus);
+    }
+  }
+
+  @override
   void dispose() {
     expiry?.cancel();
     revealRevision++;
@@ -243,6 +252,7 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
   });
   @override
   Widget build(BuildContext context) => StreamBuilder<FamilyStatus>(
+    key: ObjectKey(widget.repository),
     stream: updates,
     builder: (context, snapshot) {
       if (!snapshot.hasData &&

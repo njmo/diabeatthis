@@ -3,13 +3,16 @@ import 'package:diabeatthis/common/family_sync/presentation/family_activity_log_
 import 'package:diabeatthis/common/family_sync/presentation/family_plan_status_card.dart';
 import 'package:diabeatthis/common/family_sync/presentation/family_planned_meal_card.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
+import 'package:diabeatthis/common/meal/meal_add_on_progress.dart';
 import 'package:diabeatthis/common/meal/meal_decision.dart';
 import 'package:diabeatthis/common/meal/meal_progress_plan.dart';
 import 'package:diabeatthis/common/meal_advisor/presentation/remote/meal_decision_answered_status.dart';
 import 'package:diabeatthis/common/widgets/history_entry_row.dart';
 import 'package:diabeatthis/common/widgets/meal_progress/meal_progress_steps.dart';
 import 'package:diabeatthis/common/widgets/status_info_card.dart';
+import 'package:diabeatthis/core/domain/model/meal.dart';
 import 'package:diabeatthis/features/activity/common/controllers/activity_actions_controller.dart';
+import 'package:diabeatthis/features/activity/data/models/activity_log_summary_data.dart';
 import 'package:diabeatthis/features/dashboard/presentation/widgets/dashboard_activity_card.dart';
 import 'package:diabeatthis/features/dashboard/presentation/widgets/dashboard_activity_progress.dart';
 import 'package:flutter/material.dart';
@@ -27,7 +30,8 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: FamilyActiveMealCard(
-            payload: const {'name': 'Lunch', 'status': 'waiting-for-bolus'},
+            name: 'Lunch',
+            status: 'waiting-for-bolus',
             now: DateTime(2026, 11, 19, 12),
             decision: MealDecision.bolusWaitThenEat,
           ),
@@ -55,7 +59,8 @@ void main() {
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
         body: FamilyActiveMealCard(
-          payload: const {'name': 'Lunch', 'status': 'bolused-waiting'},
+          name: 'Lunch',
+          status: 'bolused-waiting',
           now: DateTime(2026, 11, 19, 12),
           decisionLoading: loading,
           decision: loading ? null : MealDecision.bolusAndEatNow,
@@ -117,12 +122,14 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
               body: FamilyActiveMealCard(
-                payload: {
-                  'name': 'Lunch',
-                  'status': 'eating-extra',
-                  'add_on_progress':
-                      '{"originalStatus":"$original","awaitingBolus":${awaiting ? 1 : 0},"additionalServing":1,"bolusBeforeExtra":1}',
-                },
+                name: 'Lunch',
+                status: 'eating-extra',
+                addOn: (
+                  originalStatus: original,
+                  awaitingBolus: awaiting,
+                  additionalServing: true,
+                  bolusBeforeExtra: true,
+                ),
                 now: DateTime(2026, 11, 19, 12),
                 history: [original, 'eating-extra'],
               ),
@@ -153,12 +160,14 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: FamilyActiveMealCard(
-              payload: {
-                'name': 'Lunch',
-                'status': 'eating-extra',
-                'add_on_progress':
-                    '{"originalStatus":"$original","awaitingBolus":0,"additionalServing":1,"bolusBeforeExtra":0}',
-              },
+              name: 'Lunch',
+              status: 'eating-extra',
+              addOn: (
+                originalStatus: original,
+                awaitingBolus: false,
+                additionalServing: true,
+                bolusBeforeExtra: false,
+              ),
               now: DateTime(2026, 11, 19, 12),
             ),
           ),
@@ -187,11 +196,9 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
               body: FamilyActiveMealCard(
-                payload: {
-                  'name': 'Lunch',
-                  'status': 'eating-extra',
-                  'add_on_progress': payload,
-                },
+                name: 'Lunch',
+                status: 'eating-extra',
+                addOn: readMirroredAddOnProgress(payload),
                 now: DateTime(2026, 11, 19, 12),
                 decision: MealDecision.eatNowBolusLater,
               ),
@@ -220,13 +227,12 @@ void main() {
         home: Scaffold(
           body: FamilyPlannedMealCard(
             compact: true,
-            payload: {
-              'id': 1,
-              'name': 'Lunch',
-              'status': 'planned',
-              'planned_at': DateTime(2026, 11, 19, 12).millisecondsSinceEpoch,
-            },
-            history: const [],
+            meal: Meal(
+              id: 1,
+              name: 'Lunch',
+              status: 'planned',
+              plannedAt: DateTime(2026, 11, 19, 12),
+            ),
             locked: false,
             onOpen: () {},
             onRetry: () => retries++,
@@ -265,14 +271,15 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: FamilyActivityLogCard(
-              name: 'Walking',
-              payload: {
-                'started_at': now
-                    .subtract(const Duration(minutes: 30))
-                    .millisecondsSinceEpoch,
-                'ended_at': now.millisecondsSinceEpoch,
-                'notes': 'Park route',
-              },
+              activity: ActivityLogSummaryData(
+                id: 7,
+                activityId: 1,
+                activityName: 'Walking',
+                startedAt: now.subtract(const Duration(minutes: 30)),
+                endedAt: now,
+                durationMinutes: 30,
+                notes: 'Park route',
+              ),
             ),
           ),
         ),
@@ -365,16 +372,16 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
               body: FamilyActivityLogCard(
-                name: 'Walking',
-                durationMinutes: 30,
-                payload: {
-                  'id': 7,
-                  'activity_id': 1,
-                  'started_at': DateTime.now()
-                      .subtract(const Duration(minutes: 2))
-                      .millisecondsSinceEpoch,
-                  'ended_at': null,
-                },
+                activity: ActivityLogSummaryData(
+                  id: 7,
+                  activityId: 1,
+                  activityName: 'Walking',
+                  startedAt: DateTime.now().subtract(
+                    const Duration(minutes: 2),
+                  ),
+                  endedAt: null,
+                  durationMinutes: 30,
+                ),
               ),
             ),
           ),

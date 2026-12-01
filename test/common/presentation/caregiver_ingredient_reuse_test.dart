@@ -65,17 +65,12 @@ void main() {
         ),
       );
       await tester.pumpWidget(
-        app(PatientIngredientPreviewController(data, (id) => opened = id)),
+        app(IngredientPreviewController(data, onOpenMeal: (id) => opened = id)),
       );
       await tester.pumpAndSettle();
       final patientRect = tester.getRect(find.byType(IngredientNutritionCard));
       await tester.pumpWidget(
-        app(
-          CaregiverIngredientPreviewController(
-            data,
-            onOpenMeal: (id) => opened = id,
-          ),
-        ),
+        app(IngredientPreviewController(data, onOpenMeal: (id) => opened = id)),
       );
       await tester.pumpAndSettle();
       expect(tester.getRect(find.byType(IngredientNutritionCard)), patientRect);

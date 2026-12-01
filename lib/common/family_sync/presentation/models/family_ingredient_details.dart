@@ -19,9 +19,15 @@ class FamilyIngredientDetails {
       .map((row) => row['payload'] as Map);
 
   details.IngredientDetailsData? build(int id) {
-    final payload = ofKind(
-      'ingredients',
-    ).where((p) => p['id'] == id).firstOrNull;
+    final row = rows
+        .where(
+          (row) =>
+              row['kind'] == 'ingredients' &&
+              row['deleted'] != true &&
+              (row['payload'] as Map)['id'] == id,
+        )
+        .firstOrNull;
+    final payload = row?['payload'] as Map?;
     if (payload == null) return null;
     final portions = <IngredientPortionData>[];
     for (final link in ofKind(
@@ -90,6 +96,7 @@ class FamilyIngredientDetails {
         nutritionConfidenceAssessed:
             origin['confidence_origin'] == 'user_assessed',
         creationMethod: origin['creation_method'] as String,
+        mirrorId: row?['mirrorId'] as String?,
         sourceRevision: origin['source_revision'] as String?,
         englishName: origin['english_name'] as String?,
         displayLanguageCode: origin['display_language_code'] as String?,

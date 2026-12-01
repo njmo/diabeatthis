@@ -10,6 +10,7 @@ import '../../features/activity/data/mappers/activity_draft_mapper.dart';
 import '../../features/activity/data/providers/activity_provider.dart';
 import '../../features/activity/data/services/activity_schedule_service.dart';
 import 'activity_schedule_activation_repository.dart';
+import 'activity_schedule_edit_repository.dart';
 import 'local_planning_repository.dart';
 
 abstract interface class ActivityCatalogRepository {
@@ -32,9 +33,33 @@ final activityCatalogRepositoryProvider = Provider<ActivityCatalogRepository>(
 );
 
 class LocalActivityCatalogRepository
-    implements ActivityCatalogRepository, ActivityScheduleActivationRepository {
+    implements
+        ActivityCatalogRepository,
+        ActivityScheduleActivationRepository,
+        ActivityScheduleEditRepository {
   const LocalActivityCatalogRepository(this.ref);
   final Ref ref;
+  @override
+  Future<void> updateSchedule(
+    ActivityScheduleData rule,
+    ActivityScheduleDraft schedule,
+    int? duration,
+  ) async {
+    await LocalPlanningRepository(ref).checkMode();
+    await ref
+        .read(activityScheduleServiceProvider)
+        .update(
+          rule.id,
+          weekdays: schedule.weekdays,
+          startMinute: schedule.startMinute,
+          durationMinutes: duration,
+          mode: schedule.confirmationMode,
+          previousDayMinute: schedule.previousDayMinute,
+          validFrom: schedule.validFrom,
+          validUntil: schedule.validUntil,
+        );
+  }
+
   @override
   Future<void> setScheduleEnabled(
     ActivityScheduleData rule,

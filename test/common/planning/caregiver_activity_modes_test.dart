@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  for (final mode in ['startActivity', 'logActivity']) {
+  for (final mode in ['planActivity', 'logActivity']) {
     testWidgets(
       '$mode uses shared controls and submits only a family proposal',
       (tester) async {
@@ -42,7 +42,7 @@ void main() {
                   initial: {
                     'activityId': 1,
                     'startedAt': DateTime.now()
-                        .subtract(const Duration(hours: 1))
+                        .add(Duration(hours: mode == 'planActivity' ? 1 : -1))
                         .millisecondsSinceEpoch,
                     'durationMinutes': 30,
                   },
@@ -61,10 +61,11 @@ void main() {
         final language = AppLocalizations.of(
           tester.element(find.byType(FamilyActivityPlanForm)),
         );
+        expect(find.text(language.activityEntryNow), findsNothing);
         await tester.tap(
           find.text(
-            mode == 'startActivity'
-                ? language.activityStartNow
+            mode == 'planActivity'
+                ? language.activitySingleSave
                 : language.activityHistorySave,
           ),
         );

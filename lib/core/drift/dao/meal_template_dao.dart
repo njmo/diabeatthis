@@ -8,6 +8,14 @@ class MealTemplateDao extends DatabaseAccessor<DatabaseImpl>
     with _$MealTemplateDaoMixin {
   MealTemplateDao(super.db);
 
+  Future<MealTemplateData?> add(MealTemplateCompanion values) =>
+      into(db.mealTemplate).insertReturningOrNull(values);
+
+  Future<int> setFavorite(int id, bool favorite) =>
+      (update(db.mealTemplate)..where((row) => row.id.equals(id))).write(
+        MealTemplateCompanion(isFavorite: Value(favorite)),
+      );
+
   Future<List<MealTemplateData>> searchRecentMealTemplates() {
     final query = select(db.mealTemplate)
       ..orderBy([

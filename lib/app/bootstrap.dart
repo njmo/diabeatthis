@@ -19,6 +19,7 @@ typedef BootstrapBuilder = FutureOr<Widget> Function();
 Future<void> bootstrap(
   BootstrapBuilder builder, {
   ProviderContainer? container,
+  Future<void> Function()? initializeFirebase,
 }) async {
   // Optional: make zone errors fatal. Must be the first statement.
   BindingBase.debugZoneErrorsAreFatal = true;
@@ -48,8 +49,9 @@ Future<void> bootstrap(
       }
       */
 
-      await _initializeFirebase();
-      if (!kIsWeb &&
+      await (initializeFirebase ?? _initializeFirebase)();
+      if (initializeFirebase == null &&
+          !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android &&
           Firebase.apps.isNotEmpty) {
         FirebaseMessaging.onBackgroundMessage(

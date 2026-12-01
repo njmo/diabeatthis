@@ -2,27 +2,33 @@ import 'dart:async';
 
 import 'package:diabeatthis/common/auth/google_account.dart';
 import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family/family_providers.dart';
+import 'package:diabeatthis/common/meal_advisor/remote/firestore_meal_decision_inbox.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/meal_decision_remote_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 class RefreshTestController extends MealDecisionRemoteController {
   @override
   MealDecisionRemoteInbox build() => const MealDecisionRemoteInbox();
 }
 
+class _InboxReader implements MealDecisionInboxReader {
+  _InboxReader(this.fetch);
+
+  final Future<Map<String, dynamic>> Function() fetch;
+
+  @override
+  Future<Map<String, dynamic>> read(String uid) => fetch();
+}
+
 void main() {
   test('concurrent refresh callers wait through the coalesced fetch', () async {
-    final first = Completer<http.Response>();
-    final second = Completer<http.Response>();
+    final first = Completer<Map<String, dynamic>>();
+    final second = Completer<Map<String, dynamic>>();
     final beganFirst = Completer<void>();
     final beganSecond = Completer<void>();
     var count = 0;
-    final client = MockClient((request) {
+    final reader = _InboxReader(() {
       if (++count == 1) {
         beganFirst.complete();
         return first.future;
@@ -35,24 +41,13 @@ void main() {
         googleAccountProvider.overrideWith(
           (ref) => Stream.value(const GoogleAccount(uid: 'parent')),
         ),
-        authenticatedFamilyTransportProvider.overrideWithValue(
-          AuthenticatedCallableTransport(
-            client: client,
-            projectId: 'test',
-            currentUid: () => 'parent',
-            identity: () async =>
-                const CallableIdentity('parent', 'id-token', 'app-check'),
-          ),
-        ),
+        mealDecisionInboxReaderProvider.overrideWithValue(reader),
         mealDecisionRemoteControllerProvider.overrideWith(
           RefreshTestController.new,
         ),
       ],
     );
-    addTearDown(() {
-      container.dispose();
-      client.close();
-    });
+    addTearDown(container.dispose);
     final subscription = container.listen(googleAccountProvider, (_, _) {});
     addTearDown(subscription.close);
     await container.read(googleAccountProvider.future);
@@ -63,10 +58,10 @@ void main() {
     final a = controller.refresh().then((_) => completed = true);
     await beganFirst.future;
     final b = controller.refresh();
-    first.complete(http.Response('{"result":{"requests":[]}}', 200));
+    first.complete({'requests': <Object>[]});
     await beganSecond.future;
     expect(completed, isFalse);
-    second.complete(http.Response('{"result":{"requests":[]}}', 200));
+    second.complete({'requests': <Object>[]});
     await Future.wait([a, b]);
     expect(count, 2);
     expect(completed, isTrue);

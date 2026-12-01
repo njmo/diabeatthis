@@ -8,9 +8,11 @@ class ActivityScheduleSetup extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChanged,
+    this.cloud = false,
   });
   final ActivityScheduleDraft? value;
   final ValueChanged<ActivityScheduleDraft?> onChanged;
+  final bool cloud;
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -24,7 +26,11 @@ class ActivityScheduleSetup extends StatelessWidget {
             onChanged(enabled ? ActivityScheduleDraft() : null),
       ),
       if (value != null)
-        ActivityScheduleEditor(value: value!, onChanged: onChanged),
+        ActivityScheduleEditor(
+          value: value!,
+          onChanged: onChanged,
+          cloud: cloud,
+        ),
     ],
   );
 }

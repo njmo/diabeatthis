@@ -87,6 +87,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Reference child'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text(lang.ingredientSelectNamed('Reference child')));
+      await tester.pumpAndSettle();
       expect(
         tester
             .widget<FriendlyAmountSelector>(find.byType(FriendlyAmountSelector))

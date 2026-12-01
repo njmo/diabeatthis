@@ -1,3 +1,4 @@
+import 'catalog_ingredient.dart';
 import 'catalog_search_page.dart';
 import 'ingredient_catalog_repository.dart';
 import 'ingredient_match_score.dart';
@@ -13,6 +14,11 @@ class UnifiedIngredientSearchUseCase {
   final IngredientCatalogRepository catalog;
   Future<List<IngredientSearchItem>> searchLocal(String query) =>
       local.search(query);
+  Future<CatalogIngredient> loadProduct(
+    IngredientSearchItem item, {
+    required String languageCode,
+  }) => catalog.get(item.identity, languageCode: languageCode);
+
   Future<CatalogSearchPage> searchCatalog(
     String query,
     String languageCode, {

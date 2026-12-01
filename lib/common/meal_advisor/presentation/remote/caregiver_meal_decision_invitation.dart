@@ -24,6 +24,10 @@ class CaregiverMealDecisionInvitation extends HookConsumerWidget {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final inbox = ref.watch(mealDecisionRemoteControllerProvider);
     final request = inbox.byId(requestId);
+    final canDecline =
+        uid != null &&
+        inbox.accountUid == uid &&
+        request?.canDeclineAs(uid) == true;
     final family = uid == null
         ? null
         : ref.watch(secureFamilyStatusProvider(uid)).asData?.value;
@@ -57,6 +61,7 @@ class CaregiverMealDecisionInvitation extends HookConsumerWidget {
 
     Future<void> act(String action) async {
       if (busy.value || closing.value) return;
+      if (action == 'decline' && !canDecline) return;
       mealDecisionTiming('phone.invitation.$action.tap');
       busy.value = true;
       failed.value = false;
@@ -153,8 +158,12 @@ class CaregiverMealDecisionInvitation extends HookConsumerWidget {
       name: name == null || name.isEmpty
           ? context.lang.mealDecisionInvitationChild
           : name,
+      mealName: uid != null && inbox.accountUid == uid
+          ? request?.mealName
+          : null,
       busy: busy.value,
       failed: failed.value,
+      canDecline: canDecline,
       onAccept: () => act('claim'),
       onCancel: () => act('decline'),
       onClose: () => dismiss(),

@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/domain/model/low_treatment_context.dart';
 import '../../../core/domain/model/meal.dart';
 import '../../../core/drift/database_impl.dart'
-    show LowTreatmentContextCompanion, MealSnapshotCompanion;
+    show LowTreatmentContextCompanion;
 import '../../../core/drift/providers/database_provider.dart';
 import '../../dashboard/data/providers/meal_snapshot_controller_provider.dart';
 import '../../meals/data/domain/use_cases/add_meal_use_case.dart';
@@ -72,9 +72,8 @@ class SaveRecordedLowTreatmentUseCase {
             )) {
           throw ArgumentError('Invalid confirmed carbohydrate record');
         }
-        await (db.update(
-          db.lowTreatmentContext,
-        )..where((row) => row.mealId.equals(meal.id))).write(
+        await db.lowTreatmentContextDao.updateContext(
+          meal.id,
           LowTreatmentContextCompanion(
             recordedCarbs: Value(carbohydrateRecord.delivery),
           ),
@@ -90,14 +89,9 @@ class SaveRecordedLowTreatmentUseCase {
             !frozen.any((row) => row.snapshotType == 'consumed')) {
           throw StateError('Confirmed nutrition snapshot was not saved');
         }
-        await (db.update(
-          db.mealSnapshot,
-        )..where((row) => row.mealId.equals(meal.id))).write(
-          MealSnapshotCompanion(
-            totalCarbsG: Value(carbohydrateRecord.nutrition),
-            totalNetCarbsG: Value(carbohydrateRecord.nutrition),
-            totalCaloriesKcal: Value(carbohydrateRecord.nutrition * 4),
-          ),
+        await db.mealDao.updateSnapshotNutrition(
+          meal.id,
+          carbohydrateRecord.nutrition,
         );
       }
       if (historicalAt == null) {

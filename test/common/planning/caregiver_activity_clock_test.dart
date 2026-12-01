@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:diabeatthis/common/family_sync/presentation/family_activity_log_card.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
+import 'package:diabeatthis/features/activity/data/models/activity_log_summary_data.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/time_now_provider.dart';
 import 'package:diabeatthis/features/dashboard/presentation/widgets/dashboard_activity_card.dart';
 import 'package:flutter/material.dart';
@@ -22,13 +23,14 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: FamilyActivityLogCard(
-              payload: {
-                'id': 1,
-                'activity_id': 2,
-                'started_at': start.millisecondsSinceEpoch,
-              },
-              name: 'Walk',
-              durationMinutes: 30,
+              activity: ActivityLogSummaryData(
+                id: 1,
+                activityId: 2,
+                activityName: 'Walk',
+                startedAt: start,
+                endedAt: null,
+                durationMinutes: 30,
+              ),
             ),
           ),
         ),

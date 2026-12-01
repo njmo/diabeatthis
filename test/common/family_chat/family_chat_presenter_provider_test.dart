@@ -1,12 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:diabeatthis/common/family_chat/application/family_chat_background.dart';
-import 'package:diabeatthis/common/family_chat/application/family_chat_consumption_action.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_notification_platform.dart';
-import 'package:diabeatthis/common/family_chat/notifications/family_chat_presenter.dart';
-import 'package:diabeatthis/common/family_chat/notifications/family_chat_presenter_provider.dart';
 import 'package:diabeatthis/common/l10n/application_language.dart';
 import 'package:diabeatthis/common/l10n/application_language_storage_keys.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
@@ -15,6 +9,12 @@ import 'package:diabeatthis/core/notifications/domain/models/notification_event.
 import 'package:diabeatthis/core/notifications/providers/local_notifications_controller_provider.dart';
 import 'package:diabeatthis/core/notifications/providers/local_notifications_plugin_provider.dart';
 import 'package:diabeatthis/core/notifications/providers/notifications_controller_provider.dart';
+import 'package:diabeatthis/features/family_chat/application/family_chat_background.dart';
+import 'package:diabeatthis/features/family_chat/application/use_cases/family_chat_consumption_action.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_notification_platform.dart';
+import 'package:diabeatthis/features/family_chat/notifications/family_chat_presenter.dart';
+import 'package:diabeatthis/features/family_chat/notifications/family_chat_presenter_provider.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -340,11 +340,10 @@ void main() {
         );
         expect(
           actions.map((action) => action.title),
-          english
-              ? ['I ate it', "I don't have it", 'I feel fine']
-              : ['Zjadłem', 'Nie mam', 'Czuję się dobrze'],
+          english ? ['Open request'] : ['Przejdź do prośby'],
         );
-        expect(actions.last.inputs, isEmpty);
+        expect(actions.single.showsUserInterface, isTrue);
+        expect(actions.single.inputs, isEmpty);
 
         final confirmed = AndroidFamilyChatPresenter.messageEvent(
           FamilyChatPushView(

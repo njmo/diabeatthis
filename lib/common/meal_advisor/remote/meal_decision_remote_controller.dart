@@ -1,19 +1,23 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/provider/initial_configuration_provider.dart';
 import '../../../core/data/provider/shared_prefs_provider.dart';
+import '../../../core/drift/providers/database_provider.dart';
+import '../../../features/family_request/data/family_decision_sdk_gateway.dart';
+import '../../../features/family_request/domain/family_request.dart';
 import '../../app_mode/application_device_mode.dart';
 import '../../auth/google_authentication_providers.dart';
 import '../../backend/authenticated_callable_transport.dart';
 import '../../family/family_providers.dart';
 import '../meal_decision_eligibility.dart';
 import '../meal_decision_preferences_provider.dart';
-import '../meal_decision_timing.dart';
+import 'create_sdk_meal_decision.dart';
+import 'firestore_meal_decision_inbox.dart';
+import 'meal_decision_edit_lock.dart';
 import 'meal_decision_remote_request.dart';
 
 class MealDecisionRemoteInbox {
@@ -58,10 +62,19 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
   bool again = false;
   Future<void>? pendingRefresh;
   bool backgroundEnabled = true;
+  final _sdkRows = <String, Map<String, dynamic>>{};
+  FamilyDecisionSdkGateway get _sdk =>
+      ref.read(familyDecisionSdkGatewayProvider) ??
+      (throw StateError('Family Firestore is unavailable'));
+
   @override
   MealDecisionRemoteInbox build() {
     backgroundEnabled = false;
-    if (Firebase.apps.isEmpty) return const MealDecisionRemoteInbox();
+    _sdkRows.clear();
+    final gateway = ref.watch(familyDecisionSdkGatewayProvider);
+    if (gateway == null) {
+      return const MealDecisionRemoteInbox();
+    }
     final configured =
         ref.watch(initialConfigurationDoneProvider).asData?.value == true;
     final uid = ref.watch(googleAccountProvider).asData?.value?.uid;
@@ -79,11 +92,11 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
     backgroundEnabled = configured && uid != null && paired && enabled;
     final version = ++generation;
     var active = true;
-    StreamSubscription? subscription;
+    StreamSubscription<List<FamilyRequest>>? sdkSubscription;
     Timer? initializationRetry;
     ref.onDispose(() {
       active = false;
-      subscription?.cancel();
+      sdkSubscription?.cancel();
       initializationRetry?.cancel();
     });
     if (!configured ||
@@ -110,7 +123,7 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
     connect = () async {
       try {
         if (mode == ApplicationDeviceMode.caregiver) {
-          await execute('configure', {'enabled': enabled}, refresh: false);
+          await gateway.configure(uid, enabled);
         }
         if (!active || generation != version) return;
         if (!enabled) {
@@ -119,31 +132,29 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
         }
         await refresh();
         if (!active || generation != version) return;
-        await subscription?.cancel();
-        subscription = FirebaseFirestore.instance
-            .doc('familyMealDecisionSignals/$uid')
-            .snapshots()
-            .listen(
-              (event) {
-                if (active &&
-                    generation == version &&
-                    !event.metadata.isFromCache) {
-                  unawaited(refresh());
-                }
-              },
-              onError: (Object error) {
-                if (active && generation == version) {
-                  state = MealDecisionRemoteInbox(
-                    accountUid: uid,
-                    requests: mealDecisionAccessDenied(error)
-                        ? const []
-                        : state.requests,
-                    failed: true,
-                  );
-                  retryInitialization();
-                }
-              },
-            );
+        await sdkSubscription?.cancel();
+        final scope = await gateway.scope(uid);
+        if (!active || generation != version || scope == null) return;
+        sdkSubscription = gateway
+            .watch(
+              scope.familyId,
+              scope.member,
+              child: mode == ApplicationDeviceMode.patient,
+            )
+            .listen((requests) {
+              if (!active || generation != version) return;
+              _sdkRows
+                ..clear()
+                ..addEntries(
+                  requests.map(
+                    (request) => MapEntry(
+                      request.address.requestId,
+                      gateway.project(request),
+                    ),
+                  ),
+                );
+              unawaited(refresh());
+            }, onError: (Object _) => retryInitialization());
       } catch (error) {
         if (active && generation == version) {
           state = MealDecisionRemoteInbox(
@@ -168,21 +179,101 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
   }) async {
     final uid = ref.read(googleAccountProvider).asData?.value?.uid;
     if (uid == null) throw StateError('Google authentication is required');
-    Future<Map<String, dynamic>> call() => ref
-        .read(authenticatedFamilyTransportProvider)
-        .call('mealDecision', {'action': action, ...values}, expectedUid: uid);
-    final result = switch (action) {
-      'claim' ||
-      'fetch' ||
-      'respond' => await timeMealDecision('firebase.$action', call),
-      _ => await call(),
-    };
+    final gateway = _sdk;
+    final version = generation;
+    final requestId = values['requestId'];
+    var sdkRow = requestId is String ? _sdkRows[requestId] : null;
+    if (sdkRow == null && requestId is String && action != 'create') {
+      final stored = await gateway.find(uid, requestId);
+      if (stored != null) sdkRow = gateway.project(stored);
+    }
+    if (!ref.mounted || version != generation || gateway.currentUid() != uid) {
+      throw StateError('Family decision session changed');
+    }
+    final Map<String, dynamic> result;
+    if (sdkRow != null && action != 'create') {
+      result = await gateway.execute(
+        (
+          familyId: sdkRow['familyId'] as String,
+          requestId: requestId as String,
+        ),
+        action,
+        values,
+        uid,
+      );
+      if (result['requestStorage'] == 'sdk' &&
+          ref.mounted &&
+          version == generation &&
+          ref.read(googleAccountProvider).asData?.value?.uid == uid) {
+        _sdkRows[requestId] = result;
+      }
+    } else if (action == 'create') {
+      result = await _create(uid, values, gateway, version);
+    } else {
+      throw const CallableFailure('not-found');
+    }
     if (refresh &&
         ref.mounted &&
+        version == generation &&
         ref.read(googleAccountProvider).asData?.value?.uid == uid) {
       await this.refresh();
     }
     return result;
+  }
+
+  Future<Map<String, dynamic>> _create(
+    String uid,
+    Map<String, Object?> values,
+    FamilyDecisionSdkGateway gateway,
+    int version,
+  ) async {
+    final db = ref.read(databaseProvider);
+    final mealId = int.parse('${values['mealId']}');
+    final requestId = values['requestId'] as String;
+    final sourceId = values['sourceId'] as String;
+    final activeForMeal = _sdkRows.values
+        .where(
+          (row) =>
+              row['ownerUid'] == uid &&
+              row['sourceId'] == sourceId &&
+              row['mealId'].toString() == mealId.toString() &&
+              MealDecisionRemoteRequest(row).pending,
+        )
+        .firstOrNull;
+    if (activeForMeal != null) {
+      return MealDecisionEditLock(
+        db,
+      ).create(mealId, requestId, () async => activeForMeal);
+    }
+    final row = await createSdkMealDecision(
+      db: db,
+      gateway: gateway,
+      uid: uid,
+      values: values,
+      allowRequest: () async =>
+          ref.mounted && version == generation && gateway.currentUid() == uid,
+    );
+    if (row == null) {
+      throw const MealDecisionCreationRejected('No eligible caregiver');
+    }
+    if (ref.mounted && version == generation && gateway.currentUid() == uid) {
+      _sdkRows[row['requestId'] as String] = row;
+    }
+    return row;
+  }
+
+  Future<MealDecisionRemoteRequest?> resolveRequest(String requestId) async {
+    final known = state.byId(requestId);
+    final gateway = ref.read(familyDecisionSdkGatewayProvider);
+    if (known != null || gateway == null) return known;
+    final uid = ref.read(googleAccountProvider).asData?.value?.uid;
+    if (uid == null) return null;
+    final version = generation;
+    final request = await gateway.find(uid, requestId);
+    if (!ref.mounted || generation != version || request == null) return null;
+    final row = gateway.project(request);
+    _sdkRows[requestId] = row;
+    return MealDecisionRemoteRequest(row);
   }
 
   Future<void> refresh() {
@@ -198,16 +289,68 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
           final version = generation;
           final uid = ref.read(googleAccountProvider).asData?.value?.uid;
           try {
-            final response = await execute('fetch', {}, refresh: false);
+            if (uid == null) {
+              throw StateError('Google authentication is required');
+            }
+            final reader = ref.read(mealDecisionInboxReaderProvider);
+            final response = await reader.read(uid);
             if (!ref.mounted || version != generation) continue;
-            final rows = response['requests'];
-            if (rows is! List) {
+            final inboxRows = response['requests'];
+            if (inboxRows is! List) {
               throw const FormatException('Missing meal decision inbox');
+            }
+            final roster = reader is FirestoreMealDecisionInbox
+                ? await reader.sdk.caregivers(uid)
+                : response['caregivers'] as List?;
+            if (!ref.mounted || version != generation) continue;
+            Map<String, dynamic> withCaregivers(Map<String, dynamic> row) {
+              if (roster == null) return row;
+              final byUid = {
+                for (final member in roster.whereType<Map>())
+                  member['uid']: member,
+              };
+              return {
+                ...row,
+                'claimedByName': byUid[row['claimedByUid']]?['displayName'],
+                'members': [
+                  for (final member
+                      in (row['members'] as List).whereType<Map>())
+                    {
+                      ...member,
+                      'displayName':
+                          byUid[member['uid']]?['displayName'] ?? member['uid'],
+                      'enabled': byUid[member['uid']]?['enabled'] == true,
+                    },
+                ],
+              };
+            }
+
+            final rows =
+                [
+                  ...inboxRows.whereType<Map<String, dynamic>>().map(
+                    withCaregivers,
+                  ),
+                ]..sort(
+                  (a, b) => (b['createdAt'] as int? ?? 0).compareTo(
+                    a['createdAt'] as int? ?? 0,
+                  ),
+                );
+            if (ref.read(applicationDeviceModeProvider).asData?.value ==
+                ApplicationDeviceMode.patient) {
+              final db = ref.read(databaseProvider);
+              final lock = MealDecisionEditLock(db);
+              for (final row in rows.whereType<Map<String, dynamic>>()) {
+                final mealId = int.tryParse('${row['mealId']}');
+                if (row['ownerUid'] == uid && mealId != null) {
+                  await lock.observe(mealId, row, existingOnly: true);
+                }
+              }
+              if (!ref.mounted || version != generation) continue;
             }
             state = MealDecisionRemoteInbox(
               accountUid: uid,
               authoritative: true,
-              caregiverAvailable: switch (response['caregivers']) {
+              caregiverAvailable: switch (roster) {
                 final List roster => roster.whereType<Map>().any(
                   (caregiver) => caregiver['enabled'] == true,
                 ),
@@ -229,14 +372,12 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
                     : state.requests,
                 failed: true,
                 retryableReadFailure:
-                    error is CallableFailure &&
-                    error.code == 'unavailable' &&
-                    (error.rejectionCode == null ||
-                        const {
-                          'unavailable',
-                          'internal',
-                          'deadline-exceeded',
-                        }.contains(error.rejectionCode)),
+                    error is FirebaseException &&
+                    const {
+                      'unavailable',
+                      'internal',
+                      'deadline-exceeded',
+                    }.contains(error.code),
               );
             }
           }

@@ -94,6 +94,10 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }
       });
+      await _waitForMonitoringUpdate(
+        tester,
+        () => harness.mealStatus?.phase == MealMonitoringPhase.idle,
+      );
       expect(harness.mealStatus?.phase, MealMonitoringPhase.idle);
       await tester.runAsync(() async {
         final uiHistory = await harness.uiDb
@@ -205,20 +209,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete meal'));
       await _pumpWithIo(tester);
-      await tester.runAsync(() async {
-        for (var i = 0; i < 100; i++) {
-          if (await harness.uiDb.mealDao.getMealById(id) == null) return;
-          await Future<void>.delayed(const Duration(milliseconds: 20));
+      var checking = false;
+      var deleted = false;
+      await _waitForMonitoringUpdate(tester, () {
+        if (!checking && !deleted) {
+          checking = true;
+          harness.uiDb.mealDao.getMealById(id).then((row) {
+            deleted = row == null;
+            checking = false;
+          });
         }
+        return deleted && harness.mealStatus?.phase == MealMonitoringPhase.idle;
       });
-      expect(
-        await tester.runAsync(() => harness.uiDb.mealDao.getMealById(id)),
-        isNull,
-      );
-      await _waitForMonitoringUpdate(
-        tester,
-        () => harness.mealStatus?.phase == MealMonitoringPhase.idle,
-      );
       expect(harness.mealStatus?.phase, MealMonitoringPhase.idle);
     },
     // Regression: NextMealCollector does not publish removal of the last planned meal.

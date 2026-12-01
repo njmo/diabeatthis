@@ -14,6 +14,7 @@ class ActivityScheduleFields extends StatelessWidget {
     required this.onPreviousDayMinuteChanged,
     required this.validUntil,
     required this.onUntilChanged,
+    this.endHorizon,
   });
   final Set<int> weekdays;
   final ValueChanged<Set<int>> onDaysChanged;
@@ -23,6 +24,7 @@ class ActivityScheduleFields extends StatelessWidget {
   final ValueChanged<int> onPreviousDayMinuteChanged;
   final DateTime? validUntil;
   final ValueChanged<DateTime?> onUntilChanged;
+  final Duration? endHorizon;
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -86,11 +88,14 @@ class ActivityScheduleFields extends StatelessWidget {
                 ),
         ),
         onPressed: () async {
+          final now = DateTime.now();
+          final lastDate = now.add(endHorizon ?? const Duration(days: 3650));
+          final initial = validUntil ?? now;
           final date = await showDatePicker(
             context: context,
-            initialDate: validUntil ?? DateTime.now(),
+            initialDate: initial.isAfter(lastDate) ? lastDate : initial,
             firstDate: DateTime(2000),
-            lastDate: DateTime.now().add(const Duration(days: 3650)),
+            lastDate: lastDate,
           );
           if (date != null) onUntilChanged(date);
         },

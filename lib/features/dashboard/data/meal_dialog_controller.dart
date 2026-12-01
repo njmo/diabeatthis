@@ -3,7 +3,6 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../common/app_mode/application_device_mode.dart';
 import '../../../common/auth/google_authentication_providers.dart';
-import '../../../common/family/family_providers.dart';
 import '../../../common/meal/manual_meal_decision.dart';
 import '../../../common/meal_advisor/finish_meal_decision.dart';
 import '../../../common/meal_advisor/meal_decision_preferences_provider.dart';
@@ -471,8 +470,7 @@ class MealDialogController extends _$MealDialogController with Logging {
             )
             .getSingle();
         if (fallback.mealId != mealId ||
-            ref.read(authenticatedFamilyTransportProvider).currentUid() !=
-                uid ||
+            ref.read(currentFirebaseUidProvider)() != uid ||
             uid != fallback.ownerUid ||
             ref.read(googleAccountProvider).asData?.value?.uid != uid ||
             ref.read(applicationDeviceModeProvider).asData?.value !=

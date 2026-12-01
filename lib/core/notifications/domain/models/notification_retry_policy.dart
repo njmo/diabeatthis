@@ -1,4 +1,4 @@
-import '../../../../common/family_chat/domain/family_treatment_authorization.dart';
+import '../../../../features/family_chat/domain/family_treatment_authorization.dart';
 import '../events/family_chat_notification.dart';
 import 'notification_event.dart';
 import 'notification_event_type.dart';

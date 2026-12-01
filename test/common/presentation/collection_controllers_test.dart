@@ -1,16 +1,19 @@
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
+import 'package:diabeatthis/common/family_sync/family_activity_history_reader.dart';
+import 'package:diabeatthis/common/family_sync/family_catalog_reader.dart';
+import 'package:diabeatthis/common/family_sync/family_meal_history_reader.dart';
+import 'package:diabeatthis/common/l10n/language.dart';
+import 'package:diabeatthis/common/meal/meal_category.dart';
 import 'package:diabeatthis/common/presentation/collections/controllers/activities_controller.dart';
-import 'package:diabeatthis/common/presentation/collections/controllers/activity_logs_controller.dart';
-import 'package:diabeatthis/common/presentation/collections/controllers/caregiver_activities_controller.dart';
-import 'package:diabeatthis/common/presentation/collections/controllers/caregiver_activity_logs_controller.dart';
-import 'package:diabeatthis/common/presentation/collections/controllers/caregiver_ingredients_controller.dart';
-import 'package:diabeatthis/common/presentation/collections/controllers/caregiver_meals_controller.dart';
+import 'package:diabeatthis/common/presentation/collections/controllers/activity_history_provider.dart';
 import 'package:diabeatthis/common/presentation/collections/controllers/ingredients_controller.dart';
+import 'package:diabeatthis/common/presentation/collections/controllers/meal_history_provider.dart';
 import 'package:diabeatthis/common/presentation/collections/controllers/meals_controller.dart';
 import 'package:diabeatthis/common/presentation/collections/models/collection_state.dart';
 import 'package:diabeatthis/common/presentation/collections/views/activities_view.dart';
-import 'package:diabeatthis/common/presentation/collections/views/activity_logs_view.dart';
+import 'package:diabeatthis/common/presentation/collections/views/activity_history.dart';
 import 'package:diabeatthis/common/presentation/collections/views/ingredients_view.dart';
-import 'package:diabeatthis/common/presentation/collections/views/meals_view.dart';
+import 'package:diabeatthis/common/presentation/collections/views/meal_history_view.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,7 +24,7 @@ import 'family_collection_fixtures.dart';
 
 void main() {
   test(
-    'caregiver controllers filter tombstones, query, future logs and expose no deletion',
+    'caregiver controllers include future logs and filter by activity',
     () {
       final rows = familyCollectionFixtures();
       rows.add({...rows.first, 'id': '9', 'deleted': true});
@@ -33,45 +36,25 @@ void main() {
               .millisecondsSinceEpoch,
         }),
       );
-      final ingredients = CaregiverIngredientsController(
-        rows: rows,
-        query: 'FARM',
-        open: null,
-        onRetry: () {},
-      );
-      expect(ingredients.state.items.single.name, 'Apple');
-      expect(
-        CaregiverIngredientsController(
-          rows: rows,
-          query: 'missing',
-          open: null,
-          onRetry: () {},
-        ).state.items,
-        isEmpty,
-      );
-      final meals = CaregiverMealsController(
-        rows: rows,
+      final ingredients = familyIngredientCatalog(rows, query: 'FARM');
+      expect(ingredients.single.name, 'Apple');
+      expect(familyIngredientCatalog(rows, query: 'missing'), isEmpty);
+      final meals = MealsController(
+        state: CollectionState(items: familyMealHistory(rows)),
         open: null,
         onRetry: () {},
       );
       expect(meals.delete, isNull);
-      final logs = CaregiverActivityLogsController(
-        rows: rows,
-        activityId: 5,
-        open: null,
-        onRetry: () {},
+      rows.add(
+        mirrorRow('activityOccurrences', 11, {
+          'activity_log_id': 6,
+          'duration_minutes': 25,
+        }),
       );
-      expect(logs.state.items.single.id, 6);
-      expect(logs.delete, isNull);
-      expect(
-        CaregiverActivityLogsController(
-          rows: rows,
-          activityId: 999,
-          open: null,
-          onRetry: () {},
-        ).state.items,
-        isEmpty,
-      );
+      final logs = familyActivityHistory(rows, activityId: 5);
+      expect(logs.map((log) => log.id), [10, 6]);
+      expect(logs.last.durationMinutes, 25);
+      expect(familyActivityHistory(rows, activityId: 999), isEmpty);
     },
   );
 
@@ -83,69 +66,50 @@ void main() {
         var opened = 0;
         var retried = 0;
         void retry() => retried++;
-        final familyIngredients = CaregiverIngredientsController(
-          rows: rows,
+        final ingredients = IngredientsController(
+          state: CollectionState(items: familyIngredientCatalog(rows)),
           open: (_) => opened++,
           onRetry: retry,
         );
-        final familyMeals = CaregiverMealsController(
-          rows: rows,
+        final meals = MealsController(
+          state: CollectionState(items: familyMealHistory(rows)),
+          open: (_) => opened++,
+          onRetry: retry,
+          delete: caregiver ? null : (_) async => false,
+        );
+        final activities = ActivitiesController(
+          state: CollectionState(items: familyActivityCatalog(rows)),
           open: (_) => opened++,
           onRetry: retry,
         );
-        final familyActivities = CaregiverActivitiesController(
-          rows: rows,
-          open: (_) => opened++,
-          onRetry: retry,
-        );
-        final familyLogs = CaregiverActivityLogsController(
-          rows: rows,
-          open: (_) => opened++,
-          onRetry: retry,
-        );
-        final ingredients = caregiver
-            ? familyIngredients
-            : PatientIngredientsController(
-                state: familyIngredients.state,
-                open: (_) => opened++,
-                onLoadMore: () {},
-                onRetry: retry,
-              );
-        final meals = caregiver
-            ? familyMeals
-            : PatientMealsController(
-                state: familyMeals.state,
-                open: (_) => opened++,
-                onLoadMore: () {},
-                onRetry: retry,
-                delete: (_) async => false,
-              );
-        final activities = caregiver
-            ? familyActivities
-            : PatientActivitiesController(
-                state: familyActivities.state,
-                open: (_) => opened++,
-                onLoadMore: () {},
-                onRetry: retry,
-              );
-        final logs = caregiver
-            ? familyLogs
-            : PatientActivityLogsController(
-                state: familyLogs.state,
-                open: (_) => opened++,
-                onLoadMore: () {},
-                onRetry: retry,
-                delete: (_) async => false,
-              );
+        final mealRequests = <MealHistoryRequest>[];
+        final mealFilters = <MealHistoryRequest>[];
         final search = TextEditingController();
         addTearDown(search.dispose);
         Future<void> mount(Widget child) async {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
+                permissionsProvider.overrideWithValue(
+                  caregiver
+                      ? ApplicationPermissions.caregiver
+                      : ApplicationPermissions.child,
+                ),
+                activityHistoryReaderProvider.overrideWithValue(
+                  (_, activityId) => (
+                    items: familyActivityHistory(rows, activityId: activityId),
+                    loading: false,
+                    failed: false,
+                    retry: retry,
+                  ),
+                ),
                 databaseProvider.overrideWith(
                   (_) => throw StateError('UI must not open a database'),
                 ),
+                mealHistoryReaderProvider.overrideWithValue((_, request) {
+                  mealRequests.add(request);
+                  return meals;
+                }),
               ],
               child: localizedMaterialApp(home: Scaffold(body: child)),
             ),
@@ -162,17 +126,42 @@ void main() {
         );
         await tester.tap(find.text('Apple'));
         expect(opened, 1);
-        await mount(MealListContent.controlled(controller: meals));
+        await mount(
+          MealHistoryView(
+            open: meals.open!,
+            onFilterChanged: mealFilters.add,
+            recordAction: const Text('Record meal'),
+            delete: (_) async => false,
+          ),
+        );
+        expect(mealRequests.single.filter.isEmpty, isTrue);
+        expect(
+          find.text('Record meal'),
+          caregiver ? findsNothing : findsOneWidget,
+        );
         await tester.tap(find.text('Lunch'));
         expect(opened, 2);
         expect(
           find.byType(Dismissible),
           caregiver ? findsNothing : findsOneWidget,
         );
+        await tester.enterText(find.byType(TextField), '  pasta  ');
+        await tester.pumpAndSettle();
+        final field = find.byType(DropdownButtonFormField<MealCategory>);
+        final lang = tester.element(field).lang;
+        await tester.tap(field);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(lang.mealCategoryBreakfast).last);
+        await tester.pumpAndSettle();
+        expect(mealFilters.last, mealRequests.last);
+        expect(mealFilters.last.category, 'breakfast');
+        expect(mealFilters.last.filter.query, 'pasta');
         await mount(ActivitiesView(controller: activities));
         await tester.tap(find.text('Swimming'));
         expect(opened, 3);
-        await mount(ActivityLogsView(controller: logs));
+        await mount(
+          ActivityHistory(open: (_) => opened++, delete: (_) async => false),
+        );
         await tester.tap(find.text('Swimming'));
         expect(opened, 4);
         expect(
@@ -180,15 +169,14 @@ void main() {
           caregiver ? findsNothing : findsOneWidget,
         );
         expect(tester.takeException(), isNull);
-        logs.retry();
-        expect(retried, 1);
+        expect(retried, 0);
       },
     );
   }
 
   test('patient pagination delegates to the existing source', () {
     var pages = 0;
-    final controller = PatientMealsController(
+    final controller = MealsController(
       state: const CollectionState(items: [], hasMore: true),
       open: null,
       delete: null,

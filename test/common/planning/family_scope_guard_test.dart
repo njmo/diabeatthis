@@ -38,7 +38,6 @@ void main() {
       );
       final family =
           FamilyPlanningController(
-              transport,
               () => uid,
               FamilyPlanSubmissionStore(db),
             )
@@ -97,7 +96,6 @@ void main() {
           );
           final family =
               FamilyPlanningController(
-                  transport,
                   () => 'parent',
                   FamilyPlanSubmissionStore(db),
                 )

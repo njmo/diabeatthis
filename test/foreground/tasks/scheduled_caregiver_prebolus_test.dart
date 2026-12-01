@@ -2,10 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family/family_providers.dart';
 import 'package:diabeatthis/common/meal_advisor/meal_decision_preferences.dart';
 import 'package:diabeatthis/common/meal_advisor/meal_decision_preferences_provider.dart';
+import 'package:diabeatthis/common/meal_advisor/remote/firestore_meal_decision_inbox.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/scheduled_meal_decision_journal.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart' as drift;
 import 'package:diabeatthis/core/drift/mappers/meal_drift_mapper.dart';
@@ -23,19 +22,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/fake_runtime_harness.dart';
 
-class _OpenRequestTransport implements AuthenticatedCallableTransport {
-  _OpenRequestTransport(this.db, this.deadline);
+class _OpenRequestInbox implements MealDecisionInboxReader {
+  _OpenRequestInbox(this.db, this.deadline);
   final drift.DatabaseImpl db;
   final DateTime deadline;
   Completer<void>? holdFetch;
   bool fetchStarted = false;
   @override
-  Future<Map<String, dynamic>> call(
-    String function,
-    Map<String, Object?> data, {
-    String? expectedUid,
-    Future<bool> Function()? allowRequest,
-  }) async {
+  Future<Map<String, dynamic>> read(String uid) async {
     fetchStarted = true;
     await holdFetch?.future;
     final row = await db
@@ -54,9 +48,6 @@ class _OpenRequestTransport implements AuthenticatedCallableTransport {
       ],
     };
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -169,10 +160,10 @@ void main() {
         await state.db.customStatement(
           'UPDATE meal_advisor_result SET initial_wait_time=19, final_wait_time=19',
         );
-        final transport = _OpenRequestTransport(state.db, plannedAt);
+        final inbox = _OpenRequestInbox(state.db, plannedAt);
         if (holdFetch) {
-          transport.holdFetch = Completer<void>();
-          addTearDown(() => transport.holdFetch!.complete());
+          inbox.holdFetch = Completer<void>();
+          addTearDown(() => inbox.holdFetch!.complete());
         }
         final container = ProviderContainer(
           overrides: [
@@ -180,7 +171,7 @@ void main() {
             scheduledMealDecisionUidProvider.overrideWithValue(
               () async => 'child',
             ),
-            authenticatedFamilyTransportProvider.overrideWithValue(transport),
+            scheduledMealDecisionReadProvider.overrideWithValue(inbox),
           ],
         );
         addTearDown(container.dispose);
@@ -201,14 +192,14 @@ void main() {
             var i = 0;
             i < 200 &&
                 !(holdFetch
-                    ? transport.fetchStarted
+                    ? inbox.fetchStarted
                     : harness.pendingDeadlines.contains(plannedAt));
             i++
           ) {
             await Future<void>.delayed(const Duration(milliseconds: 5));
           }
           if (holdFetch) {
-            expect(transport.fetchStarted, isTrue);
+            expect(inbox.fetchStarted, isTrue);
           } else {
             expect(harness.pendingDeadlines, contains(plannedAt));
           }
@@ -360,9 +351,7 @@ void main() {
         ) {
           await Future<void>.delayed(const Duration(milliseconds: 5));
         }
-        await state.db.customStatement(
-          "UPDATE meal SET status='eating' WHERE id=1",
-        );
+        await state.db.mealDao.updateMealStatus(1, 'eating');
         now = now.add(const Duration(seconds: 1));
         state.harness.dispatchTick(now);
         await running;

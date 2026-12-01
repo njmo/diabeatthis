@@ -1,9 +1,15 @@
-import 'package:diabeatthis/common/family_sync/apply_family_plan_use_case.dart';
+import '../../helpers/legacy_apply_family_plan.dart';
+import 'package:diabeatthis/common/family_sync/family_access_scope.dart';
 import 'package:diabeatthis/common/family_sync/family_workflow_guard.dart';
-import 'package:diabeatthis/core/drift/database_impl.dart';
+import 'package:diabeatthis/common/family_sync/firebase_activity_catalog_repository.dart';
+import 'package:diabeatthis/core/domain/model/activity.dart';
+import 'package:diabeatthis/core/drift/database_impl.dart' hide Activity;
+import 'package:diabeatthis/features/activity/data/drafts/activity_draft.dart';
+import 'package:diabeatthis/features/activity/data/drafts/activity_schedule_draft.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../presentation/caregiver_audit_fixture.dart';
 import 'family_plan_apply_test.dart' show localPlan;
 
 Map<String, dynamic> scheduleValues() {
@@ -26,6 +32,61 @@ Map<String, dynamic> definitionValues() => {
   'durationMinutes': 30,
 };
 void main() {
+  test('existing definition uses typed writer in the editor', () async {
+    final fixture = CaregiverAuditFixture();
+    addTearDown(fixture.close);
+    fixture.family.complete = false;
+    final editor = FirebaseActivityCatalogRepository(
+      FamilyAccessScope(fixture.family),
+      createInMirror: (_) => throw StateError('Unexpected creation'),
+      editInMirror: (id, values) async {
+        expect(id, 7);
+        expect((values['activity'] as Map)['name'], 'Renamed');
+        return id;
+      },
+    ).beginEdit();
+    final saved = await editor.saveDefinition(
+      ActivityDraft.existing(
+        id: 7,
+        name: 'Renamed',
+        percentagePre: 20,
+        percentagePost: 30,
+        durationMinutes: 30,
+      ),
+    );
+    expect(saved?.id, 7);
+  });
+  test(
+    'typed schedule creation does not require legacy plan readiness',
+    () async {
+      final fixture = CaregiverAuditFixture();
+      addTearDown(fixture.close);
+      fixture.family.complete = false;
+      Map<String, Object?>? saved;
+      final repository = FirebaseActivityCatalogRepository(
+        FamilyAccessScope(fixture.family),
+        createInMirror: (_) async => 1,
+        createScheduleInMirror: (payload) async {
+          saved = payload;
+          return 2;
+        },
+      );
+      final editor = repository.beginEdit();
+      await editor.addSchedule(
+        const Activity(
+          id: 1,
+          name: 'Test',
+          percentagePre: 0,
+          percentagePost: 0,
+          durationMinutes: 30,
+        ),
+        ActivityScheduleDraft(weekdays: {1}),
+        30,
+      );
+      expect(saved?['activityId'], 1);
+    },
+  );
+
   for (final type in [
     'createActivity',
     'updateActivity',

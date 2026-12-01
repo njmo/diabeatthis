@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:diabeatthis/features/settings/data/database_backup_scope.dart';
 import 'package:diabeatthis/features/settings/data/database_backup_service.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,8 +30,16 @@ void main() {
         await source.customStatement(
           "INSERT INTO meal (id,name,planned_at,status) VALUES (1,'Two slices',1000,'summarized')",
         );
-        await source.customStatement(
-          'INSERT INTO meal_ingredients (meal_id,ingredient_id,portion_id,amount,quantity_confidence,created_at,updated_at) VALUES (1,1,999,2,1,1000,1000)',
+        await source.mealIngredientsDao.add(
+          MealIngredientsCompanion.insert(
+            mealId: 1,
+            ingredientId: 1,
+            portionId: const Value(999),
+            amount: const Value(2),
+            quantityConfidence: 1,
+            createdAt: const Value(1000),
+            updatedAt: const Value(1000),
+          ),
         );
         final original =
             (await source.select(source.mealIngredients).get()).single;
@@ -80,14 +89,20 @@ void main() {
           restored.gramsPerPortionUsed,
         );
         expect(afterFailedRestore.updatedAt, restored.updatedAt);
-        await target.customStatement(
-          'INSERT INTO meal_ingredients (meal_id,ingredient_id,portion_id,amount,quantity_confidence) VALUES (1,1,999,1,1)',
+        await target.mealIngredientsDao.add(
+          MealIngredientsCompanion.insert(
+            mealId: 1,
+            ingredientId: 1,
+            portionId: const Value(999),
+            amount: const Value(1),
+            quantityConfidence: 1,
+          ),
         );
         final live = (await target.select(target.mealIngredients).get()).last;
         expect(
           live.gramsPerPortionUsed,
           40,
-          reason: 'Live capture must be restored after backup import.',
+          reason: 'New entries use the current mapping after backup import.',
         );
       },
     );

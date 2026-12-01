@@ -94,23 +94,25 @@ class PortionDao extends DatabaseAccessor<DatabaseImpl> with _$PortionDaoMixin {
     required int ingredientId,
     required int portionId,
     required double gramsPerPortion,
-  }) async {
-    final updatedRows =
-        await (update(db.ingredientPortions)..where(
-              (tbl) =>
-                  tbl.ingredientId.equals(ingredientId) &
-                  tbl.portionId.equals(portionId),
-            ))
-            .write(
-              IngredientPortionsCompanion(
-                gramsPerPortion: Value(gramsPerPortion),
-              ),
-            );
-
-    if (updatedRows == 0) {
+  }) => transaction(() async {
+    final previous = await getGramsPerPortion(ingredientId, portionId);
+    if (previous == null) {
       throw StateError(
         'Ingredient portion $ingredientId/$portionId was not found',
       );
     }
-  }
+    await (update(db.ingredientPortions)..where(
+          (row) =>
+              row.ingredientId.equals(ingredientId) &
+              row.portionId.equals(portionId),
+        ))
+        .write(
+          IngredientPortionsCompanion(
+            gramsPerPortion: Value(gramsPerPortion),
+            isSynced: gramsPerPortion == previous
+                ? const Value.absent()
+                : const Value(false),
+          ),
+        );
+  });
 }

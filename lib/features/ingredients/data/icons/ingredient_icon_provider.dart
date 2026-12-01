@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../common/ai/ai_client_providers.dart';
@@ -74,12 +73,5 @@ Future<void> persistIngredientIconPath(
   String name,
   String? brand,
 ) async {
-  await (db.update(db.ingredient)..where(
-        (row) =>
-            row.id.equals(id) &
-            row.name.equals(name) &
-            row.iconAssetPath.isNull() &
-            (brand == null ? row.brand.isNull() : row.brand.equals(brand)),
-      ))
-      .write(IngredientCompanion(iconAssetPath: Value(path)));
+  await db.ingredientDao.setIconIfMissing(id, name, brand, path);
 }

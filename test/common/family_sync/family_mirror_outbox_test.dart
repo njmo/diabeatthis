@@ -4,31 +4,26 @@ import 'dart:io';
 import 'package:diabeatthis/common/family_sync/family_mirror_integration.dart';
 import 'package:diabeatthis/common/meal/meal_treatment_surplus.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
-import 'package:diabeatthis/core/drift/family_sync/family_mirror_outbox.dart';
+import '../../helpers/family_mirror_outbox.dart';
 import 'package:diabeatthis/core/drift/family_sync/install_family_mirror_schema.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Future<void> addSyncTestIngredient(DatabaseImpl db) => db.customStatement(
-  "INSERT INTO ingredient(name,carbs_per_100g,fat_per_100g,fiber_per_100g,protein_per_100g,nutrition_confidence) VALUES('Bread',40,2,3,8,1)",
-);
-void main() {
-  test('publishes recent meal headers before unrelated ingredients', () async {
-    final db = DatabaseImpl(NativeDatabase.memory());
-    addTearDown(db.close);
-    await addSyncTestIngredient(db);
-    await db.customStatement(
-      "INSERT INTO meal (id, name, status, planned_at) VALUES "
-      "(1, 'Older', 'planned', 1000), (2, 'Newer', 'planned', 2000)",
-    );
-    final batch = await FamilyMirrorOutbox(db).publishable(limit: 2);
-    expect(batch.map((record) => (record.kind, record.id)), [
-      ('meals', '2'),
-      ('meals', '1'),
-    ]);
-  });
+Future<void> addSyncTestIngredient(DatabaseImpl db) async {
+  await db.ingredientDao.add(
+    IngredientCompanion.insert(
+      name: 'Bread',
+      carbsPer100g: 40,
+      fiberPer100g: 2,
+      fatPer100g: 3,
+      proteinPer100g: 8,
+      nutritionConfidence: 1,
+    ),
+  );
+}
 
+void main() {
   test(
     'mirrors an idempotent surplus flag and keeps it after meal progress',
     () async {
@@ -162,7 +157,7 @@ void main() {
   );
 
   test(
-    'meal publication checks the selected meal and its dependencies',
+    'deleting a meal queues its dependent rows and preserves the ingredient',
     () async {
       final db = DatabaseImpl(NativeDatabase.memory());
       addTearDown(db.close);
@@ -172,7 +167,7 @@ void main() {
       final mealId = await db
           .into(db.meal)
           .insert(MealCompanion.insert(name: 'Breakfast'));
-      await db
+      final ingredientLinkId = await db
           .into(db.mealIngredients)
           .insert(
             MealIngredientsCompanion.insert(
@@ -182,12 +177,28 @@ void main() {
               quantityConfidence: 1,
             ),
           );
-      expect(await queue.mealNeedsPublishing(mealId), isTrue);
-      expect(await queue.mealNeedsPublishing(mealId + 1), isFalse);
+      final historyId = await db
+          .into(db.mealStatusHistory)
+          .insert(
+            MealStatusHistoryCompanion.insert(
+              mealId: mealId,
+              status: 'planned',
+            ),
+          );
       await queue.acknowledge('child', source, await queue.pending());
-      expect(await queue.mealNeedsPublishing(mealId), isFalse);
-      await db.customStatement("UPDATE ingredient SET name='Toast' WHERE id=1");
-      expect(await queue.mealNeedsPublishing(mealId), isTrue);
+      await db.customStatement('DELETE FROM meal WHERE id=?', [mealId]);
+      final removed = (await queue.pending())
+          .where((record) => record.deleted)
+          .map((record) => (record.kind, record.id));
+      expect(
+        removed,
+        containsAll([
+          ('meals', '$mealId'),
+          ('mealIngredients', '$ingredientLinkId'),
+          ('mealHistory', '$historyId'),
+        ]),
+      );
+      expect(await db.select(db.ingredient).get(), hasLength(1));
     },
   );
 

@@ -1,68 +1,59 @@
 'use strict';
+const {familyMembershipPath} = require('./family_membership_path.cjs');
 const {createHash, randomUUID} = require('node:crypto');
 const DISPATCH_LEASE_MS = 120000;
-const {FamilyError} = require('./security.cjs');
-const MAX_DEVICES = 10;
-const tokenId = token => createHash('sha256').update(token).digest('hex');
+const DISPATCH_RETENTION_MS = 24 * 60 * 60 * 1000;
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 
 function createDecisionNotifications({store, messaging, now = Date.now}) {
-  async function register(uid, data) {
-    if (!data || Object.keys(data).sort().join(',') !== 'enabled,token' || typeof data.enabled !== 'boolean' || typeof data.token !== 'string' || data.token.length < 20 || data.token.length > 4096) throw new FamilyError('invalid-argument');
-    const accountRef = store.doc(`familyAccounts/${uid}`);
-    const tokens = store.collection(`familyMealDecisionPreferences/${uid}/devices`);
-    const id = tokenId(data.token);
-    await store.runTransaction(async tx => {
-      const binding = store.doc(`familyMealDecisionDeviceBindings/${id}`);
-      const old = (await tx.get(binding)).data();
-      if (!data.enabled) {
-        tx.delete(tokens.doc(id));
-        if (old?.uid === uid) tx.delete(binding);
-        return;
-      }
-      const account = (await tx.get(accountRef)).data();
-      if (!account?.familyId || !['child', 'managingCaregiver'].includes(account.role)) throw new FamilyError('permission-denied');
-      const family = (await tx.get(store.doc(`families/${account.familyId}`))).data();
-      const member = (await tx.get(store.doc(`families/${account.familyId}/members/${uid}`))).data();
-      if (member?.role !== account.role || !family?.memberUids?.includes(uid) || (account.role === 'child' ? family.childUid !== uid : !family.managerUids?.includes(uid))) throw new FamilyError('permission-denied');
-      const existing = await tx.get(tokens);
-      if (old?.uid && old.uid !== uid) tx.delete(store.doc(`familyMealDecisionPreferences/${old.uid}/devices/${id}`));
-      const ordered = existing.docs.filter(doc => doc.id !== id).sort((a,b) => (a.data().updatedAt || 0) - (b.data().updatedAt || 0));
-      while (ordered.length >= MAX_DEVICES) tx.delete(tokens.doc(ordered.shift().id));
-      tx.set(tokens.doc(id), {token: data.token, updatedAt: now()});
-      tx.set(binding, {uid});
-    });
-    return {ok: true};
-  }
   async function dispatch(jobId, job) {
-    const {childUid, recipientUid, requestId} = job || {};
-    if (![jobId, childUid, recipientUid, requestId].every(validId)) return;
+    const {familyId, childUid, recipientUid, requestId} = job || {};
+    if (![jobId, familyId, childUid, recipientUid, requestId].every(validId)) return;
     const marker = store.doc(`familyMealDecisionDispatches/${jobId}`);
     const leaseId = randomUUID();
     const result = await store.runTransaction(async tx => {
       const previous = (await tx.get(marker)).data();
       if (previous?.status === 'sent') return null;
       if (previous?.status === 'sending' && previous.leaseUntil > now()) throw new Error('Notification delivery is already in progress');
-      const decision = (await tx.get(store.doc(`userMirrors/${childUid}/mealDecisions/${requestId}`))).data();
+      const request = (await tx.get(store.doc(`families/${familyId}/requests/${requestId}`))).data();
+      if (request?.type !== 'mealDecision' || request.senderUid !== childUid) return null;
       const childResponse = job.kind === 'response' && childUid === recipientUid;
-      const allDeclined = childResponse && decision?.status === 'expired' && decision.terminalReason === 'allCaregiversDeclined' && decision.outcome == null;
-      if (!decision || (decision.status !== (childResponse ? 'responded' : 'open') && !allDeclined) || decision.deadline <= now() || !validId(decision.familyId) || (!childResponse && (decision.declinedUids || []).includes(recipientUid))) return null;
-      if (childResponse && (await tx.get(store.doc(`userMirrors/${childUid}`))).data()?.sourceId !== decision.sourceId) return null;
-      const family = (await tx.get(store.doc(`families/${decision.familyId}`))).data();
-      const account = (await tx.get(store.doc(`familyAccounts/${recipientUid}`))).data();
-      const member = (await tx.get(store.doc(`families/${decision.familyId}/members/${recipientUid}`))).data();
-      const pref = (await tx.get(store.doc(`familyMealDecisionPreferences/${recipientUid}`))).data();
-      const devices = await tx.get(store.collection(`familyMealDecisionPreferences/${recipientUid}/devices`));
-      if (family?.childUid !== childUid || !family.memberUids?.includes(recipientUid) || account?.familyId !== decision.familyId || (!childResponse && pref?.enabled !== true)) return null;
+      const recipientEpoch = childResponse ? request.senderEpoch :
+        request.eligibleCaregiverKeys
+          ? request.eligibleCaregiverKeys.find(key => key.startsWith(`${recipientUid}:`))?.slice(recipientUid.length + 1)
+          : request.recipientUid === recipientUid ? request.recipientEpoch : null;
+      const deadline = request.expiresAt?.toMillis?.() ?? 0;
+      const deliveryStates = childResponse ? ['answered', 'rejected'] : ['pending'];
+      if (!validId(recipientEpoch) || !deliveryStates.includes(request.status) || deadline <= now()) return null;
+      if (childResponse) {
+        const sourceId = request.details?.sourceId;
+        if (!validId(sourceId) || (await tx.get(store.doc(`families/${familyId}/mirror/source`))).data()?.sourceId !== sourceId) return null;
+      }
+      const family = (await tx.get(store.doc(`families/${familyId}`))).data();
+      const account = (await tx.get(store.doc(familyMembershipPath(recipientUid)))).data();
+      const member = (await tx.get(store.doc(`families/${familyId}/members/${recipientUid}`))).data();
+      if (family?.childUid !== childUid || !family.memberUids?.includes(recipientUid) || account?.familyId !== familyId) return null;
+      if (createHash('sha256').update(JSON.stringify([member?.invitationId ?? '', member?.joinedAt ?? 0])).digest('hex') !== recipientEpoch) return null;
       if (childResponse ? account.role !== 'child' || member?.role !== 'child' : !family.managerUids?.includes(recipientUid) || account.role !== 'managingCaregiver' || member?.role !== 'managingCaregiver') return null;
-      tx.set(marker, {status: 'sending', leaseId, leaseUntil: now() + DISPATCH_LEASE_MS});
-      return {tokens: devices.docs.map(doc => ({id: doc.id, token: doc.data().token})).filter(device => typeof device.token === 'string'), ttl: Math.max(0, decision.deadline - now())};
+      const sdkSlots = (await tx.get(store.collection(`familyPushDevices/${recipientUid}/slots`))).docs;
+      const byToken = new Map();
+      for (const doc of sdkSlots) {
+        const {familyId: deviceFamily, epoch, token, installationId, counter, decisionPush} = doc.data();
+        if (deviceFamily === familyId && epoch === recipientEpoch && typeof token === 'string') {
+          byToken.set(token, {ref: doc.ref, token, installationId, counter, enabled: decisionPush === true});
+        }
+      }
+      const tokens = [...byToken.values()].filter(device => device.enabled);
+      const deleteAfter = new Date(deadline + DISPATCH_RETENTION_MS);
+      tx.set(marker, {status: 'sending', leaseId, leaseUntil: now() + DISPATCH_LEASE_MS, deleteAfter});
+      return {tokens, deadline, deleteAfter};
     });
     if (!result) return;
     try {
-      const sent = result.tokens.length && result.ttl > 0 ? await messaging.sendEachForMulticast({tokens: result.tokens.map(device => device.token), data: {requestId}, android: {priority: 'high', ttl: result.ttl},
+      const ttl = result.deadline - now();
+      const sent = result.tokens.length && ttl > 0 ? await messaging.sendEachForMulticast({tokens: result.tokens.map(device => device.token), data: {requestId}, android: {priority: 'high', ttl},
         apns: {
-          headers: {'apns-push-type': 'alert', 'apns-expiration': String(Math.floor((now() + result.ttl) / 1000))},
+          headers: {'apns-push-type': 'alert', 'apns-expiration': String(Math.floor(result.deadline / 1000))},
           payload: {aps: {alert: {title: 'Diabeatthis', locKey: 'MEAL_DECISION_REQUEST'}, sound: 'default'}},
         },
       }) : null;
@@ -70,9 +61,17 @@ function createDecisionNotifications({store, messaging, now = Date.now}) {
      
       let transient = false;
       for (const [index, response] of (sent?.responses || []).entries()) {
+        const device = result.tokens[index];
+        if (!device) continue;
         if (response.success) continue;
         if (['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(response.error?.code)) {
-          await store.doc(`familyMealDecisionPreferences/${recipientUid}/devices/${result.tokens[index].id}`).delete();
+          await store.runTransaction(async tx => {
+            const current = (await tx.get(device.ref)).data();
+            if (current?.token === device.token &&
+                current.installationId === device.installationId && current.counter === device.counter) {
+              tx.delete(device.ref);
+            }
+          });
         } else {
           transient = true;
         }
@@ -80,7 +79,9 @@ function createDecisionNotifications({store, messaging, now = Date.now}) {
       if (transient) throw new Error('Notification delivery temporarily unavailable');
       await store.runTransaction(async tx => {
         const current = (await tx.get(marker)).data();
-        if (current?.leaseId === leaseId && current.status === 'sending') tx.set(marker, {status: 'sent', sentAt: now()});
+        if (current?.leaseId === leaseId && current.status === 'sending') {
+          tx.set(marker, {status: 'sent', sentAt: now(), deleteAfter: result.deleteAfter});
+        }
       });
     } catch (error) {
       await store.runTransaction(async tx => {
@@ -90,6 +91,6 @@ function createDecisionNotifications({store, messaging, now = Date.now}) {
       throw error;
     }
   }
-  return {register, dispatch};
+  return {dispatch};
 }
 module.exports = {createDecisionNotifications};

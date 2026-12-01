@@ -1,9 +1,11 @@
 import 'package:clock/clock.dart';
-import 'package:diabeatthis/common/family_sync/apply_family_plan_use_case.dart';
+import '../../helpers/legacy_apply_family_plan.dart';
 import 'package:diabeatthis/common/family_sync/family_plan_record_kind.dart';
 import 'package:diabeatthis/common/family_sync/family_workflow_guard.dart';
 import 'package:diabeatthis/common/ingredient_catalog/catalog_ingredient.dart';
+import 'package:diabeatthis/common/planning/activity_schedule_values.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
+import 'package:diabeatthis/features/activity/data/drafts/activity_schedule_draft.dart';
 import 'package:diabeatthis/features/activity/data/services/activity_schedule_service.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -61,6 +63,53 @@ class PreparingDuringApply extends ApplyFamilyPlanUseCase {
 }
 
 void main() {
+  test(
+    'a caregiver edit updates the existing recurrence and cancels old future reminders once',
+    () => withClock(Clock.fixed(controlsNow), () async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      final occurrence = await controlsSession(db, recurring: true);
+      final id = occurrence.scheduleId!;
+      final edit = await localPlan(
+        db,
+        'updateActivitySchedule',
+        targetId: id,
+        values: {
+          'schedule': activityScheduleValues(
+            ActivityScheduleDraft(
+              weekdays: {trainingAt.weekday},
+              startMinute: 18 * 60,
+              validFrom: controlsNow,
+            ),
+            35,
+          ),
+          'effectiveFrom': controlsNow.millisecondsSinceEpoch,
+        },
+      );
+      final apply = ApplyFamilyPlanUseCase(db);
+      await apply('child', edit);
+      await apply('child', edit);
+      final rule = await db.select(db.activitySchedule).getSingle();
+      expect(
+        (rule.id, rule.startMinute, rule.durationMinutes),
+        (id, 18 * 60, 35),
+      );
+      expect(rule.enabled, isTrue);
+      expect(
+        (await db.select(db.activityOccurrence).get()).map((row) => row.id),
+        isNot(contains(occurrence.id)),
+      );
+      expect(
+        await db
+            .customSelect(
+              'SELECT occurrence_id FROM family_plan_notification_cancellations WHERE occurrence_id=?',
+              variables: [Variable(occurrence.id)],
+            )
+            .get(),
+        hasLength(1),
+      );
+    }),
+  );
   test(
     'pending schedule result locks its schedule without colliding with other record kinds',
     () {

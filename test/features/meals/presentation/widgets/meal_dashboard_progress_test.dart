@@ -2,9 +2,9 @@ import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/common/meal/meal_treatment_surplus.dart';
 import 'package:diabeatthis/core/data/provider/parent_controller_provider.dart';
 import 'package:diabeatthis/core/domain/model/meal.dart';
+import 'package:diabeatthis/features/dashboard/data/providers/dashboard_meals_provider.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/time_now_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_activation_guard_provider.dart';
-import 'package:diabeatthis/features/meals/data/providers/meal_database_provider.dart';
 import 'package:diabeatthis/features/meals/presentation/widgets/meal_list_today.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,7 +62,7 @@ void main() {
             anyMealBlockingActivationProvider.overrideWith(
               (ref) => Stream.value(active),
             ),
-            plannedMealsForTodayStreamProvider.overrideWith(
+            dashboardMealsProvider.overrideWith(
               (ref) => Stream.value(meals),
             ),
           ],
@@ -130,7 +130,7 @@ void main() {
             anyMealBlockingActivationProvider.overrideWith(
               (ref) => Stream.value(active),
             ),
-            plannedMealsForTodayStreamProvider.overrideWith(
+            dashboardMealsProvider.overrideWith(
               (ref) => Stream.value([active]),
             ),
           ],

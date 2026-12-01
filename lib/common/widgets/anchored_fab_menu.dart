@@ -39,7 +39,12 @@ class AnchoredFabMenu extends HookWidget {
       });
       return () => active = false;
     }, [open]);
-    return CompositedTransformTarget(
+    return PopScope<Object?>(
+      canPop: !open,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && open) onDismiss();
+      },
+      child: CompositedTransformTarget(
       key: anchorKey,
       link: link,
       child: OverlayPortal(
@@ -127,6 +132,7 @@ class AnchoredFabMenu extends HookWidget {
             child: Icon(open ? Icons.close : Icons.add),
           ),
         ),
+      ),
       ),
     );
   }

@@ -1,0 +1,4 @@
+<resources>
+    <string name="family_chat_new_message">New family message</string>
+    <string name="family_join_pending">A new request to join your family</string>
+</resources>

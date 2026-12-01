@@ -91,10 +91,11 @@ void main() {
   }
 
   Future<void> finishAt(DateTime end) async {
-    await (db.update(
-      db.activityLog,
-    )..where((row) => row.id.equals(logId))).write(
-      ActivityLogCompanion(endedAt: Value(end.millisecondsSinceEpoch)),
+    final row = await db.activityDao.getActivityLogById(logId);
+    await db.activityDao.finishActivityLogIfOpen(
+      logId,
+      DateTime.fromMillisecondsSinceEpoch(row.startedAt),
+      end,
     );
   }
 
@@ -334,9 +335,9 @@ void main() {
     () async {
       await confirmOwned();
       await finishAt(actualEnd);
-      await (db.delete(
-        db.activityLog,
-      )..where((row) => row.id.equals(logId))).go();
+      await db.activityDao.removeActivityLog(
+        ActivityLogCompanion(id: Value(logId)),
+      );
       expect((await repository.get(requestId))!.closedAt, actualEnd);
 
       final result = await withClock(
@@ -356,9 +357,9 @@ void main() {
       await confirmOwned(
         startedAt: DateTime.now().toUtc().subtract(const Duration(minutes: 10)),
       );
-      await (db.delete(
-        db.activityLog,
-      )..where((row) => row.id.equals(logId))).go();
+      await db.activityDao.removeActivityLog(
+        ActivityLogCompanion(id: Value(logId)),
+      );
       final closedAt = (await repository.get(requestId))!.closedAt!;
       final cleanup = closedAt.add(const Duration(minutes: 10));
 

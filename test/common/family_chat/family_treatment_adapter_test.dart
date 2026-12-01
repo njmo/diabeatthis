@@ -5,19 +5,21 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 import 'package:diabeatthis/common/app_mode/application_device_mode.dart';
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family_chat/application/family_chat_consumption_action.dart';
-import 'package:diabeatthis/common/family_chat/application/family_treatment_adapter.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_guard_fence.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_remote.dart';
-import 'package:diabeatthis/common/family_chat/domain/family_treatment_authorization.dart';
-import 'package:diabeatthis/common/family_chat/domain/family_treatment_carbs.dart';
 import 'package:diabeatthis/common/handoff/controllers/handoff_controller.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/core/data/provider/initial_configuration_provider.dart';
 import 'package:diabeatthis/core/data/provider/shared_prefs_provider.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
+import 'package:diabeatthis/features/family_chat/application/family_treatment_adapter.dart';
+import 'package:diabeatthis/features/family_chat/application/use_cases/family_chat_consumption_action.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_guard_fence.dart';
+import 'package:diabeatthis/features/family_chat/domain/family_treatment_authorization.dart';
+import 'package:diabeatthis/features/family_chat/domain/family_treatment_carbs.dart';
+import 'package:diabeatthis/features/family_request/data/family_request_database_provider.dart';
+import 'package:diabeatthis/features/family_request/domain/family_request.dart';
+import 'package:diabeatthis/features/family_request/domain/family_request_database.dart';
 import 'package:diabeatthis/features/low_treatment/application/nightscout_low_treatment_settings.dart';
 import 'package:diabeatthis/features/low_treatment/application/open_low_treatment_aaps_use_case.dart';
 import 'package:diabeatthis/features/low_treatment/data/providers/low_treatment_upload_provider.dart';
@@ -32,96 +34,47 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/low_treatment/application/low_treatment_aaps_handoff_test.dart'
     show LowTreatmentGatewayFake, LowTreatmentLauncherFake;
 
-class _Api implements FamilyChatApi {
-  _Api(
-    this.medical,
-    this.reference, {
-    this.fractional = false,
-    this.sourceNutrition,
-    this.offline = false,
-  });
-  final DatabaseImpl medical;
-  final bool reference;
-  final bool fractional;
-  final double? sourceNutrition;
+class _NutritionRequestDatabase extends Fake implements FamilyRequestDatabase {
+  _NutritionRequestDatabase(this.now, this.carbsPerUnit, {this.offline = false});
+
+  static const requestId = 'nutrition_test_0001';
+  final DateTime now;
+  final double carbsPerUnit;
   final bool offline;
-  int claims = 0;
-  int calls = 0;
+  int reservations = 0;
+
   @override
-  Future<Map<String, dynamic>> call(
-    String name,
-    Map<String, Object?> data, {
-    Future<bool> Function()? allowRequest,
+  Future<({TreatmentRequestDetails details, DateTime startedAt, DateTime expiresAt})>
+  reserveTreatment(
+    FamilyRequestAddress address, {
+    required String operationId,
+    required double quantity,
+    required FamilyRequestChatDelivery authorization,
   }) async {
-    if (allowRequest != null && !await allowRequest()) {
-      throw const CallableFailure('cancelled');
-    }
-    calls++;
+    expect(address, (familyId: 'family', requestId: requestId));
     if (offline) throw const CallableFailure('unavailable');
-    if (name == 'getFamilyChatConfig') {
-      return {
-        'uid': 'child',
-        'familyId': 'family',
-        'epoch': 'epoch',
-        'account': {'enabled': true, 'offGeneration': 0},
-        'policy': {'enabled': true, 'offGeneration': 0},
-        'members': [
-          {'uid': 'child', 'role': 'child'},
-        ],
-      };
-    }
-    if (name == 'claimFamilyChatTreatment') {
-      claims++;
-      final row = await medical
-          .customSelect('SELECT claim_id FROM family_treatment_journal')
-          .getSingle();
-      if (sourceNutrition != null) {
-        final quantity = (data['quantity'] as num?)?.toDouble() ?? 1.0;
-        final nutrition = familyTreatmentNutritionCarbs(
-          sourceNutrition! * quantity,
-        );
-        return {
-          'claimId': row.read<String>('claim_id'),
-          'serverTime': 1000,
-          'executionUntil': 61000,
-          'treatment': {
-            'foodName': 'PRIVATE_FOOD_NAME',
-            'unit': 'portion',
-            'quantity': quantity,
-            'grams': null,
-            'gramsPerUnit': null,
-            'carbsPer100g': null,
-            'carbsPerUnit': sourceNutrition,
-            'carbs': nutrition,
-            'deliveryCarbs': familyTreatmentRecordedCarbs(nutrition),
-          },
-        };
-      }
-      return {
-        'claimId': row.read<String>('claim_id'),
-        'serverTime': 1000,
-        'executionUntil': 61000,
-        'treatment': {
-          'foodName': 'PRIVATE_FOOD_NAME',
-          'unit': reference ? 'portion' : 'piece',
-          'quantity': fractional ? 1 : 2,
-          'grams': reference ? null : 10,
-          'carbsPer100g': reference
-              ? null
-              : fractional
-              ? 64.9
-              : 80,
-          'carbsPerUnit': fractional ? 6.49 : 4,
-          'carbs': fractional ? 6.49 : 8,
-          'deliveryCarbs': fractional ? 6 : 8,
-        },
-      };
-    }
-    if (name == 'completeFamilyChatTreatment') return {'ok': true};
-    if (name == 'acknowledgeFamilyChatMessages') return {'ok': true};
-    throw StateError(name);
+    reservations++;
+    return (
+      details: TreatmentRequestDetails(
+        foodName: 'PRIVATE_FOOD_NAME',
+        quantity: 1,
+        unit: 'portion',
+        carbohydrates: carbsPerUnit,
+        carbsPerUnit: carbsPerUnit,
+      ),
+      startedAt: now,
+      expiresAt: now.add(const Duration(minutes: 1)),
+    );
   }
+
+  @override
+  Future<void> finishTreatment(
+    FamilyRequestAddress address, {
+    required String operationId,
+    required double quantity,
+  }) async {}
 }
+
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -129,6 +82,7 @@ void main() {
     test(
       'background action respects persisted quantity across real isolates and restart: alternate=$alternate',
       () async {
+        const messageId = 'request_${_NutritionRequestDatabase.requestId}';
         SharedPreferences.setMockInitialValues({
           initialConfigurationDoneKey: true,
         });
@@ -165,17 +119,17 @@ void main() {
               ),
             ),
           );
+          final requests = _NutritionRequestDatabase(
+            DateTime.now(),
+            alternate ? 6.5 : 8.0,
+            offline: offline,
+          );
           final container = ProviderContainer(
             overrides: [
               databaseProvider.overrideWithValue(medical),
               sharedPrefsProvider.overrideWith((ref) async => prefs),
+              familyRequestDatabaseProvider.overrideWithValue(requests),
             ],
-          );
-          final api = _Api(
-            medical,
-            false,
-            offline: offline,
-            sourceNutrition: alternate ? 6.5 : null,
           );
           final guard = oldPayload == null ? null : await chat.activeChat();
           if (oldPayload == null) {
@@ -190,8 +144,8 @@ void main() {
           }
           final expected = guard ?? await chat.activeChat();
           await chat.saveMessage(expected['scope'] as String, 'mom', {
-            'id': 'request',
-            'kind': 'lowTreatment',
+            'id': messageId,
+            'kind': 'familyRequest',
             'senderUid': 'mom',
             'historyGeneration': 0,
             'sequence': 1,
@@ -202,7 +156,7 @@ void main() {
               {
                 'type': 'familyChat',
                 ...expected,
-                'messageId': 'request',
+                'messageId': messageId,
                 'target': 'mom',
                 'authorization': {
                   'epoch': 'epoch',
@@ -214,7 +168,6 @@ void main() {
             (ref) => createFamilyTreatmentExecutor(
               ref,
               chatDb: chat,
-              api: api,
               currentUid: () => 'child',
               expectedGuard: expected,
               observedAuthorization: () =>
@@ -227,12 +180,11 @@ void main() {
             expect(
               await handleFamilyChatConsumption(
                 db: chat,
-                api: api,
                 payload: payload,
                 currentUid: () => 'child',
                 confirm: (id, _) => subscription.read().confirm(
                   id,
-                  actualQuantity: alternate && offline ? 1.5 : null,
+                  actualQuantity: alternate ? (offline ? 1.5 : null) : 1,
                 ),
                 lookup: (id, _) => subscription.read().lookup(id),
                 show: (notice, state, _) async {
@@ -250,8 +202,8 @@ void main() {
             if (alternate && !offline) {
               expect(shown, FamilyConsumptionNotice.unavailable);
               expect(await medical.select(medical.meal).get(), isEmpty);
-              expect(api.claims, 0);
-              await subscription.read().confirm('request', actualQuantity: 1.5);
+              expect(requests.reservations, 0);
+              await subscription.read().confirm(messageId, actualQuantity: 1.5);
             }
             if (repeat) await handle();
             final row = await medical
@@ -261,7 +213,7 @@ void main() {
               payload: payload,
               proof: row.read<String>('proof'),
               meals: (await medical.select(medical.meal).get()).length,
-              claims: api.claims,
+              claims: requests.reservations,
               state: shown!,
             );
           } finally {
@@ -358,12 +310,12 @@ void main() {
       delivery: 10,
     ),
   ]) {
-    final reference = example.reference, fractional = example.fractional;
     test(
       'clinical nutrition, upload and AAPS agree without food logs: nutrition=${example.nutrition} delivery=${example.delivery}',
       () async {
         final now = DateTime(2026, 11, 18, 12);
         await withClock(Clock.fixed(now), () async {
+          const messageId = 'request_${_NutritionRequestDatabase.requestId}';
           SharedPreferences.setMockInitialValues({
             initialConfigurationDoneKey: true,
           });
@@ -374,6 +326,12 @@ void main() {
             overrides: [
               databaseProvider.overrideWithValue(medical),
               sharedPrefsProvider.overrideWith((ref) async => prefs),
+              familyRequestDatabaseProvider.overrideWithValue(
+                _NutritionRequestDatabase(
+                  now,
+                  example.source ?? (example.fractional ? 6.49 : 8),
+                ),
+              ),
               nightscoutLowTreatmentSettingsLoaderProvider.overrideWithValue(
                 () async => const NightscoutLowTreatmentSettings(
                   enabled: true,
@@ -384,17 +342,10 @@ void main() {
               ),
             ],
           );
-          final api = _Api(
-            medical,
-            reference,
-            fractional: fractional,
-            sourceNutrition: example.source,
-          );
           final provider = Provider(
             (ref) => createFamilyTreatmentExecutor(
               ref,
               chatDb: chat,
-              api: api,
               currentUid: () => 'child',
             ),
           );
@@ -408,15 +359,6 @@ void main() {
               jsonEncode(['child', 'family', 'epoch']),
               'stamp',
             );
-            await chat
-                .saveMessage(jsonEncode(['child', 'family', 'epoch']), 'mom', {
-                  'id': 'request',
-                  'kind': 'lowTreatment',
-                  'senderUid': 'mom',
-                  'historyGeneration': 0,
-                  'sequence': 1,
-                  'sentAt': 1000,
-                });
             final output = <String>[];
             final episode = SharedPreferencesAapsCarbsRequestEpisodeStore(loadPreferences: () async => prefs);
             final observedAt = now.subtract(const Duration(minutes: 1));
@@ -425,8 +367,8 @@ void main() {
             final handoffs = <int>[];
             final result = await runZoned(
               () => subscription.read().confirm(
-                'request',
-                actualQuantity: example.actual,
+                messageId,
+                actualQuantity: example.actual ?? 1,
                 onSaved: (id) async { handoffs.add(id); },
                 acceptedAuthorization: (
                   epoch: 'epoch',
@@ -487,7 +429,7 @@ void main() {
               result.mealId,
             );
             expect(
-              (await subscription.read().confirm('request', onSaved: (id) async { handoffs.add(id); })).mealId,
+              (await subscription.read().confirm(messageId, onSaved: (id) async { handoffs.add(id); })).mealId,
               result.mealId,
             );
             expect(handoffs, [result.mealId]);
@@ -504,7 +446,7 @@ void main() {
   }
   for (final invalid in ['caregiver', 'otherOwner', 'notConfigured']) {
     test(
-      'clinical adapter denies $invalid before preparing any intent or HTTP',
+      'clinical adapter denies $invalid before preparing a consumption intent',
       () async {
         SharedPreferences.setMockInitialValues({
           initialConfigurationDoneKey: invalid != 'notConfigured',
@@ -519,12 +461,10 @@ void main() {
             sharedPrefsProvider.overrideWith((ref) async => prefs),
           ],
         );
-        final api = _Api(medical, false);
         final provider = Provider(
           (ref) => createFamilyTreatmentExecutor(
             ref,
             chatDb: chat,
-            api: api,
             currentUid: () => 'child',
             observedAuthorization: () => (
               epoch: 'epoch',
@@ -545,10 +485,9 @@ void main() {
             'stamp',
           );
           await expectLater(
-            subscription.read().confirm('request'),
+            subscription.read().confirm('request_clinical_authorization_test'),
             throwsStateError,
           );
-          expect(api.calls, 0);
           expect(
             await medical
                 .customSelect('SELECT * FROM family_treatment_journal')

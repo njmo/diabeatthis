@@ -6,6 +6,74 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final (width, scale, sideInset) in [
+    (390.0, 1.0, 0.0),
+    (320.0, 2.0, 30.0),
+    (700.0, 1.0, 54.0),
+  ]) {
+    testWidgets(
+      'navigation stays centered and stable at width $width, scale $scale',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 420);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        var selected = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: Size(width, 420),
+                textScaler: TextScaler.linear(scale),
+                padding: EdgeInsets.only(left: sideInset),
+              ),
+              child: StatefulBuilder(
+                builder: (context, setState) => Scaffold(
+                  bottomNavigationBar: DashboardBottomBar(
+                    selectedIndex: selected,
+                    onSelected: (index) => setState(() => selected = index),
+                  ),
+                  floatingActionButtonLocation:
+                      FloatingActionButtonLocation.centerDocked,
+                  floatingActionButton: FloatingActionButton(onPressed: () {}),
+                ),
+              ),
+            ),
+          ),
+        );
+        final tabs = [
+          'Home',
+          'Day',
+          'History',
+          'Catalog',
+        ].map(find.byTooltip).toList();
+        final positions = tabs.map(tester.getRect).toList();
+        final icons = tabs
+            .map((tab) => find.descendant(of: tab, matching: find.byType(Icon)))
+            .toList();
+        final iconCenters = icons.map(tester.getCenter).toList();
+        final gapCenter = (positions[1].right + positions[2].left) / 2;
+        expect(
+          gapCenter,
+          closeTo(tester.getCenter(find.byType(FloatingActionButton)).dx, 0.1),
+        );
+        for (var index = 0; index < tabs.length; index++) {
+          await tester.tap(tabs[index]);
+          await tester.pump();
+          expect(selected, index);
+          expect(tabs.map(tester.getRect), orderedEquals(positions));
+          expect(icons.map(tester.getCenter), orderedEquals(iconCenters));
+        }
+        if (width == 700) expect(find.text('Catalog'), findsOneWidget);
+        if (scale == 2) expect(find.text('Catalog'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'home, day, history and catalog remain reachable beside the center add button',
     (tester) async {

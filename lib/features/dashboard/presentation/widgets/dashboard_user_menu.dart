@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../../common/family_chat/application/family_chat_runtime.dart';
-import '../../../../common/family_chat/application/family_chat_settings_runtime.dart';
-import '../../../../common/family_chat/data/family_chat_preferences_provider.dart';
-import '../../../../common/family_chat/family_chat_platform.dart';
-import '../../../../common/family_chat/presentation/family_chat_page.dart';
 import '../../../../common/l10n/language.dart';
+import '../../../family_chat/application/family_chat_runtime.dart';
+import '../../../family_chat/application/family_chat_settings_runtime.dart';
+import '../../../family_chat/data/family_chat_preferences_provider.dart';
+import '../../../family_chat/family_chat_platform.dart';
+import '../../../family_chat/presentation/family_chat_page.dart';
 
 class DashboardUserMenu extends StatelessWidget {
   const DashboardUserMenu({super.key});

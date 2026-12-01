@@ -6,7 +6,7 @@ bool familyPlanTargetsKind(String type, String kind) => switch (kind) {
     'moveActivity',
     'skipActivity',
   ].contains(type),
-  'activitySchedules' => type == 'setActivityScheduleEnabled',
+  'activitySchedules' => familyPlanChangesActivitySchedule(type),
   'activities' => [
     'createActivity',
     'updateActivity',
@@ -16,6 +16,9 @@ bool familyPlanTargetsKind(String type, String kind) => switch (kind) {
   _ => false,
 };
 
+/// Ingredient proposals are shown only in the ingredient collection.
+bool isIngredientCatalogPlan(Map plan) => plan['type'] == 'createIngredient';
+
 String? familyPlanResultKind(String type) => switch (type) {
   'createMeal' || 'updateMeal' => 'meals',
   'planActivity' ||
@@ -24,8 +27,10 @@ String? familyPlanResultKind(String type) => switch (type) {
   'skipActivity' => 'activityOccurrences',
   'createActivity' || 'updateActivity' => 'activities',
   'createActivitySchedule' ||
+  'updateActivitySchedule' ||
   'setActivityScheduleEnabled' => 'activitySchedules',
   'startActivity' || 'logActivity' => 'activityLogs',
+  'createIngredient' => 'ingredients',
   _ => null,
 };
 
@@ -35,3 +40,6 @@ bool familyPlanLocksRecord(Map plan, String kind, int id) =>
             familyPlanTargetsKind(plan['type'] as String, kind) ||
         plan['resultId'] == id &&
             familyPlanResultKind(plan['type'] as String) == kind);
+
+bool familyPlanChangesActivitySchedule(Object? type) =>
+    type == 'setActivityScheduleEnabled' || type == 'updateActivitySchedule';

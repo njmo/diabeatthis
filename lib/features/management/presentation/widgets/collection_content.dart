@@ -1,12 +1,16 @@
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../app/router/app_router.dart' as routes;
+import '../../../../common/app_mode/application_permissions.dart';
+import '../../../../common/ingredient_catalog/widgets/ingredient_catalog_browser.dart';
 import '../../../../common/l10n/language.dart';
+import '../../../../common/presentation/collections/views/collection_section.dart';
 import '../../../../core/data_sources/config/data_source_config_provider.dart';
 import '../../../activity/presentation/widgets/activity_definition_sheet.dart';
 import '../../../activity/presentation/widgets/activity_list.dart';
 import '../../../activity/presentation/widgets/activity_log_list.dart';
-import '../../../activity/presentation/widgets/activity_upcoming_button.dart';
 import '../../../ingredients/presentation/widgets/create_ingredient_sheet.dart';
 import '../../../ingredients/presentation/widgets/ingredient_list.dart';
 import '../../../meals/presentation/widgets/meal_list.dart';
@@ -29,38 +33,39 @@ class CollectionContent extends ConsumerWidget {
         error: (error, _) =>
             Center(child: Text(context.lang.managementSettingsError(error))),
         data: (_) {
-          if (history && selectedIndex == 0) return const MealList();
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: history
-                    ? const ActivityUpcomingButton()
-                    : OutlinedButton.icon(
-                        icon: const Icon(Icons.add),
-                        label: Text(
-                          selectedIndex == 0
-                              ? context.lang.addIngredientTitle
-                              : context.lang.activityCreateTitle,
-                        ),
-                        onPressed: () {
-                          if (selectedIndex == 0) {
-                            showCreateIngredientSheet(context, ref);
-                          } else {
-                            showActivityDefinitionSheet(context);
-                          }
-                        },
-                      ),
+          if (history) {
+            return selectedIndex == 0
+                ? const MealList()
+                : const ActivityLogList();
+          }
+          final permissions = ref.watch(permissionsProvider);
+          if (selectedIndex == 0) {
+            return CollectionSection(
+              action: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (permissions.canCreateIngredient)
+                    CollectionCreateAction(
+                      label: context.lang.addIngredientTitle,
+                      onCreate: () => showCreateIngredientSheet(context, ref),
+                    ),
+                  IngredientCatalogBrowser(
+                    openSaved: (id) async {
+                      await context.router.push(
+                        routes.IngredientRoute(ingredientId: id),
+                      );
+                    },
+                  ),
+                ],
               ),
-              Expanded(
-                child: history
-                    ? const ActivityLogList()
-                    : selectedIndex == 0
-                    ? const IngredientList()
-                    : const ActivityList(),
-              ),
-            ],
+              child: const IngredientList(),
+            );
+          }
+          return CollectionSection.create(
+            label: context.lang.activityCreateTitle,
+            permitted: permissions.canCreateActivity,
+            onCreate: () => showActivityDefinitionSheet(context),
+            child: const ActivityList(),
           );
         },
       );

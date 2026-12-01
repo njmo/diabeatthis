@@ -32,21 +32,22 @@ test('createInvite returns a formatted shortCode with a hashed expiring index', 
 test('joining by code creates only a pending request and is idempotent', async () => {
   const {service, store} = fixture();
   const invite = await service.createInvite('child', {});
-  assert.deepEqual(await service.requestJoinByCode('parent', {code: invite.shortCode.toLowerCase()}), {pending: true});
+  assert.deepEqual(await service.requestJoin('parent', {code: invite.shortCode.toLowerCase()}), {pending: true});
   const before = structuredClone([...store.values].filter(([key]) => !key.startsWith('familyRateLimits/')));
-  assert.deepEqual(await service.requestJoinByCode('parent', {code: invite.shortCode}), {pending: true});
+  assert.deepEqual(await service.requestJoin('parent', {inviteId: invite.id, token: invite.token}), {pending: true});
   assert.deepEqual([...store.values].filter(([key]) => !key.startsWith('familyRateLimits/')), before);
   assert.equal(store.values.get(`pairingInvites/${invite.id}`).candidate.displayName, 'parent');
-  assert.deepEqual(store.values.get('familyJoinRequests/parent'), {inviteId: invite.id});
-  assert.equal(store.values.has('familyAccounts/parent'), false);
-  await assert.rejects(service.requestJoinByCode('other', {code: invite.shortCode}), denied);
+  assert.deepEqual(store.values.get('familyJoinRequests/parent'), {inviteId: invite.id, state: 'pending', expiresAt: invite.expiresAt});
+  assert.equal(store.values.has('users/parent/family/current'), false);
+  await assert.rejects(service.requestJoin('other', {code: invite.shortCode}), denied);
 });
 test('unknown codes count toward the join rate limit; malformed input is rejected', async () => {
   const {service} = fixture();
-  await assert.rejects(service.requestJoinByCode('parent', {code: 'bad'}), {code: 'invalid-argument'});
-  await assert.rejects(service.requestJoinByCode('parent', {code: '12345678', extra: true}), {code: 'invalid-argument'});
-  for (let i = 0; i < 10; i++) await assert.rejects(service.requestJoinByCode('parent', {code: '12345678'}), denied);
-  await assert.rejects(service.requestJoinByCode('parent', {code: '12345678'}), {code: 'resource-exhausted'});
+  await assert.rejects(service.requestJoin('parent', {code: '12345678', inviteId: 'x'.repeat(32), token: 'y'.repeat(43)}), {code: 'invalid-argument'});
+  await assert.rejects(service.requestJoin('parent', {code: 'bad'}), {code: 'invalid-argument'});
+  await assert.rejects(service.requestJoin('parent', {code: '12345678', extra: true}), {code: 'invalid-argument'});
+  for (let i = 0; i < 10; i++) await assert.rejects(service.requestJoin('parent', {code: '12345678'}), denied);
+  await assert.rejects(service.requestJoin('parent', {code: '12345678'}), {code: 'resource-exhausted'});
 });
 test('both index and invite expiry are enforced, including the exact boundary', async () => {
   for (const target of ['index', 'invite', 'both']) {
@@ -54,29 +55,29 @@ test('both index and invite expiry are enforced, including the exact boundary', 
     const invite = await service.createInvite('child', {});
     if (target === 'both') advance(300000);
     else store.values.get(target === 'index' ? indexKey(invite.shortCode) : `pairingInvites/${invite.id}`).expiresAt = 1000000;
-    await assert.rejects(service.requestJoinByCode('parent', {code: invite.shortCode}), denied);
+    await assert.rejects(service.requestJoin('parent', {code: invite.shortCode}), denied);
   }
 });
 test('self, superseded, existing-family and full-family requests are rejected', async () => {
   const {service, store} = fixture();
   const first = await service.createInvite('child', {});
-  await assert.rejects(service.requestJoinByCode('child', {code: first.shortCode}), {code: 'failed-precondition'});
+  await assert.rejects(service.requestJoin('child', {code: first.shortCode}), {code: 'failed-precondition'});
   const next = await service.createInvite('child', {});
-  await assert.rejects(service.requestJoinByCode('parent', {code: first.shortCode}), denied);
+  await assert.rejects(service.requestJoin('parent', {code: first.shortCode}), denied);
   await service.createInvite('otherChild', {});
-  await assert.rejects(service.requestJoinByCode('otherChild', {code: next.shortCode}), {code: 'failed-precondition'});
-  const fid = store.values.get('familyAccounts/child').familyId;
+  await assert.rejects(service.requestJoin('otherChild', {code: next.shortCode}), {code: 'failed-precondition'});
+  const fid = store.values.get('users/child/family/current').familyId;
   store.values.get(`families/${fid}`).memberUids = ['child', 'a', 'b', 'c', 'd', 'e'];
-  await assert.rejects(service.requestJoinByCode('parent', {code: next.shortCode}), denied);
+  await assert.rejects(service.requestJoin('parent', {code: next.shortCode}), denied);
 });
 test('a new code claim cancels the previous pending request', async () => {
   const {service, store} = fixture();
   const a = await service.createInvite('childA', {});
   const b = await service.createInvite('childB', {});
-  await service.requestJoinByCode('parent', {code: a.shortCode});
-  await service.requestJoinByCode('parent', {code: b.shortCode});
+  await service.requestJoin('parent', {code: a.shortCode});
+  await service.requestJoin('parent', {code: b.shortCode});
   assert.equal(store.values.get(`pairingInvites/${a.id}`).state, 'cancelled');
-  assert.deepEqual(store.values.get('familyJoinRequests/parent'), {inviteId: b.id});
+  assert.deepEqual(store.values.get('familyJoinRequests/parent'), {inviteId: b.id, state: 'pending', expiresAt: b.expiresAt});
 });
 // Simulate occupied hashes at the storage boundary without replacing the CSPRNG.
 function collide(store, count, expiresAt = 2000000) {
@@ -99,7 +100,7 @@ test('active collisions retry up to three attempts and never partially create a 
     const {service, store} = fixture(); const reads = collide(store, count);
     if (count === 3) {
       await assert.rejects(service.createInvite('child', {}), {code: 'resource-exhausted'});
-      assert.equal(store.values.has('familyAccounts/child'), false);
+      assert.equal(store.values.has('users/child/family/current'), false);
       assert.equal([...store.values.keys()].some(key => key.startsWith('pairingInvites/')), false);
     } else {
       const invite = await service.createInvite('child', {});
@@ -146,7 +147,7 @@ test('existing family accounts cannot distinguish active and unknown codes', asy
   await service.createInvite('otherChild', {});
   store.values.delete(indexKey('12345678'));
   for (const code of [invite.shortCode, '12345678']) {
-    await assert.rejects(service.requestJoinByCode('otherChild', {code}), {code: 'failed-precondition'});
+    await assert.rejects(service.requestJoin('otherChild', {code}), {code: 'failed-precondition'});
   }
 });
 test('expired index entries remain reserved during the one-hour grace period', async () => {
@@ -161,23 +162,23 @@ test('expired index entries remain reserved during the one-hour grace period', a
 test('global code rate limit counts attempts across identities and resets after a minute', async () => {
   const {service, advance} = fixture();
   for (let i = 0; i < 300; i++) {
-    await assert.rejects(service.requestJoinByCode('candidate-' + i, {code: '12345678'}), denied);
+    await assert.rejects(service.requestJoin('candidate-' + i, {code: '12345678'}), denied);
   }
-  await assert.rejects(service.requestJoinByCode('next', {code: '12345678'}), {code: 'resource-exhausted'});
+  await assert.rejects(service.requestJoin('next', {code: '12345678'}), {code: 'resource-exhausted'});
   advance(60000);
-  await assert.rejects(service.requestJoinByCode('next', {code: '12345678'}), denied);
+  await assert.rejects(service.requestJoin('next', {code: '12345678'}), denied);
 });
 
 test('per-user rejection does not drain the global code budget', async () => {
   const {service, store} = fixture();
   for (let i = 0; i < 10; i++) {
-    await assert.rejects(service.requestJoinByCode('over-limit', {code: '12345678'}), denied);
+    await assert.rejects(service.requestJoin('over-limit', {code: '12345678'}), denied);
   }
   for (let i = 0; i < 300; i++) {
-    await assert.rejects(service.requestJoinByCode('over-limit', {code: '12345678'}), {code: 'resource-exhausted'});
+    await assert.rejects(service.requestJoin('over-limit', {code: '12345678'}), {code: 'resource-exhausted'});
   }
   const globalRef = `familyRateLimits/${hash('global:join_code_attempt')}`;
   assert.equal(store.values.get(globalRef).count, 10);
-  await assert.rejects(service.requestJoinByCode('another-user', {code: '12345678'}), denied);
+  await assert.rejects(service.requestJoin('another-user', {code: '12345678'}), denied);
   assert.equal(store.values.get(globalRef).count, 11);
 });

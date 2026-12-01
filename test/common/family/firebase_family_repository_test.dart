@@ -10,6 +10,25 @@ import 'package:http/testing.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'disconnect verifies membership when the callable response is lost',
+    () async {
+      final repository = FirebaseFamilyRepository(
+        AuthenticatedCallableTransport(
+          client: MockClient((_) async => http.Response('', 503)),
+          projectId: 'test',
+          currentUid: () => 'parent',
+          identity: () async =>
+              const CallableIdentity('parent', 'token', 'app-check'),
+        ),
+        readStatus: () async => {'members': <Object>[]},
+      );
+      addTearDown(repository.dispose);
+
+      await repository.disconnect('self');
+    },
+  );
+
+  test(
     'QR redemption passes only invite and secret, never identity, role or recipients',
     () async {
       final calls = <String>[];
@@ -27,6 +46,7 @@ void main() {
           identity: () async =>
               const CallableIdentity('parent', 'token', 'app-check'),
         ),
+        readStatus: () async => {'members': <Object>[]},
       );
       addTearDown(repository.dispose);
       await repository.requestJoin(
@@ -37,7 +57,7 @@ void main() {
           'token': 't' * 43,
         }),
       );
-      expect(calls, ['/requestFamilyJoin']);
+      expect(calls, ['/requestFamilyJoinV2']);
       await expectLater(
         repository.requestJoin(
           '{"v":1,"kind":"diabeatthis-family","inviteId":"i","token":"t","familyId":"victim"}',

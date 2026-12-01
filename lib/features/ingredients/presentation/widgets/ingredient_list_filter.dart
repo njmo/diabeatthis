@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../common/l10n/language.dart';
 import '../../../../common/widgets/search_bar_action_button.dart';
 import '../../../../common/widgets/search_text_field.dart';
+import '../../data/models/ingredient_filter_item.dart';
 import '../../data/models/ingredient_filter_limits.dart';
 import '../../data/providers/ingredient_filter_controller.dart';
 import 'ingredient_multi_picker_sheet.dart';
@@ -34,11 +35,9 @@ class IngredientListFilter extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     const filterRowHeight = 48.0;
     final queryController = useTextEditingController(text: initialQuery);
-    final selectedIngredients = ref
-        .watch(ingredientFilterProvider)
-        .where((_) => allowIngredientSelection)
-        .toList();
-    final controller = ref.read(ingredientFilterProvider.notifier);
+    final selectedIngredients = allowIngredientSelection
+        ? ref.watch(ingredientFilterProvider)
+        : const <IngredientFilterItem>[];
     final hasRemovableIngredients = selectedIngredients.any(
       (ingredient) => ingredient.removable,
     );
@@ -54,7 +53,7 @@ class IngredientListFilter extends HookConsumerWidget {
       if (selected == null) {
         return;
       }
-      controller.overrideItems(selected);
+      ref.read(ingredientFilterProvider.notifier).overrideItems(selected);
     }
 
     return Padding(
@@ -92,9 +91,13 @@ class IngredientListFilter extends HookConsumerWidget {
             const SizedBox(height: 5),
             SelectedIngredientChips(
               ingredients: selectedIngredients,
-              onRemove: controller.removeIngredient,
+              onRemove: ref
+                  .read(ingredientFilterProvider.notifier)
+                  .removeIngredient,
               onClearAll: hasRemovableIngredients
-                  ? controller.clearAdditionalIngredients
+                  ? ref
+                        .read(ingredientFilterProvider.notifier)
+                        .clearAdditionalIngredients
                   : null,
             ),
           ],

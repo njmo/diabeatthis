@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class CallableIdentity {
@@ -33,43 +32,10 @@ class AuthenticatedCallableTransport {
   final Future<CallableIdentity> Function() identity;
   final String? Function() currentUid;
   static const functions = {
-    'getFamilyChatConfig',
-    'configureFamilyChat',
-    'clearFamilyChatHistory',
-    'reserveFamilyChatOperations',
-    'sendFamilyChatMessage',
-    'fetchFamilyChatMessages',
-    'fetchFamilyChatConversations',
-    'acknowledgeFamilyChatMessage',
-    'acknowledgeFamilyChatMessages',
-    'fetchFamilyChatMessageStates',
-    'fetchFamilyChatShortcuts',
-    'saveFamilyChatShortcuts',
-    'orderFamilyChatShortcuts',
-    'registerFamilyChatNotifications',
-    'claimFamilyChatTreatment',
-    'completeFamilyChatTreatment',
-    'mealDecision',
-    'registerMealDecisionNotifications',
-    'claimFamilyPlan',
-    'submitFamilyPlan',
-    'fetchFamilyPlans',
-    'acknowledgeFamilyPlan',
-    'registerFamilyMirror',
-    'publishFamilyMirror',
-    'fetchFamilyMirror',
-    'fetchFamilyMirrorView',
-    'fetchFamilyMealHeaders',
-    'completeFamilyMealHeaderExport',
-    'fetchFamilyMealProgress',
-    'searchFamilyMirrorIngredients',
-    'createFamilyInvite',
-    'requestFamilyJoin',
-    'requestFamilyJoinByCode',
-    'decideFamilyJoin',
-    'getFamilyStatus',
-    'disconnectFamilyMember',
-    'finalizeFamilySetup',
+    'createFamilyInviteV2',
+    'requestFamilyJoinV2',
+    'decideFamilyJoinV2',
+    'disconnectFamilyMemberV2',
   };
   Future<Map<String, dynamic>> call(
     String function,
@@ -82,24 +48,8 @@ class AuthenticatedCallableTransport {
     }
     final initiatingUid = expectedUid ?? currentUid();
     if (initiatingUid == null) throw const CallableFailure('unauthenticated');
-    final trace =
-        kDebugMode &&
-        const {
-          'mealDecision',
-          'fetchFamilyMirror',
-          'fetchFamilyMirrorView',
-          'fetchFamilyMealHeaders',
-          'fetchFamilyPlans',
-        }.contains(function);
-    final timing = trace ? (Stopwatch()..start()) : null;
-    final operation = function == 'mealDecision' ? data['action'] : function;
     try {
       final account = await identity().timeout(const Duration(seconds: 15));
-      if (timing != null) {
-        debugPrint(
-          'MealDecisionTiming callable.$operation.identity ms=${timing.elapsedMilliseconds}',
-        );
-      }
       if (account.uid != initiatingUid ||
           account.uid != currentUid() ||
           account.idToken.isEmpty ||
@@ -113,7 +63,6 @@ class AuthenticatedCallableTransport {
       if (currentUid() != initiatingUid) {
         throw const CallableFailure('unauthenticated');
       }
-      timing?.reset();
       final response = await client
           .post(
             Uri.https(
@@ -128,24 +77,8 @@ class AuthenticatedCallableTransport {
             body: jsonEncode({'data': data}),
           )
           .timeout(const Duration(seconds: 20));
-      if (timing != null) {
-        debugPrint(
-          'MealDecisionTiming callable.$operation.http ms=${timing.elapsedMilliseconds} status=${response.statusCode}',
-        );
-      }
       if (account.uid != currentUid()) {
         throw const CallableFailure('unauthenticated');
-      }
-      if (const {
-            'fetchFamilyMirrorView',
-            'fetchFamilyMealHeaders',
-            'fetchFamilyMealProgress',
-          }.contains(function) &&
-          response.statusCode == 404 &&
-          !(response.headers['content-type'] ?? '').contains(
-            'application/json',
-          )) {
-        throw const CallableFailure('endpoint-not-deployed');
       }
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || body['error'] != null) {
@@ -164,45 +97,7 @@ class AuthenticatedCallableTransport {
                 error is Map
             ? rejections[error['status']]
             : null;
-        if (function == 'mealDecision' &&
-            operation == 'create' &&
-            response.statusCode == 400 &&
-            rejection == 'invalid-argument' &&
-            data.containsKey('advisorSuggestion')) {
-          final legacyData = Map<String, Object?>.of(data)
-            ..remove('advisorSuggestion');
-          return await call(
-            function,
-            legacyData,
-            expectedUid: initiatingUid,
-            allowRequest: allowRequest,
-          );
-        }
-        final details = error is Map ? error['details'] : null;
-        final reason = details is Map ? details['reason'] : null;
-        final consumptionReason =
-            function == 'claimFamilyChatTreatment' &&
-                response.statusCode == 404 &&
-                rejection == 'not-found' &&
-                const {
-                  'consumption-request-expired',
-                  'consumption-request-unavailable',
-                }.contains(reason)
-            ? reason as String
-            : null;
-        final safeReason =
-            consumptionReason ??
-            (function == 'sendFamilyChatMessage' &&
-                    response.statusCode == 400 &&
-                    rejection == 'failed-precondition' &&
-                    reason == 'chat-send-outcome-unknown'
-                ? reason as String
-                : null);
-        throw CallableFailure(
-          'unavailable',
-          rejectionCode: rejection,
-          rejectionReason: safeReason,
-        );
+        throw CallableFailure('unavailable', rejectionCode: rejection);
       }
       return Map<String, dynamic>.from(body['result'] as Map);
     } on CallableFailure {

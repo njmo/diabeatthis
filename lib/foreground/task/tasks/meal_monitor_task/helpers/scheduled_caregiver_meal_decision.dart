@@ -1,31 +1,35 @@
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:drift/drift.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../common/backend/authenticated_callable_transport.dart';
-import '../../../../../common/family/family_providers.dart';
 import '../../../../../common/meal/meal_activation_guard.dart';
 import '../../../../../common/meal/meal_decision.dart';
 import '../../../../../common/meal_advisor/meal_decision_preferences.dart';
 import '../../../../../common/meal_advisor/meal_decision_preferences_provider.dart';
 import '../../../../../common/meal_advisor/notifications/meal_decision_push.dart';
 import '../../../../../common/meal_advisor/remote/capture_meal_advisor_suggestion.dart';
+import '../../../../../common/meal_advisor/remote/create_sdk_meal_decision.dart';
+import '../../../../../common/meal_advisor/remote/firestore_meal_decision_inbox.dart';
+import '../../../../../common/meal_advisor/remote/meal_decision_edit_lock.dart';
 import '../../../../../common/meal_advisor/remote/meal_decision_request_creation.dart';
 import '../../../../../common/meal_advisor/remote/scheduled_meal_decision_journal.dart';
 import '../../../../../common/monitoring/meal_monitoring_phase.dart';
 import '../../../../../core/data/provider/shared_prefs_provider.dart';
 import '../../../../../core/domain/model/meal.dart';
 import '../../../../../core/drift/database_impl.dart' show DatabaseImpl;
-import '../../../../../core/drift/family_sync/family_mirror_outbox.dart';
+import '../../../../../core/drift/family_sync/family_mirror_identity_store.dart';
 import '../../../../../core/drift/providers/database_provider.dart';
 import '../../../../../core/firebase/initialize_family_firebase.dart';
 import '../../../../../core/logger/logger.dart';
 import '../../../../../features/dashboard/data/providers/meal_snapshot_controller_provider.dart';
 import '../../../../../features/dashboard/data/repositories/meal_advisor_result_store.dart';
 import '../../../../../features/dashboard/data/use_cases/meal_advisor_result_use_case.dart';
+import '../../../../../features/family_request/data/family_decision_sdk_gateway.dart';
 import '../../../../../features/meals/data/providers/meal_activation_guard_provider.dart';
 import '../../../../providers/device_status_value_provider.dart';
 import '../../../base/runtime_context.dart';
@@ -82,6 +86,17 @@ final scheduledMealDecisionUidProvider = Provider<Future<String?> Function()>((
   };
 });
 
+final scheduledMealDecisionReadProvider = Provider<MealDecisionInboxReader>((
+  _,
+) {
+  final firestore = FirebaseFirestore.instance;
+  String? currentUid() => FirebaseAuth.instance.currentUser?.uid;
+  return FirestoreMealDecisionInbox(
+    FamilyDecisionSdkGateway(firestore, currentUid),
+    child: true,
+  );
+});
+
 /// Returns false when the monitor should proceed with the local advisor.
 Future<bool> _runScheduledCaregiverMealDecision(
   RuntimeContext context,
@@ -109,155 +124,91 @@ Future<bool> _runScheduledCaregiverMealDecision(
         stored?.plannedAt == plannedAt.millisecondsSinceEpoch;
   }
 
-  ProviderSubscription<AuthenticatedCallableTransport>? holdTransport;
-  AuthenticatedCallableTransport transport() =>
-      (holdTransport ??= context.container.listen(
-        authenticatedFamilyTransportProvider,
-        (_, _) {},
-      )).read();
-  try {
-    while (clock.now().isBefore(recoverUntil) && await isCurrent()) {
-      if (saved != null && await _hasScheduledReceipt(db, meal.id, saved)) {
-        await journal.complete(meal.id, plannedAt);
-        await _runAcceptedScheduledPrebolus(
-          context,
-          mealContext,
-          meal,
-          saved,
-          recoverUntil,
-        );
-        return true;
-      }
-      if (saved?.handled == true) {
-        await _runAcceptedScheduledPrebolus(
-          context,
-          mealContext,
-          meal,
-          saved!,
-          recoverUntil,
-        );
-        return true;
-      }
-      final preferences = await _readPreferences(context);
-      if (preferences.method != MealDecisionMethod.caregiver) return false;
+  while (clock.now().isBefore(recoverUntil) && await isCurrent()) {
+    if (saved != null && await _hasScheduledReceipt(db, meal.id, saved)) {
+      await journal.complete(meal.id, plannedAt);
+      await _runAcceptedScheduledPrebolus(
+        context,
+        mealContext,
+        meal,
+        saved,
+        recoverUntil,
+      );
+      return true;
+    }
+    if (saved?.handled == true) {
+      await _runAcceptedScheduledPrebolus(
+        context,
+        mealContext,
+        meal,
+        saved!,
+        recoverUntil,
+      );
+      return true;
+    }
+    final preferences = await _readPreferences(context);
+    if (preferences.method != MealDecisionMethod.caregiver) return false;
 
-      if (await _mealIsBlocked(context, meal.id)) {
-        if (!clock.now().isBefore(plannedAt) && saved == null) return true;
-        await _waitBeforeRetry(context, recoverUntil);
+    if (await _mealIsBlocked(context, meal.id)) {
+      if (!clock.now().isBefore(plannedAt) && saved == null) return true;
+      await _waitBeforeRetry(context, recoverUntil);
+      continue;
+    }
+
+    try {
+      final uid = await readUid();
+      mealContext.throwIfStopped(context);
+      if (saved != null && uid != null && saved.uid != uid) return true;
+      if (uid == null) {
+        if (saved == null && !clock.now().isBefore(plannedAt)) {
+          return preferences.timeoutFallback != MealDecisionTimeoutFallback.app;
+        }
+        await _waitBeforeRetry(
+          context,
+          saved == null ? plannedAt : recoverUntil,
+        );
         continue;
       }
 
-      try {
-        final uid = await readUid();
-        mealContext.throwIfStopped(context);
-        if (saved != null && uid != null && saved.uid != uid) return true;
-        if (uid == null) {
-          if (saved == null && !clock.now().isBefore(plannedAt)) {
-            return preferences.timeoutFallback !=
-                MealDecisionTimeoutFallback.app;
-          }
-          await _waitBeforeRetry(
-            context,
-            saved == null ? plannedAt : recoverUntil,
+      final source = await FamilyMirrorIdentityStore(db).sourceForOwner(uid);
+      Map<String, dynamic>? request;
+      if (saved != null) {
+        final receiptSignal = context.signalWait(
+          'scheduled_meal_receipt:${meal.id}',
+        );
+        late final Map<String, dynamic>? inbox;
+        try {
+          if (await _hasScheduledReceipt(db, meal.id, saved)) continue;
+          inbox = await context.interruptController.race(
+            Future.any<Map<String, dynamic>?>([
+              context.container
+                  .read(scheduledMealDecisionReadProvider)
+                  .read(uid),
+              receiptSignal.future.then((_) => null),
+            ]),
           );
-          continue;
+        } finally {
+          await receiptSignal.cancel();
         }
-
-        final source = await FamilyMirrorOutbox(db).sourceForOwner(uid);
-        Map<String, dynamic>? request;
-        if (saved != null) {
-          final receiptSignal = context.signalWait(
-            'scheduled_meal_receipt:${meal.id}',
-          );
-          late final Map<String, dynamic>? inbox;
-          try {
-            if (await _hasScheduledReceipt(db, meal.id, saved)) continue;
-            inbox = await context.interruptController.race(
-              Future.any<Map<String, dynamic>?>([
-                transport().call('mealDecision', {
-                  'action': 'fetch',
-                }, expectedUid: uid),
-                receiptSignal.future.then((_) => null),
-              ]),
-            );
-          } finally {
-            await receiptSignal.cancel();
-          }
-          if (inbox == null) continue;
-          final lastRequestId = saved.requestId;
-          final requests = (inbox['requests'] as List)
-              .whereType<Map<String, dynamic>>()
-              .where((row) => row['sourceId'] == source);
-          request =
-              requests.where((row) => row['id'] == lastRequestId).firstOrNull ??
-              requests
-                  .where(
-                    (row) =>
-                        row['mealId'].toString() == meal.id.toString() &&
-                        (row['createdAt'] as int) >=
-                            plannedAt
-                                .subtract(scheduledCaregiverRequestLeadTime)
-                                .millisecondsSinceEpoch,
-                  )
-                  .firstOrNull;
-          if (request != null && request['id'] != lastRequestId) {
-            final serverId = request['id'] as String;
-            await journal.remember(
-              meal.id,
-              plannedAt,
-              uid: uid,
-              requestId: serverId,
-            );
-            saved = (uid: uid, requestId: serverId, handled: false);
-          }
-        }
-
-        if (request == null) {
-          if (!clock.now().isBefore(plannedAt)) {
-            if (!await isCurrent() || await _mealIsBlocked(context, meal.id)) {
-              return true;
-            }
-            await journal.complete(meal.id, plannedAt);
-            return preferences.timeoutFallback !=
-                MealDecisionTimeoutFallback.app;
-          }
-
-          final requestId = scheduledMealDecisionRequestId(
-            source,
-            meal.id,
-            plannedAt.millisecondsSinceEpoch,
-          );
-          await journal.remember(
-            meal.id,
-            plannedAt,
-            uid: uid,
-            requestId: requestId,
-          );
-          saved = (uid: uid, requestId: requestId, handled: false);
-          final suggestion = await context.container.read(
-            captureMealAdvisorSuggestionProvider,
-          )(meal, context.container.read(deviceStatusValueProvider));
-          mealContext.throwIfStopped(context);
-          request = await transport().call(
-            'mealDecision',
-            {
-              'action': 'create',
-              ...mealDecisionCreationData(
-                requestId: requestId,
-                mealId: meal.id,
-                sourceId: source,
-                preferences: preferences,
-                advisorSuggestion: suggestion,
-              ),
-            },
-            expectedUid: uid,
-            allowRequest: () async =>
-                clock.now().isBefore(plannedAt) &&
-                await isCurrent() &&
-                await _stillUsesCaregiverDecision(context) &&
-                !await _mealIsBlocked(context, meal.id),
-          );
-          final serverId = request['requestId'] as String;
+        if (inbox == null) continue;
+        final lastRequestId = saved.requestId;
+        final requests = (inbox['requests'] as List)
+            .whereType<Map<String, dynamic>>()
+            .where((row) => row['sourceId'] == source);
+        request =
+            requests.where((row) => row['id'] == lastRequestId).firstOrNull ??
+            requests
+                .where(
+                  (row) =>
+                      row['mealId'].toString() == meal.id.toString() &&
+                      (row['createdAt'] as int) >=
+                          plannedAt
+                              .subtract(scheduledCaregiverRequestLeadTime)
+                              .millisecondsSinceEpoch,
+                )
+                .firstOrNull;
+        if (request != null && request['id'] != lastRequestId) {
+          final serverId = request['id'] as String;
           await journal.remember(
             meal.id,
             plannedAt,
@@ -266,102 +217,154 @@ Future<bool> _runScheduledCaregiverMealDecision(
           );
           saved = (uid: uid, requestId: serverId, handled: false);
         }
+      }
 
-        mealContext.throwIfStopped(context);
-        final status = request['status'];
-        final hadResponse =
-            request['response'] != null || request['outcome'] != null;
-        if (status == 'waiting' || status == 'open') {
-          mealContext.publishStatus(
-            context,
-            MealMonitoringPhase.waitingForUser,
-          );
-          final deadline = DateTime.fromMillisecondsSinceEpoch(
-            request['deadline'] as int,
-          );
-          final remaining = deadline.difference(clock.now());
-          if (remaining > Duration.zero) {
-            await _waitForReceiptOrDeadline(
-              context,
-              db,
-              meal.id,
-              saved!,
-              deadline,
-            );
-          } else {
-            await _waitForReceiptOrRetry(
-              context,
-              db,
-              meal.id,
-              saved!,
-              recoverUntil,
-            );
-          }
-          continue;
-        }
-
-        if (status == 'expired' && !hadResponse) {
-          final latestPreferences = await _readPreferences(context);
+      if (request == null) {
+        if (!clock.now().isBefore(plannedAt)) {
           if (!await isCurrent() || await _mealIsBlocked(context, meal.id)) {
-            continue;
+            return true;
           }
-          if (latestPreferences.method != MealDecisionMethod.caregiver) {
-            return false;
-          }
-          final manual =
-              latestPreferences.timeoutFallback ==
-                  MealDecisionTimeoutFallback.manual &&
-              latestPreferences.allowManualDecision &&
-              request['allowManualDecision'] != false;
-          if (manual) {
-            if (await readUid() != uid) return true;
-            await showScheduledMealDecisionFallback(saved!.requestId);
-            if (!await isCurrent() ||
-                !await _stillUsesCaregiverDecision(context) ||
-                await readUid() != uid) {
-              await cancelScheduledMealDecisionFallback(saved.requestId);
-            }
-          }
-          await journal.complete(meal.id, plannedAt, notified: manual);
-          return manual;
+          await journal.complete(meal.id, plannedAt);
+          return preferences.timeoutFallback != MealDecisionTimeoutFallback.app;
         }
-        // Responded requests are still needed by the child, but no fallback is due.
-        await journal.complete(meal.id, plannedAt);
-        saved = (uid: uid, requestId: saved!.requestId, handled: true);
-        continue;
-      } catch (error) {
-        mealContext.throwIfStopped(context);
-        if (error is CallableFailure &&
-            const {
-              'permission-denied',
-              'invalid-argument',
-            }.contains(error.rejectionCode)) {
-          return true;
-        }
-        Log.w(
-          _logTag,
-          'Request or deadline check unavailable: ${error.runtimeType}',
+
+        final requestId = scheduledMealDecisionRequestId(
+          source,
+          meal.id,
+          plannedAt.millisecondsSinceEpoch,
         );
-        if (saved == null) {
-          await _waitBeforeRetry(context, plannedAt);
+        await journal.remember(
+          meal.id,
+          plannedAt,
+          uid: uid,
+          requestId: requestId,
+        );
+        saved = (uid: uid, requestId: requestId, handled: false);
+        final suggestion = await context.container.read(
+          captureMealAdvisorSuggestionProvider,
+        )(meal, context.container.read(deviceStatusValueProvider));
+        mealContext.throwIfStopped(context);
+        final values = mealDecisionCreationData(
+          requestId: requestId,
+          mealId: meal.id,
+          sourceId: source,
+          preferences: preferences,
+          advisorSuggestion: suggestion,
+        );
+        Future<bool> allowRequest() async =>
+            clock.now().isBefore(plannedAt) &&
+            await isCurrent() &&
+            await _stillUsesCaregiverDecision(context) &&
+            !await _mealIsBlocked(context, meal.id);
+        final inbox = context.container.read(scheduledMealDecisionReadProvider);
+        if (inbox is! FirestoreMealDecisionInbox) {
+          throw StateError('Firestore decision inbox unavailable');
+        }
+        request = await createSdkMealDecision(
+          db: db,
+          gateway: inbox.sdk,
+          uid: uid,
+          values: values,
+          allowRequest: allowRequest,
+        );
+        if (request == null) {
+          await journal.complete(meal.id, plannedAt);
+          return preferences.timeoutFallback != MealDecisionTimeoutFallback.app;
+        }
+        final serverId = request['requestId'] as String;
+        await journal.remember(
+          meal.id,
+          plannedAt,
+          uid: uid,
+          requestId: serverId,
+        );
+        saved = (uid: uid, requestId: serverId, handled: false);
+      }
+
+      mealContext.throwIfStopped(context);
+      await MealDecisionEditLock(db).observe(meal.id, request);
+      final status = request['status'];
+      final hadResponse =
+          request['response'] != null || request['outcome'] != null;
+      if (status == 'waiting' || status == 'open') {
+        mealContext.publishStatus(context, MealMonitoringPhase.waitingForUser);
+        final deadline = DateTime.fromMillisecondsSinceEpoch(
+          request['deadline'] as int,
+        );
+        final remaining = deadline.difference(clock.now());
+        if (remaining > Duration.zero) {
+          await _waitForReceiptOrDeadline(
+            context,
+            db,
+            meal.id,
+            saved!,
+            deadline,
+          );
         } else {
           await _waitForReceiptOrRetry(
             context,
             db,
             meal.id,
-            saved,
+            saved!,
             recoverUntil,
           );
         }
-        if (saved == null && !clock.now().isBefore(plannedAt)) {
-          return preferences.timeoutFallback != MealDecisionTimeoutFallback.app;
+        continue;
+      }
+
+      if (status == 'expired' && !hadResponse) {
+        final latestPreferences = await _readPreferences(context);
+        if (!await isCurrent() || await _mealIsBlocked(context, meal.id)) {
+          continue;
         }
+        if (latestPreferences.method != MealDecisionMethod.caregiver) {
+          return false;
+        }
+        final manual =
+            latestPreferences.timeoutFallback ==
+                MealDecisionTimeoutFallback.manual &&
+            latestPreferences.allowManualDecision &&
+            request['allowManualDecision'] != false;
+        if (manual) {
+          if (await readUid() != uid) return true;
+          await showScheduledMealDecisionFallback(saved!.requestId);
+          if (!await isCurrent() ||
+              !await _stillUsesCaregiverDecision(context) ||
+              await readUid() != uid) {
+            await cancelScheduledMealDecisionFallback(saved.requestId);
+          }
+        }
+        await journal.complete(meal.id, plannedAt, notified: manual);
+        return manual;
+      }
+      // Responded requests are still needed by the child, but no fallback is due.
+      await journal.complete(meal.id, plannedAt);
+      saved = (uid: uid, requestId: saved!.requestId, handled: true);
+      continue;
+    } catch (error) {
+      mealContext.throwIfStopped(context);
+      if (error is CallableFailure &&
+          const {
+            'permission-denied',
+            'invalid-argument',
+          }.contains(error.rejectionCode)) {
+        return true;
+      }
+      Log.w(
+        _logTag,
+        'Request or deadline check unavailable: ${error.runtimeType}',
+      );
+      if (saved == null) {
+        await _waitBeforeRetry(context, plannedAt);
+      } else {
+        await _waitForReceiptOrRetry(context, db, meal.id, saved, recoverUntil);
+      }
+      if (saved == null && !clock.now().isBefore(plannedAt)) {
+        return preferences.timeoutFallback != MealDecisionTimeoutFallback.app;
       }
     }
-    return true;
-  } finally {
-    holdTransport?.close();
   }
+  return true;
 }
 
 DateTime scheduledCaregiverBolusDueAt(DateTime plannedAt, int minutes) =>

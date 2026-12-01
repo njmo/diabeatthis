@@ -9,10 +9,10 @@ import '../../../../core/domain/model/ingredient.dart' as domain;
 import '../../../../core/domain/model/portion.dart' as domain;
 import '../../../../core/drift/mappers/ingredient_drift_mapper.dart';
 import '../../../../core/drift/providers/database_provider.dart';
+import '../../application/create_ingredient_use_case.dart';
 import '../drafts/ingredient_draft.dart';
 import '../icons/ingredient_icon_provider.dart';
 import '../models/ingredient_photo_search_result.dart';
-import '../persistence/insert_ingredient_draft.dart';
 
 part 'ingredient_provider.g.dart';
 
@@ -113,14 +113,15 @@ Future<domain.Ingredient> insertIngredient(
 ) async {
   final db = ref.watch(databaseProvider);
   final icons = ref.read(ingredientIconServiceProvider);
-  final saved = await insertIngredientDraft(
-    db,
-    ingredient.copyWith(
-      iconAssetPath:
-          ingredient.iconAssetPath ??
-          icons.cached(ingredient.name, ingredient.brand),
-    ),
-  );
+  final saved = await ref
+      .read(createIngredientUseCaseProvider)
+      .call(
+        ingredient.copyWith(
+          iconAssetPath:
+              ingredient.iconAssetPath ??
+              icons.cached(ingredient.name, ingredient.brand),
+        ),
+      );
   if (saved.iconAssetPath == null && ref.mounted) {
     try {
       final currentIcons = ref.read(ingredientIconServiceProvider);

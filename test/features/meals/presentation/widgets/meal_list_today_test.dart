@@ -1,11 +1,13 @@
 import 'package:diabeatthis/common/meal/meal_treatment_surplus.dart';
 import 'package:diabeatthis/core/domain/model/meal.dart';
+import 'package:diabeatthis/features/dashboard/data/providers/dashboard_meals_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_activation_guard_provider.dart';
-import 'package:diabeatthis/features/meals/data/providers/meal_database_provider.dart';
 import 'package:diabeatthis/features/meals/presentation/widgets/meal_list_today.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import '../../../../helpers/localized_material_app.dart';
 
 void main() {
   testWidgets('blocks opening another meal while one meal is active', (
@@ -22,7 +24,7 @@ void main() {
           anyMealBlockingActivationProvider.overrideWith(
             (ref) => Stream.value(null),
           ),
-          plannedMealsForTodayStreamProvider.overrideWith(
+          dashboardMealsProvider.overrideWith(
             (ref) => Stream.value([
               Meal(
                 id: 1,
@@ -39,7 +41,9 @@ void main() {
             ]),
           ),
         ],
-        child: const MaterialApp(home: Scaffold(body: MealListToday())),
+        child: localizedMaterialApp(
+          home: const Scaffold(body: MealListToday()),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -74,7 +78,7 @@ void main() {
               ),
             ),
           ),
-          plannedMealsForTodayStreamProvider.overrideWith(
+          dashboardMealsProvider.overrideWith(
             (ref) => Stream.value([
               Meal(
                 id: 2,
@@ -85,7 +89,9 @@ void main() {
             ]),
           ),
         ],
-        child: const MaterialApp(home: Scaffold(body: MealListToday())),
+        child: localizedMaterialApp(
+          home: const Scaffold(body: MealListToday()),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -110,7 +116,7 @@ void main() {
             anyMealBlockingActivationProvider.overrideWith(
               (ref) => Stream.value(null),
             ),
-            plannedMealsForTodayStreamProvider.overrideWith(
+            dashboardMealsProvider.overrideWith(
               (ref) => Stream.value([
                 Meal(
                   id: 1,
@@ -127,7 +133,9 @@ void main() {
               ]),
             ),
           ],
-          child: const MaterialApp(home: Scaffold(body: MealListToday())),
+          child: localizedMaterialApp(
+            home: const Scaffold(body: MealListToday()),
+          ),
         ),
       );
       await tester.pumpAndSettle();

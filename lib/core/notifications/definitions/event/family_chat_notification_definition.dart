@@ -15,11 +15,6 @@ const familyChatNotificationDefinition = NotificationDefinition(
       label: 'Zjadłem',
       openApp: true,
     ),
-    NotificationActionDef.plain(
-      type: NotificationActionType.familyChatTreatmentUnavailable,
-      label: 'Nie mam',
-      openApp: false,
-    ),
     NotificationActionDef.text(
       type: NotificationActionType.familyChatReply,
       label: 'Odpowiedz',

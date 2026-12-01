@@ -12,7 +12,7 @@ import 'package:diabeatthis/core/domain/model/glucose.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/features/caregiver/presentation/widgets/caregiver_day_summary.dart';
 import 'package:diabeatthis/features/caregiver/presentation/widgets/caregiver_day_view.dart';
-import 'package:diabeatthis/features/caregiver/presentation/widgets/day_presentations/caregiver_day_timeline_view.dart';
+import 'package:diabeatthis/common/presentation/day/day_history_content.dart';
 import 'package:diabeatthis/features/day_analysis/presentation/widgets/day_activity_card.dart';
 import 'package:diabeatthis/features/day_analysis/presentation/widgets/day_ai_button.dart';
 import 'package:diabeatthis/features/day_analysis/presentation/widgets/day_meals_card.dart';
@@ -75,7 +75,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(CaregiverDayTimelineView), findsOneWidget);
+      expect(find.byType(DayHistoryContent), findsOneWidget);
       expect(find.byType(DayDeviceAgeCard), findsOneWidget);
       expect(find.byType(DayNightSummaryCard), findsOneWidget);
       expect(find.byType(DayGlucoseChart), findsOneWidget);

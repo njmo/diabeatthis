@@ -13,6 +13,7 @@ class IngredientOriginSnapshot {
     this.referenceScope,
     this.provenanceJson,
     this.copiedFromJson,
+    this.mirrorId,
   });
   final int localIngredientId;
   final IngredientIdentity identity;
@@ -25,6 +26,9 @@ class IngredientOriginSnapshot {
   final String? referenceScope;
   final String? provenanceJson;
   final String? copiedFromJson;
+  final String? mirrorId;
+
+  bool get createdByCaregiver => mirrorId?.startsWith('draft_') == true;
 }
 
 abstract interface class IngredientOriginRepository {

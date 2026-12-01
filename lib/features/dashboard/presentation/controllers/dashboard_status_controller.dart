@@ -1,6 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../common/app_mode/application_permissions.dart';
 import '../../../../core/data/provider/shared_prefs_provider.dart';
 import '../../../../core/data_sources/nightscout/nightscout_storage_keys.dart';
 import '../../../../core/data_sources/nightscout/temporary_targets/temp_target_service.dart';
@@ -42,6 +43,7 @@ final dashboardStatusViewModelProvider =
     });
 
 final dashboardTargetControlEnabledProvider = Provider.autoDispose<bool>((ref) {
+  if (!ref.watch(permissionsProvider).canStopTemporaryTarget) return false;
   final preferences = ref.watch(sharedPrefsProvider).asData?.value;
   return preferences != null &&
       ref.watch(tempTargetServiceProvider).isEnabled(preferences);
@@ -64,6 +66,9 @@ final dashboardStatusControllerProvider =
 class DashboardStatusController extends SerializedStatusActionController {
   Future<void> attachActivity(TemporaryTarget target, ActivityLogDraft draft) =>
       execute(() async {
+        if (!ref.read(permissionsProvider).canStartActivity) {
+          throw StateError('Activity start is unavailable for this role');
+        }
         await AttachActivityToTargetUseCase(
           now: clock.now,
           currentTarget: () => ref.read(temporaryTargetUiProvider),
@@ -76,6 +81,9 @@ class DashboardStatusController extends SerializedStatusActionController {
 
   Future<void> attachMeal(TemporaryTarget target, int mealId) =>
       execute(() async {
+        if (!ref.read(permissionsProvider).canAttachMealToTemporaryTarget) {
+          throw StateError('Meal attachment is unavailable for this role');
+        }
         final prefs = await ref.read(sharedPrefsProvider.future);
         final source = prefs.getString(nightscoutUrlKey)?.trim() ?? '';
         if (source.isEmpty) throw StateError('No Nightscout source');
@@ -86,8 +94,10 @@ class DashboardStatusController extends SerializedStatusActionController {
           loadMeal: (id) async =>
               (await db.mealDao.getMealById(id))?.toDomain(),
           saveLink: (selected, id) async {
-            if (source != prefs.getString(nightscoutUrlKey)?.trim()) {
-              throw StateError('Nightscout source changed');
+            if (!ref.mounted ||
+                !ref.read(permissionsProvider).canAttachMealToTemporaryTarget ||
+                source != prefs.getString(nightscoutUrlKey)?.trim()) {
+              throw StateError('Meal attachment scope changed');
             }
             await MealTargetLinks(prefs).attach(source, selected, id);
           },
@@ -102,7 +112,10 @@ class DashboardStatusController extends SerializedStatusActionController {
         final result = await StopDashboardTargetUseCase(
           now: clock.now,
           currentTarget: () => ref.read(temporaryTargetUiProvider),
-          canControl: () => service.isEnabled(prefs),
+          canControl: () =>
+              ref.mounted &&
+              ref.read(permissionsProvider).canStopTemporaryTarget &&
+              service.isEnabled(prefs),
           stop: (selected) async => switch (await service.stopDisplayedTarget(
             selected,
             source: prefs.getString(nightscoutUrlKey)?.trim() ?? '',

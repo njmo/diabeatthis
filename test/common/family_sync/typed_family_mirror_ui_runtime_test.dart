@@ -1,0 +1,409 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:diabeatthis/app/providers/app_lifecycle_state_provider.dart';
+import 'package:diabeatthis/common/app_mode/application_device_mode.dart';
+import 'package:diabeatthis/common/auth/google_account.dart';
+import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
+import 'package:diabeatthis/common/family_sync/typed_family_mirror_dispatcher.dart';
+import 'package:diabeatthis/common/family_sync/typed_family_mirror_ui_provider.dart';
+import 'package:diabeatthis/common/family_sync/typed_family_mirror_ui_runtime.dart';
+import 'package:diabeatthis/core/drift/database_impl.dart';
+import 'package:diabeatthis/core/drift/family_sync/typed_family_mirror_store.dart';
+import 'package:diabeatthis/core/drift/providers/database_provider.dart';
+import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+const _interval = Duration(seconds: 15);
+const _firstScope = TypedFamilyMirrorScope(
+  ownerUid: 'first',
+  sourceId: 'source',
+  consentRevision: 1,
+);
+const _secondScope = TypedFamilyMirrorScope(
+  ownerUid: 'second',
+  sourceId: 'source',
+  consentRevision: 2,
+);
+
+void main() {
+  test('a server notification wakes the current scope without polling', () {
+    fakeAsync((clock) {
+      final changes = StreamController<void>.broadcast();
+      var receives = 0;
+      var watching = 0;
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: _Publisher(),
+        readScope: (_) async => _firstScope,
+        receiveOperations: (_, {required permitted}) async {
+          expect(await permitted(), isTrue);
+          receives++;
+        },
+        watchOperations: (_) {
+          watching++;
+          return [changes.stream];
+        },
+        onError: (_, error, _) => fail(error.toString()),
+        pollInterval: _interval,
+      );
+      runtime.setVisibleAccount('first');
+      clock.flushMicrotasks();
+      expect(receives, 1);
+      changes.add(null);
+      clock.flushMicrotasks();
+      expect(receives, 2);
+      expect(watching, 1);
+      runtime.setVisibleAccount(null);
+      expect(changes.hasListener, isFalse);
+      changes.add(null);
+      clock.flushMicrotasks();
+      expect(receives, 2);
+      runtime.dispose();
+      unawaited(changes.close());
+      clock.flushMicrotasks();
+    });
+  });
+
+  test('retries consent reconciliation with publication disabled', () {
+    fakeAsync((clock) {
+      var attempts = 0;
+      var failures = 0;
+      final publisher = _Publisher(
+        onFlush: (_) async {
+          fail('Publication must stay disabled');
+        },
+      );
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: publisher,
+        readScope: (_) async => null,
+        onError: (_, _, _) => failures++,
+        reconcileConsent: (uid, stillVisible) async {
+          expect(uid, 'first');
+          expect(stillVisible(), isTrue);
+          if (++attempts == 1) throw StateError('Offline');
+        },
+        pollInterval: _interval,
+      );
+      runtime.setVisibleAccount('first');
+      clock.flushMicrotasks();
+      expect(failures, 1);
+      clock.elapse(_interval);
+      expect(attempts, 2);
+      expect(failures, 1);
+      runtime.dispose();
+      clock.elapse(_interval);
+      expect(attempts, 2);
+    });
+  });
+
+  test('failed reconciliation leaves the current publication eligible', () {
+    fakeAsync((time) {
+      final publisher = _Publisher();
+      final failedOperations = <String>[];
+      var received = 0;
+      TypedFamilyMirrorScope? scope = _firstScope;
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: publisher,
+        readScope: (_) async => scope,
+        onError: (operation, _, _) => failedOperations.add(operation),
+        reconcileConsent: (_, _) async => throw StateError('Offline'),
+        receiveOperations: (_, {required permitted}) async {
+          if (await permitted()) received++;
+        },
+        pollInterval: _interval,
+      );
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      expect(failedOperations, ['reconcile consent']);
+      expect(received, 1);
+      expect(publisher.scopes, [_firstScope]);
+
+      scope = null;
+      time.elapse(_interval);
+      expect(failedOperations, ['reconcile consent', 'reconcile consent']);
+      expect(received, 1);
+      expect(publisher.scopes, [_firstScope]);
+      runtime.dispose();
+    });
+  });
+
+  test('default UI provider stays dormant without opening SQLite', () {
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWith(
+          (ref) => throw StateError('Opened database'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(
+      typedFamilyMirrorUiRuntimeProvider,
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+  });
+
+  for (final service in [false, true]) {
+    test('opted-in provider respects lifecycle for service=$service', () async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.customStatement('''
+      UPDATE family_sync_identity
+      SET enabled=1, owner_uid='first', source_id='source', enabled_revision=1
+      WHERE singleton=1
+      ''');
+      await db.customStatement(
+        'INSERT INTO family_mirror_transport_mode(singleton, typed) VALUES (1, 1)',
+      );
+      final entered = Completer<void>();
+      final publisher = _Publisher(onFlush: (_) async => entered.complete());
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          applicationDeviceModeProvider.overrideWith(
+            (_) async => ApplicationDeviceMode.patient,
+          ),
+          googleAccountProvider.overrideWith(
+            (_) => Stream.value(const GoogleAccount(uid: 'first')),
+          ),
+          typedFamilyMirrorUiPublisherProvider.overrideWithValue(publisher),
+          typedMirrorForegroundContainerProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(container.dispose);
+      final subscription = container.listen(
+        typedFamilyMirrorUiRuntimeProvider,
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      await entered.future.timeout(const Duration(seconds: 5));
+      final permit = publisher.permitted.single;
+      expect(await permit(), isTrue);
+      container
+          .read(appLifecycleProvider.notifier)
+          .setState(AppLifecycleState.paused);
+      expect(await permit(), service);
+      await container.pump();
+      expect(publisher.pauses, service ? 0 : 1);
+      if (service) {
+        await db.customStatement('UPDATE family_sync_identity SET enabled=0');
+        expect(await permit(), isFalse);
+      }
+    });
+  }
+
+  test('launch and resume wake immediately while pause stops polling', () {
+    fakeAsync((time) {
+      final publisher = _Publisher();
+      final runtime = _runtime(publisher, (_) async => _firstScope);
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      expect(publisher.scopes, [_firstScope]);
+
+      time.elapse(_interval);
+      expect(publisher.scopes, [_firstScope, _firstScope]);
+
+      runtime.setVisibleAccount(null);
+      time.elapse(_interval * 2);
+      expect(publisher.scopes, [_firstScope, _firstScope]);
+      expect(publisher.pauses, 1);
+
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      expect(publisher.scopes, [_firstScope, _firstScope, _firstScope]);
+      runtime.dispose();
+      expect(time.periodicTimerCount, 0);
+    });
+  });
+
+  test(
+    'polling sees a meal committed by a separate SQLite connection',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'typed-mirror-ui',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File('${directory.path}/db.sqlite');
+      final uiDb = DatabaseImpl(NativeDatabase(file));
+      addTearDown(uiDb.close);
+      await uiDb.customStatement('''
+      UPDATE family_sync_identity
+      SET enabled=1, owner_uid='first', source_id='source', enabled_revision=1
+      WHERE singleton=1
+      ''');
+
+      final store = TypedFamilyMirrorStore(uiDb);
+      final initialFlush = Completer<void>();
+      final mealFound = Completer<TypedFamilyMirrorChange>();
+      final publisher = _Publisher(
+        onFlush: (scope) async {
+          final changes = await store.pending(scope);
+          if (!initialFlush.isCompleted) initialFlush.complete();
+          if (!mealFound.isCompleted) {
+            for (final change in changes.where(
+              (change) => change.kind == 'meals',
+            )) {
+              mealFound.complete(change);
+              break;
+            }
+          }
+        },
+      );
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: publisher,
+        readScope: (_) async => _firstScope,
+        onError: (_, error, stack) {
+          if (!mealFound.isCompleted) mealFound.completeError(error, stack);
+        },
+        pollInterval: const Duration(milliseconds: 20),
+      );
+      addTearDown(runtime.dispose);
+      runtime.setVisibleAccount('first');
+      await initialFlush.future.timeout(const Duration(seconds: 5));
+
+      final foregroundDb = sqlite3.open(file.path);
+      addTearDown(foregroundDb.dispose);
+      foregroundDb.execute('INSERT INTO meal(name) VALUES (?)', [
+        'Cross-connection meal',
+      ]);
+      final id = foregroundDb.lastInsertRowId;
+      final change = await mealFound.future.timeout(const Duration(seconds: 5));
+      expect(change.id, id.toString());
+      expect(change.payload?['name'], 'Cross-connection meal');
+    },
+  );
+
+  test(
+    'cancelling a run fences the old dispatch and allows a later generation',
+    () {
+      fakeAsync((time) {
+        TypedFamilyMirrorScope? scope = _firstScope;
+        final inFlight = Completer<void>();
+        final publisher = _Publisher(
+          onFlush: (value) async {
+            if (identical(value, _firstScope)) await inFlight.future;
+          },
+        );
+        final runtime = _runtime(publisher, (_) async => scope);
+        runtime.setVisibleAccount('first');
+        time.flushMicrotasks();
+        final originalPermit = publisher.permitted.single;
+
+        runtime.cancelPendingRun();
+        scope = null;
+        var canDispatch = true;
+        unawaited(originalPermit().then((value) => canDispatch = value));
+        time.flushMicrotasks();
+        expect(canDispatch, isFalse);
+        expect(publisher.pauses, 1);
+        runtime.requestSync();
+        inFlight.complete();
+        time.flushMicrotasks();
+        expect(publisher.scopes, [_firstScope]);
+
+        const resumed = TypedFamilyMirrorScope(
+          ownerUid: 'first',
+          sourceId: 'source',
+          consentRevision: 3,
+        );
+        scope = resumed;
+        time.elapse(_interval);
+        expect(publisher.scopes, [_firstScope, resumed]);
+        runtime.dispose();
+      });
+    },
+  );
+
+  test('account switch invalidates a dispatch and serializes new work', () {
+    fakeAsync((time) {
+      final firstFlush = Completer<void>();
+      final publisher = _Publisher(
+        onFlush: (scope) async {
+          if (scope == _firstScope) await firstFlush.future;
+        },
+      );
+      final runtime = _runtime(publisher, (uid) async {
+        return uid == 'first' ? _firstScope : _secondScope;
+      });
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      final firstPermit = publisher.permitted.single;
+      unawaited(firstPermit().then((allowed) => expect(allowed, isTrue)));
+      time.flushMicrotasks();
+
+      runtime.setVisibleAccount('second');
+      unawaited(firstPermit().then((allowed) => expect(allowed, isFalse)));
+      time.flushMicrotasks();
+      expect(publisher.scopes, [_firstScope]);
+      expect(publisher.pauses, 1);
+
+      firstFlush.complete();
+      time.flushMicrotasks();
+      expect(publisher.scopes, [_firstScope, _secondScope]);
+      runtime.dispose();
+    });
+  });
+
+  test('permission rechecks durable consent and fails closed on pause', () {
+    fakeAsync((time) {
+      TypedFamilyMirrorScope? scope = _firstScope;
+      Completer<TypedFamilyMirrorScope?>? pendingRead;
+      final publisher = _Publisher();
+      final runtime = _runtime(publisher, (_) async {
+        final pending = pendingRead;
+        return pending != null ? await pending.future : scope;
+      });
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      final permit = publisher.permitted.single;
+
+      scope = null;
+      unawaited(permit().then((allowed) => expect(allowed, isFalse)));
+      time.flushMicrotasks();
+
+      scope = _firstScope;
+      final permissionRead = pendingRead = Completer<TypedFamilyMirrorScope?>();
+      unawaited(permit().then((allowed) => expect(allowed, isFalse)));
+      runtime.setVisibleAccount(null);
+      permissionRead.complete(_firstScope);
+      time.flushMicrotasks();
+      runtime.dispose();
+    });
+  });
+}
+
+TypedFamilyMirrorUiRuntime _runtime(
+  _Publisher publisher,
+  Future<TypedFamilyMirrorScope?> Function(String) readScope,
+) => TypedFamilyMirrorUiRuntime(
+  publisher: publisher,
+  readScope: readScope,
+  onError: (_, error, _) => throw error,
+  pollInterval: _interval,
+);
+
+final class _Publisher implements TypedFamilyMirrorUiPublisher {
+  _Publisher({this.onFlush});
+
+  final Future<void> Function(TypedFamilyMirrorScope)? onFlush;
+  final scopes = <TypedFamilyMirrorScope>[];
+  final permitted = <Future<bool> Function()>[];
+  int pauses = 0;
+
+  @override
+  Future<void> flush(
+    TypedFamilyMirrorScope scope, {
+    required Future<bool> Function() permitted,
+  }) async {
+    scopes.add(scope);
+    this.permitted.add(permitted);
+    await onFlush?.call(scope);
+  }
+
+  @override
+  void pause() => pauses++;
+}

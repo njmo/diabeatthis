@@ -7,13 +7,21 @@ import '../../routing/form_route_guard.dart';
 import '../family_access_scope.dart';
 
 class FamilyScopeGuard extends ConsumerWidget {
-  const FamilyScopeGuard({super.key, required this.scope, required this.child});
+  const FamilyScopeGuard({
+    super.key,
+    required this.scope,
+    required this.child,
+    this.compact = false,
+  });
   final FamilyAccessScope scope;
   final Widget child;
-  Widget unavailable(BuildContext context) => Scaffold(
-    appBar: AppBar(),
-    body: Center(child: Text(context.lang.familyPlanFailed)),
-  );
+  final bool compact;
+  Widget unavailable(BuildContext context) => compact
+      ? const SizedBox.shrink()
+      : Scaffold(
+          appBar: AppBar(),
+          body: Center(child: Text(context.lang.familyPlanFailed)),
+        );
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(googleAccountProvider);

@@ -30,6 +30,8 @@ class QuickLowTreatmentSelector extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final itemsAsync = ref.watch(quickLowTreatmentItemsProvider);
+    final localItems =
+        ref.watch(quickTreatmentFamilyIdProvider).asData?.value == null;
     final selectedItemId = useState<int?>(null);
     final multiplier = useState(1.0);
     final cleared = useState(false);
@@ -69,8 +71,12 @@ class QuickLowTreatmentSelector extends HookConsumerWidget {
       actionLabel: items.length < maxQuickLowTreatmentItems
           ? lang.lowTreatmentAddShortcut
           : lang.ingredientEditAction,
-      onAction: () => addQuickLowTreatmentShortcut(context: context, ref: ref),
-      onEdit: () => showQuickLowTreatmentItemsSheet(context: context),
+      onAction: localItems && itemsAsync.hasValue
+          ? () => addQuickLowTreatmentShortcut(context: context, ref: ref)
+          : null,
+      onEdit: localItems && itemsAsync.hasValue
+          ? () => showQuickLowTreatmentItemsSheet(context: context)
+          : null,
       status: itemsAsync.isLoading
           ? const LinearProgressIndicator()
           : itemsAsync.hasError

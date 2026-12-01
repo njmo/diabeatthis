@@ -40,7 +40,14 @@ class ActivityLogBody extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final source = presentation ?? PatientActivityLogPreviewController(state);
+    final source =
+        presentation ??
+        ActivityLogPreviewController(
+          state,
+          canUseLocalActions: true,
+          showAnalysis: true,
+          showRecordedSettings: true,
+        );
     final controller = useTabController(
       initialLength: source.showAnalysis ? 5 : 1,
       keys: [source.showAnalysis],

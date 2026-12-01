@@ -1,5 +1,3 @@
-import 'package:drift/drift.dart';
-
 import '../database_impl.dart';
 
 Future<void> migrateMealNutritionConfidence(DatabaseImpl db) async {
@@ -18,5 +16,4 @@ Future<void> migrateMealNutritionConfidence(DatabaseImpl db) async {
   await db.customStatement(
     'DROP TRIGGER IF EXISTS meal_ingredients_summary_set_updated_at',
   );
-  await Migrator(db).createTrigger(db.mealIngredientsSummarySetUpdatedAt);
 }

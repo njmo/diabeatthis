@@ -39,6 +39,12 @@ class AndroidNotificationDetailsMapper {
           channelDefinition.name,
           icon: _familyChatIcon,
           tag: event.tag,
+          importance: event.openRequest
+              ? channelDefinition.importance
+              : Importance.defaultImportance,
+          priority: event.openRequest
+              ? Priority.high
+              : Priority.defaultPriority,
           visibility: NotificationVisibility.private,
           onlyAlertOnce: true,
           timeoutAfter: event.timeoutAfter,

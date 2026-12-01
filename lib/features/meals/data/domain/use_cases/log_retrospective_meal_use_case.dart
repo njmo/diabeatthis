@@ -38,7 +38,8 @@ class LogRetrospectiveMealUseCase {
       final snapshotController = ref.read(mealSnapshotControllerProvider);
       await snapshotController.createPlannedSnapshot(meal.id);
       await snapshotController.saveConsumedSnapshot(meal.id);
-      await (db.update(db.meal)..where((row) => row.id.equals(meal.id))).write(
+      await db.mealDao.writeMeal(
+        meal.id,
         MealCompanion(
           createdAt: Value(history.values.first.millisecondsSinceEpoch),
         ),

@@ -243,8 +243,7 @@ Future<domain.Activity?> getActivityById(Ref ref, int id) async {
 
 @riverpod
 Stream<domain.Activity?> activityByIdStream(Ref ref, int id) {
-  final db = ref.watch(databaseProvider);
-  return db.activityDao.watchActivityById(id).map((value) => value?.toDomain());
+  return ref.watch(activityCatalogReaderProvider).watchActivity(id);
 }
 
 enum ActivityPickerStep { initial, add, search }

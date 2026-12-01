@@ -25,6 +25,7 @@ class DashboardActivitySheet extends HookConsumerWidget {
     this.initialStart,
     this.initialDuration,
     this.lockMode = false,
+    this.allowImmediateStart = true,
     this.allowActivityChangeWhenLocked = false,
     this.allowClearDraftSelection = false,
     this.showDuration = true,
@@ -41,6 +42,7 @@ class DashboardActivitySheet extends HookConsumerWidget {
   final DateTime? initialStart;
   final int? initialDuration;
   final bool lockMode;
+  final bool allowImmediateStart;
   final bool allowActivityChangeWhenLocked;
   final bool allowClearDraftSelection;
   final bool showDuration;
@@ -57,7 +59,12 @@ class DashboardActivitySheet extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final saving = useState(false);
     final selectedActivity = useState<ActivityDraft?>(initialActivity);
-    final mode = useState(initialMode ?? ActivityEntryMode.now);
+    final requestedMode = initialMode ?? ActivityEntryMode.now;
+    final mode = useState(
+      !allowImmediateStart && requestedMode == ActivityEntryMode.now
+          ? ActivityEntryMode.planned
+          : requestedMode,
+    );
     final startAt = useState(initialStart ?? clock.now());
     final duration = useTextEditingController(
       text:
@@ -153,10 +160,11 @@ class DashboardActivitySheet extends HookConsumerWidget {
               if (!lockMode)
                 SegmentedButton<ActivityEntryMode>(
                   segments: [
-                    ButtonSegment(
-                      value: ActivityEntryMode.now,
-                      label: Text(context.lang.activityEntryNow),
-                    ),
+                    if (allowImmediateStart)
+                      ButtonSegment(
+                        value: ActivityEntryMode.now,
+                        label: Text(context.lang.activityEntryNow),
+                      ),
                     ButtonSegment(
                       value: ActivityEntryMode.historical,
                       label: Text(context.lang.activityEntryHistory),

@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
 import 'package:diabeatthis/common/family_sync/family_plan_submission_store.dart';
 import 'package:diabeatthis/common/family_sync/family_planning_controller.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
@@ -12,15 +10,13 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 class HeldRefreshFamilyController extends FamilyPlanningController {
   HeldRefreshFamilyController(
-    super.transport,
     super.currentUid,
-    super.submissions,
-  );
+    super.submissions, {
+    super.submitSdkPlan,
+  });
   final held = Completer<void>();
   bool refreshed = false;
   @override
@@ -36,26 +32,14 @@ void main() {
     () async {
       final db = DatabaseImpl(NativeDatabase.memory());
       addTearDown(db.close);
-      final client = MockClient((request) async {
-        final data = (jsonDecode(request.body) as Map)['data'] as Map;
-        return http.Response(
-          jsonEncode({
-            'result': {'id': data['id'], 'status': 'pending'},
-          }),
-          200,
-        );
-      });
-      addTearDown(client.close);
       final family = HeldRefreshFamilyController(
-        AuthenticatedCallableTransport(
-          client: client,
-          projectId: 'test',
-          currentUid: () => 'parent',
-          identity: () async =>
-              const CallableIdentity('parent', 'token', 'appcheck'),
-        ),
         () => 'parent',
         FamilyPlanSubmissionStore(db),
+        submitSdkPlan: (uid, owner, plan) async {
+          expect(uid, 'parent');
+          expect(owner, 'child');
+          return {'id': plan['id'], 'status': 'pending'};
+        },
       );
       addTearDown(() {
         family.held.complete();

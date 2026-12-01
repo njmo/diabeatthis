@@ -1,3 +1,4 @@
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/features/ingredients/data/models/ingredient_filter_item.dart';
@@ -12,6 +13,25 @@ import '../../../../helpers/regression/scripted_meal_database.dart';
 import '../../../../helpers/regression/scripted_read.dart';
 
 void main() {
+  test('caregiver history deletion stops before opening Drift', () async {
+    final container = ProviderContainer(
+      overrides: [
+        permissionsProvider.overrideWithValue(ApplicationPermissions.caregiver),
+        databaseProvider.overrideWith(
+          (_) => throw AssertionError('Unexpected Drift'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(
+      mealListControllerProvider,
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    final controller = container.read(mealListControllerProvider.notifier);
+    await expectLater(controller.deleteMeal(1), throwsStateError);
+  });
+
   testWidgets(
     'latest query wins; clearing cancels pending search and resets pagination',
     (tester) async {

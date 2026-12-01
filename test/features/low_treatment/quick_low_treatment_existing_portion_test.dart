@@ -27,19 +27,17 @@ void main() {
 
   setUp(() async {
     db = DatabaseImpl(NativeDatabase.memory());
-    ingredientId = await db
-        .into(db.ingredient)
-        .insert(
-          IngredientCompanion.insert(
-            name: 'TEST Glucose',
-            carbsPer100g: 100,
-            fatPer100g: 0,
-            fiberPer100g: 0,
-            proteinPer100g: 0,
-            nutritionConfidence: 1,
-            iconAssetPath: const Value('assets/icons/food/prepared_meal.png'),
-          ),
-        );
+    ingredientId = (await db.ingredientDao.add(
+      IngredientCompanion.insert(
+        name: 'TEST Glucose',
+        carbsPer100g: 100,
+        fatPer100g: 0,
+        fiberPer100g: 0,
+        proteinPer100g: 0,
+        nutritionConfidence: 1,
+        iconAssetPath: const Value('assets/icons/food/prepared_meal.png'),
+      ),
+    ))!.id;
     portionId = await db
         .into(db.portion)
         .insert(PortionCompanion.insert(name: 'piece', unitHint: 'g'));

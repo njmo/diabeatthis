@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../features/family_request/presentation/caregiver_meal_decision_sheet.dart';
 import '../../../l10n/language.dart';
 import '../../meal_decision_preferences_provider.dart';
 import '../../remote/caregiver_meal_decision_eligibility.dart';
 import '../../remote/meal_decision_remote_controller.dart';
-import 'caregiver_meal_decision_sheet.dart';
 import 'meal_decision_answered_status.dart';
 
 /// The same request is accessible from its meal card and from the inbox/push.

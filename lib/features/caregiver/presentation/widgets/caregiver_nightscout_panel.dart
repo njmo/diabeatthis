@@ -3,12 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../common/presentation/dashboard/family_sync_ribbon.dart';
 import '../../../../common/presentation/dashboard/glucose_freshness.dart';
-import '../../../../common/presentation/dashboard/nightscout_panel_view.dart';
 import '../../../dashboard/data/providers/time_now_provider.dart';
 import '../../../dashboard/data/utils/nightscout_utils.dart';
-import '../../../dashboard/presentation/widgets/dashboard_glucose_reading.dart';
-import '../../../dashboard/presentation/widgets/device_status_dashboard.dart';
-import '../../../dashboard/presentation/widgets/glucose_dashboard.dart';
+import '../../../dashboard/presentation/widgets/nightscout_dashboard.dart';
 import '../../../low_treatment/domain/models/aaps_carbs_request_signal.dart';
 import '../../../low_treatment/domain/use_cases/evaluate_aaps_carbs_request_use_case.dart';
 import '../../../low_treatment/presentation/widgets/low_treatment_suggestion_card.dart';
@@ -38,7 +35,7 @@ class CaregiverNightscoutPanel extends ConsumerWidget {
       glucose: readings,
       now: now,
     );
-    return NightscoutPanelView(
+    return DashboardNightscoutPanel(
       syncRibbon: FamilySyncRibbon(
         compact: true,
         busy: syncBusy,
@@ -48,25 +45,16 @@ class CaregiverNightscoutPanel extends ConsumerWidget {
       lastUpdate: glucose == null
           ? null
           : formatAgo(now.difference(glucose.date)),
-      readings: device != null
-          ? DeviceStatusDashboard(
-              deviceStatus: device,
-              allowLocalActions: false,
-              useDeviceGlucose: false,
-              glucose: glucose,
-              readingIsOld: dashboardGlucoseIsStale(glucose?.date, now),
-              readings: readings,
-            )
-          : glucose != null
-          ? GlucoseDashboard(glucose: glucose, readings: readings)
-          : DashboardGlucoseReading(
-              readings: const [],
-              value: null,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              trendIcon: null,
-            ),
-      footer: request.type == AapsCarbsRequestSignalType.positive &&
-              device != null && onLowTreatment != null
+      deviceStatus: device,
+      glucose: glucose,
+      history: readings,
+      showLocalLowTreatmentSuggestion: false,
+      useDeviceGlucose: false,
+      readingIsOld: dashboardGlucoseIsStale(glucose?.date, now),
+      footer:
+          request.type == AapsCarbsRequestSignalType.positive &&
+              device != null &&
+              onLowTreatment != null
           ? LowTreatmentSuggestionCard(
               carbsReq: device.carbsReq,
               carbsReqWithin: device.carbsReqWithin,

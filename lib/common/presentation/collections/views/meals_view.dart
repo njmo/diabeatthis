@@ -23,6 +23,8 @@ class MealListContent extends StatelessWidget {
   final ValueChanged<domain.Meal> onMealTap;
   final Future<bool> Function(domain.Meal meal)? onMealDelete;
 
+  final List<HistoryDayGroup<domain.Meal>>? _days;
+
   const MealListContent({
     super.key,
     required this.meals,
@@ -38,24 +40,28 @@ class MealListContent extends StatelessWidget {
     required this.onRetry,
     required this.onMealTap,
     required this.onMealDelete,
-  });
+  }) : _days = null;
 
   MealListContent.controlled({
     super.key,
     required MealsController controller,
+    required bool allowDelete,
     this.header = const [],
     this.statusLabelFor,
     this.retryFor,
     this.allowManualLoadMore = false,
-  }) : meals = controller.state.items,
+    ValueChanged<domain.Meal>? open,
+    Future<bool> Function(domain.Meal)? delete,
+  }) : _days = controller.days,
+       meals = controller.state.items,
        isInitialLoading = controller.state.loading,
        isLoadingMore = controller.state.loadingMore,
        hasMore = controller.state.hasMore,
        hasError = controller.state.failed,
        onLoadMore = controller.loadMore,
        onRetry = controller.retry,
-       onMealTap = controller.open ?? ((_) {}),
-       onMealDelete = controller.delete;
+       onMealTap = open ?? controller.open ?? ((_) {}),
+       onMealDelete = allowDelete ? delete ?? controller.delete : null;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +83,8 @@ class MealListContent extends StatelessWidget {
       return Center(child: Text(context.lang.mealEmptyList));
     }
 
-    final groups = groupHistoryByDay(meals, (meal) => meal.scheduleDate);
+    final groups =
+        _days ?? groupHistoryByDay(meals, (meal) => meal.scheduleDate);
     final bottomPadding = 112 + MediaQuery.paddingOf(context).bottom;
 
     return NotificationListener<ScrollNotification>(

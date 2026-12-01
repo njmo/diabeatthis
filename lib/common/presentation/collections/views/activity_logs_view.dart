@@ -4,25 +4,32 @@ import '../../../../features/activity/common/widgets/swipe_to_delete_history_ent
 import '../../../../features/activity/data/models/activity_log_summary_data.dart';
 import '../../../history/history_day_group.dart';
 import '../../../l10n/language.dart';
+import '../../../routing/form_route_guard.dart';
 import '../../../widgets/history_day_section.dart';
 import '../../widgets/activity_log_card.dart';
+import '../../widgets/activity_upcoming_sessions_button.dart';
 import '../controllers/activity_logs_controller.dart';
 import '../models/collection_state.dart';
 import 'collection_list_view.dart';
+import 'collection_section.dart';
 
 class ActivityLogsView extends StatelessWidget {
   const ActivityLogsView({
     super.key,
     required this.controller,
     this.header = const [],
+    this.upcoming,
+    this.routeGuard,
   });
   final List<Widget> header;
+  final WidgetBuilder? upcoming;
+  final FormRouteGuard? routeGuard;
   final ActivityLogsController controller;
   @override
   Widget build(BuildContext context) {
     final state = controller.state;
-    final groups = groupHistoryByDay(state.items, (item) => item.startedAt);
-    return CollectionListView<HistoryDayGroup<ActivityLogSummaryData>>(
+    final groups = controller.days;
+    final list = CollectionListView<HistoryDayGroup<ActivityLogSummaryData>>(
       header: header,
       state: CollectionState(
         items: groups,
@@ -60,6 +67,15 @@ class ActivityLogsView extends StatelessWidget {
           );
         },
       ),
+    );
+    final buildUpcoming = upcoming;
+    if (buildUpcoming == null) return list;
+    return CollectionSection(
+      action: ActivityUpcomingSessionsButton(
+        contentBuilder: buildUpcoming,
+        routeGuard: routeGuard,
+      ),
+      child: list,
     );
   }
 }

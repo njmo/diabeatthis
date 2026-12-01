@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 
 import '../../core/domain/model/carbs_label_mode.dart';
-import 'catalog_callable_transport.dart';
 import 'catalog_ingredient.dart';
 import 'catalog_search_page.dart';
+import 'firestore_catalog_details.dart';
+import 'firestore_catalog_search.dart';
 import 'ingredient_catalog_exception.dart';
 import 'ingredient_catalog_repository.dart';
 import 'ingredient_identity.dart';
@@ -13,8 +15,16 @@ import 'ingredient_search_item.dart';
 
 class FirebaseIngredientCatalogRepository
     implements IngredientCatalogRepository {
-  const FirebaseIngredientCatalogRepository(this.transport);
-  final CatalogCallableTransport transport;
+  FirebaseIngredientCatalogRepository.sdk(FirebaseFirestore? firestore)
+    : _search = firestore == null ? null : FirestoreCatalogSearch(firestore),
+      _details = firestore == null ? null : FirestoreCatalogDetails(firestore);
+
+  final FirestoreCatalogSearch? _search;
+  final FirestoreCatalogDetails? _details;
+
+  static const _unavailable = IngredientCatalogException(
+    IngredientCatalogFailure.unavailable,
+  );
 
   @override
   Future<CatalogSearchPage> search({
@@ -23,12 +33,9 @@ class FirebaseIngredientCatalogRepository
     int limit = 20,
     String? cursor,
   }) async {
-    final data = await transport.call('searchIngredients', {
-      'query': query,
-      'languageCode': languageCode,
-      'limit': limit,
-      'cursor': cursor,
-    });
+    final search = _search;
+    if (search == null) throw _unavailable;
+    final data = await search.search(query, languageCode, limit, cursor);
     try {
       final rows = data['items'] as List;
       return CatalogSearchPage(
@@ -58,13 +65,22 @@ class FirebaseIngredientCatalogRepository
     IngredientIdentity identity, {
     String languageCode = 'en',
   }) async {
-    if (identity.source != IngredientSource.firebase || !identity.isValid) {
+    if (identity.source != IngredientSource.firebase ||
+        !RegExp(r'^usda_[1-9][0-9]*$').hasMatch(identity.sourceId)) {
       throw ArgumentError.value(identity, 'identity');
     }
-    final data = await transport.call('getCatalogIngredient', {
-      'sourceId': identity.sourceId,
-      'languageCode': languageCode,
-    });
+    final details = _details;
+    if (details == null) throw _unavailable;
+    return decodeIngredient(
+      identity,
+      await details.read(identity.sourceId, languageCode),
+    );
+  }
+
+  static CatalogIngredient decodeIngredient(
+    IngredientIdentity identity,
+    Map<String, dynamic> data,
+  ) {
     try {
       if (remoteIdentity(data['identity']) != identity) {
         throw const FormatException();

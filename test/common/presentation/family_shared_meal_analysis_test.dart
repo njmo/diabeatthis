@@ -59,7 +59,7 @@ void main() {
             child: localizedMaterialApp(
               home: Scaffold(
                 body: MealPageBody.controlled(
-                  controller: CaregiverMealPreviewController(
+                  controller: MealPreviewController(
                     base.copyWith(analysis: data),
                     showAnalysis: true,
                   ),

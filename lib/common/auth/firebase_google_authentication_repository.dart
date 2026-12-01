@@ -1,7 +1,13 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../core/logger/logger.dart';
+import '../../core/notifications/family_push_token_retirement.dart';
+import '../../features/family_chat/data/family_chat_guard_fence.dart';
+import '../../features/family_chat/data/firestore_family_push_devices.dart';
 import '../../firebase_options.dart';
 import '../app_mode/application_device_mode.dart';
 import 'google_account.dart';
@@ -78,7 +84,50 @@ class FirebaseGoogleAuthenticationRepository
   @override
   Future<void> signOut() async {
     if (!isSupported) return;
-    await auth.signOut();
+    final firebaseAuth = auth;
+    final uid = firebaseAuth.currentUser?.uid;
+    final firestore = FirebaseFirestore.instanceFor(app: firebaseAuth.app);
+    if (uid != null) {
+      final devices = FirestoreFamilyPushDevices(
+        firestore,
+        () => firebaseAuth.currentUser?.uid,
+      );
+      await devices.withRegistrationPaused(uid, () async {
+        final fence = SqliteChatGuardFence();
+        try {
+          try {
+            final installation = await fence.nextRegistration();
+            await devices
+                .revokeInstallation(
+                  uid,
+                  installation['installationId'] as String,
+                )
+                .timeout(const Duration(seconds: 4));
+          } finally {
+            await fence.close();
+          }
+        } catch (error) {
+          Log.w(
+            'FamilyPush',
+            'Could not remove device registration (${error.runtimeType})',
+          );
+        }
+        if (firebaseAuth.currentUser?.uid != uid) return;
+        try {
+          await FamilyPushTokenRetirement.request(
+            FirebaseMessaging.instance.deleteToken,
+          ).timeout(const Duration(seconds: 4));
+        } catch (error) {
+          Log.w(
+            'FamilyPush',
+            'Could not invalidate the FCM token (${error.runtimeType})',
+          );
+        }
+        if (firebaseAuth.currentUser?.uid == uid) await firebaseAuth.signOut();
+      });
+    } else {
+      await firebaseAuth.signOut();
+    }
     if (!kIsWeb && initialization != null) await google.signOut();
   }
 }

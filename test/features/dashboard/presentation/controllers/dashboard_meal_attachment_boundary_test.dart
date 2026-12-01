@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
 import 'package:diabeatthis/core/data/provider/shared_prefs_provider.dart';
 import 'package:diabeatthis/core/data_sources/nightscout/nightscout_storage_keys.dart';
 import 'package:diabeatthis/core/domain/model/temporary_target.dart';
@@ -56,6 +57,7 @@ void main() {
         ]);
         final container = ProviderContainer(
           overrides: [
+            permissionsProvider.overrideWithValue(ApplicationPermissions.child),
             sharedPrefsProvider.overrideWith((ref) async => prefs),
             databaseProvider.overrideWithValue(
               ScriptedMealDatabase(ScriptedMealIdentityDao(reads)),
@@ -134,6 +136,7 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       final container = ProviderContainer(
         overrides: [
+          permissionsProvider.overrideWithValue(ApplicationPermissions.child),
           sharedPrefsProvider.overrideWith((ref) async => prefs),
           databaseProvider.overrideWith(
             (ref) => throw StateError('Unexpected database read'),
@@ -161,4 +164,33 @@ void main() {
       expect(prefs.getString(MealTargetLinks.storageKey), isNull);
     },
   );
+
+  test('caregiver cannot attach a meal to a temporary target', () async {
+    final container = ProviderContainer(
+      overrides: [
+        permissionsProvider.overrideWithValue(ApplicationPermissions.caregiver),
+        sharedPrefsProvider.overrideWith(
+          (_) => throw StateError('Unexpected preferences access'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(
+      dashboardStatusControllerProvider,
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    await expectLater(
+      container
+          .read(dashboardStatusControllerProvider.notifier)
+          .attachMeal(target, 17),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          'Meal attachment is unavailable for this role',
+        ),
+      ),
+    );
+  });
 }

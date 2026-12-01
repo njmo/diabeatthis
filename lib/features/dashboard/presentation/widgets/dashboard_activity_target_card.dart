@@ -14,12 +14,12 @@ class DashboardActivityTargetCard extends ConsumerWidget {
     super.key,
     required this.target,
     required this.now,
-    this.allowLocalActions = true,
+    this.canStop = true,
     required this.canAttach,
   });
   final TemporaryTarget target;
   final DateTime now;
-  final bool allowLocalActions;
+  final bool canStop;
   final bool canAttach;
 
   @override
@@ -33,10 +33,11 @@ class DashboardActivityTargetCard extends ConsumerWidget {
             target.targetTop.toString(),
           ),
     details: DashboardTargetProgress(target: target, now: now),
-    trailing: !allowLocalActions
+    trailing: !canStop && !canAttach
         ? null
         : DashboardTargetActions(
             target: target,
+            canStop: canStop,
             attachTooltip: context.lang.dashboardAttachActivity,
             onAttach: !canAttach
                 ? null

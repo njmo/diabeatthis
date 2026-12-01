@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:diabeatthis/core/drift/database_impl.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -103,8 +104,12 @@ void main() {
         expect(result.extendedCarbsDurationMinutes, 120);
         expect(result.decisionReason, 'highBgNotFalling');
         expect(result.createdAt, 1234);
-        await db.customStatement(
-          "UPDATE meal_advisor_result SET result = 'manual', version = NULL, is_synced = 1 WHERE meal_id = 1",
+        await db.mealAdvisorResultDao.writeResult(
+          1,
+          const MealAdvisorResultCompanion(
+            result: Value('manual'),
+            version: Value(null),
+          ),
         );
         final changed = (await db.select(db.mealAdvisorResult).get()).single;
         expect(changed.version, isNull);

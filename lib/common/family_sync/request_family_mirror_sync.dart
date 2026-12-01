@@ -1,26 +1,34 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show TableUpdate;
 import 'package:flutter/services.dart';
 
 import '../../core/drift/database_impl.dart';
 
 const familyMirrorSyncRequest = 'family-mirror-sync';
+const familyMirrorCancelRequest = 'family-mirror-cancel';
 
-/// Persist first; an unavailable worker or platform channel cannot lose work.
-Future<void> requestFamilyMirrorSync(DatabaseImpl db) async {
-  await db.customStatement(
-    'UPDATE family_sync_runtime SET requested=1 WHERE singleton=1',
-  );
+/// Wake the publisher. Typed changes are already durable in their own queue.
+Future<void> requestFamilyMirrorSync(
+  DatabaseImpl db, {
+  bool cancelPendingRun = false,
+}) async {
+  db.notifyUpdates({const TableUpdate('family_sync_identity')});
   try {
     // Android's handler does not return a result. Never await it on the import
     // path; bound its lifetime and consume asynchronous platform failures.
     unawaited(
       const MethodChannel('flutter_foreground_task/methods')
-          .invokeMethod<void>('sendData', familyMirrorSyncRequest)
+          .invokeMethod<void>(
+            'sendData',
+            cancelPendingRun
+                ? familyMirrorCancelRequest
+                : familyMirrorSyncRequest,
+          )
           .timeout(const Duration(seconds: 1))
           .catchError((Object error) {}),
     );
   } catch (_) {
-    // The periodic worker consumes the durable request after recovery.
+    // The publisher can still find durable changes when it next runs.
   }
 }

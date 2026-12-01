@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {initializeApp, deleteApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
-const {createChatService, DAY} = require('../../common/chat_service.cjs');
+const {createChatService, DAY} = require('../support/chat_service.cjs');
 
 test('real Firestore unread uses indexed retention classes and atomic read receipts', async () => {
   const app = initializeApp({projectId: 'demo-diabeatthis-family'}, 'chat-unread-contract');
@@ -21,7 +21,7 @@ test('real Firestore unread uses indexed retention classes and atomic read recei
     // Unique membership per run isolates retained emulator data without clearing it.
     await store.doc(`families/${fid}`).set({childUid: child, memberUids: [child, mom], managerUids: [mom]});
     for (const [uid, role] of [[child, 'child'], [mom, 'managingCaregiver']]) {
-      await store.doc(`familyAccounts/${uid}`).set({familyId: fid, role});
+      await store.doc(`users/${uid}/family/current`).set({familyId: fid, role});
       await store.doc(`families/${fid}/members/${uid}`).set({role, joinedAt: time, invitationId: uid});
     }
     await chat.configure(mom, {retention: 'unlimited', expectedRevision: 0});

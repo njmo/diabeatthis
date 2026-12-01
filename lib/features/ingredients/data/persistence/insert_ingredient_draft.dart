@@ -26,9 +26,7 @@ Future<domain.Ingredient> insertIngredientDraft(
       ingredient.validateMacroRanges();
       ingredient.validateBarcode();
 
-      final value = await db
-          .into(db.ingredient)
-          .insertReturningOrNull(ingredient.toCompanion());
+      final value = await db.ingredientDao.add(ingredient.toCompanion());
       if (value != null) {
         return value.toDomain();
       } else {

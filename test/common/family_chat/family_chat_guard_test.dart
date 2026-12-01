@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_guard_fence.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_notification_platform.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_guard_fence.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_notification_platform.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 

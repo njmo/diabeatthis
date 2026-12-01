@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../common/l10n/language.dart';
 import '../../../../common/planning/activity_catalog_repository.dart';
+import '../../../../common/planning/activity_schedule_edit_repository.dart';
 import '../../../../common/planning/activity_schedule_values.dart';
 import '../../../../common/routing/form_route_guard.dart';
 import '../../../../common/widgets/duration_minutes_field.dart';
@@ -12,7 +13,6 @@ import '../../../../common/widgets/responsive_bottom_sheet.dart';
 import '../../../../core/domain/model/activity.dart';
 import '../../../../core/drift/database_impl.dart' show ActivityScheduleData;
 import '../../data/drafts/activity_schedule_draft.dart';
-import '../../data/services/activity_schedule_service.dart';
 import 'activity_schedule_editor.dart';
 
 Future<void> showActivityScheduleSheet(
@@ -55,10 +55,13 @@ class ActivityScheduleSheet extends HookConsumerWidget {
   final ActivityScheduleDraft? initialDraft;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final maximumDuration = ref.watch(activityCatalogMaximumDurationProvider);
+    // A retried rejected edit restores its saved draft over the current rule.
     final draft = useState(
-      rule == null
-          ? initialDraft ?? ActivityScheduleDraft()
-          : ActivityScheduleDraft.fromRule(rule!),
+      initialDraft ??
+          (rule == null
+              ? ActivityScheduleDraft()
+              : ActivityScheduleDraft.fromRule(rule!)),
     );
     final duration = useTextEditingController(
       text:
@@ -84,12 +87,13 @@ class ActivityScheduleSheet extends HookConsumerWidget {
             DurationMinutesField(
               controller: duration,
               isRequired: false,
-              maximum: ref.watch(activityCatalogMaximumDurationProvider),
+              maximum: maximumDuration,
             ),
             const SizedBox(height: 12),
             ActivityScheduleEditor(
               value: draft.value,
               onChanged: (value) => draft.value = value,
+              cloud: maximumDuration != null,
             ),
             if (error.value != null)
               Text(
@@ -120,12 +124,8 @@ class ActivityScheduleSheet extends HookConsumerWidget {
                       if (!activityScheduleIsValid(
                         value,
                         duration: int.tryParse(duration.text.trim()),
-                        maximumDuration: ref.read(
-                          activityCatalogMaximumDurationProvider,
-                        ),
-                        cloud:
-                            ref.read(activityCatalogMaximumDurationProvider) !=
-                            null,
+                        maximumDuration: maximumDuration,
+                        cloud: maximumDuration != null,
                       )) {
                         error.value = context.lang.activityScheduleInvalid;
                         return;
@@ -142,19 +142,11 @@ class ActivityScheduleSheet extends HookConsumerWidget {
                               );
                         } else {
                           await ref
-                              .read(activityScheduleServiceProvider)
-                              .save(
-                                id: rule?.id,
-                                activityId: activity.id,
-                                weekdays: value.weekdays,
-                                startMinute: value.startMinute,
-                                durationMinutes: int.tryParse(
-                                  duration.text.trim(),
-                                ),
-                                mode: value.confirmationMode,
-                                previousDayMinute: value.previousDayMinute,
-                                validFrom: value.validFrom,
-                                validUntil: value.validUntil,
+                              .read(activityScheduleEditRepositoryProvider)
+                              .updateSchedule(
+                                rule!,
+                                value,
+                                int.tryParse(duration.text.trim()),
                               );
                         }
                         if (context.mounted) Navigator.of(context).pop();

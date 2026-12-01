@@ -5,7 +5,7 @@ const {initializeApp, deleteApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
 const {createFamilyService} = require('../../common/family_service.cjs');
 test('real Firestore transactions isolate families and serialize competing claims', async () => {
-  const app = initializeApp({projectId: 'demo-diabeatthis-family'}, 'family-transactions');
+  const app = initializeApp({projectId: `demo-family-transactions-${process.pid}`}, 'family-transactions');
   const store = getFirestore(app);
   const service = createFamilyService({store, auth: {getUser: async uid => ({emailVerified: true, providerData: [{providerId: 'google.com', displayName: uid, email: `${uid}@example.test`}]})}});
   try {

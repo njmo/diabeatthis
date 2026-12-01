@@ -40,6 +40,25 @@ void main() {
   );
 
   test(
+    'recording a scheduled occurrence rolls it back when saving fails',
+    () => withClock(Clock.fixed(now), () async {
+      await rule();
+      final occurrence = (await db.select(db.activityOccurrence).get()).first;
+      expect(occurrence.status, 'pending');
+      await expectLater(
+        service.recordOccurrenceHistory(
+          occurrence.id,
+          saveActivity: () async => throw StateError('Could not save'),
+        ),
+        throwsStateError,
+      );
+      final current = (await db.select(db.activityOccurrence).get()).first;
+      expect(current.status, occurrence.status);
+      expect(current.activityLogId, occurrence.activityLogId);
+    }),
+  );
+
+  test(
     'refresh builds calendar occurrences without duplicates',
     () => withClock(Clock.fixed(now), () async {
       await rule();

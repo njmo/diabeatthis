@@ -1,5 +1,6 @@
 enum IngredientCatalogFailure {
   unavailable,
+  notFound,
   unauthorized,
   invalidResponse,
   staleCursor,

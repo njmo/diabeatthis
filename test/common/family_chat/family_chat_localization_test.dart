@@ -1,11 +1,16 @@
-import 'package:diabeatthis/common/family_chat/application/family_chat_session.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/presentation/family_chat_conversation.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
+import 'package:diabeatthis/features/family_chat/application/controllers/family_chat_session.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/presentation/family_chat_conversation.dart';
+import 'package:diabeatthis/features/family_request/data/family_request_database_provider.dart';
+import 'package:diabeatthis/features/family_request/domain/family_request.dart';
+import 'package:diabeatthis/features/family_request/domain/family_request_database.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/firestore_family_chat_test_adapter.dart';
 import 'support/family_chat_test_api.dart';
 
 /// Expected on-screen text per locale. Values are written out literally so
@@ -32,10 +37,7 @@ class _Expect {
     required this.productRequired,
     required this.sendRequest,
     required this.quantityPieces,
-    required this.ate,
-    required this.none,
-    required this.pieces,
-    required this.treatmentBody,
+    required this.openTreatmentRequest,
   });
 
   final String title;
@@ -57,14 +59,29 @@ class _Expect {
   final String productRequired;
   final String sendRequest;
   final String quantityPieces;
-  final String ate;
-  final String none;
-  final String pieces;
-  final String treatmentBody;
+  final String openTreatmentRequest;
 }
 
-/// Body produced by backend/family/common/chat_treatment.cjs treatmentText().
-const _canonicalTreatmentText = '2 × Candy · 6.5 g WW · zapis 7 g';
+class _LocalizationRequests extends Fake implements FamilyRequestDatabase {
+  _LocalizationRequests(this.requests);
+
+  final Map<FamilyRequestAddress, FamilyRequest> requests;
+
+  @override
+  Stream<FamilyRequest?> watch(FamilyRequestAddress address) =>
+      Stream.value(requests[address]);
+}
+
+final _stores = Expando<FamilyChatTestFirestoreStore>(
+  'localization chat store',
+);
+
+Map _treatmentRequestDetails(FamilyChatTestApi api) {
+  final documents = _stores[api]!.documents.entries.where(
+    (entry) => entry.key.startsWith('families/${api.familyId}/requests/'),
+  );
+  return documents.single.value['details'] as Map;
+}
 
 const _expectations = {
   'en': _Expect(
@@ -87,11 +104,7 @@ const _expectations = {
     productRequired: 'Enter a product',
     sendRequest: 'Send request',
     quantityPieces: 'Quantity (pcs)',
-    ate: 'I ate it',
-    none: "I don't have it",
-    pieces: 'pcs',
-    treatmentBody:
-        'Please eat: 2 pcs · Candy.\nTotal 6.5 g carbohydrates. Low treatment entry: 7 g.',
+    openTreatmentRequest: 'Open request',
   ),
   'pl': _Expect(
     title: 'Rozmowy',
@@ -113,11 +126,7 @@ const _expectations = {
     productRequired: 'Podaj produkt',
     sendRequest: 'Wyślij prośbę',
     quantityPieces: 'Ilość (szt.)',
-    ate: 'Zjadłem',
-    none: 'Nie mam',
-    pieces: 'szt.',
-    treatmentBody:
-        'Proszę, zjedz: 2 szt. · Candy.\nŁącznie 6,5 g węglowodanów. Wpis dosłodzenia: 7 g.',
+    openTreatmentRequest: 'Przejdź do prośby',
   ),
 };
 
@@ -127,17 +136,28 @@ Future<FamilyChatSession> _session(
 }) async {
   final db = FamilyChatDatabase(NativeDatabase.memory());
   seed?.call(api);
+  final reads = FamilyChatTestFirestoreReads(
+    api,
+    FamilyChatTestFirestoreStore(),
+  );
+  _stores[api] = reads.store;
+  reads.attach();
   final session = FamilyChatSession(
     uid: api.uid,
-    api: api,
     db: db,
     isCurrentAccount: () => true,
+    chatReader: reads,
   );
   addTearDown(() async {
     session.dispose();
     await db.close();
   });
   await session.start();
+  expect(
+    session.serverVerified,
+    isTrue,
+    reason: 'SDK chat reader did not verify',
+  );
   return session;
 }
 
@@ -147,17 +167,21 @@ Widget _app(
   required bool caregiver,
   String? initialTarget,
   Future<List<FamilyChatFoodChoice>> Function()? loadFoods,
-}) => MaterialApp(
-  locale: Locale(locale),
-  localizationsDelegates: AppLocalizations.localizationsDelegates,
-  supportedLocales: AppLocalizations.supportedLocales,
-  home: ListenableBuilder(
-    listenable: session,
-    builder: (_, _) => FamilyChatConversation(
-      isCaregiver: caregiver,
-      session: session,
-      initialTarget: initialTarget,
-      loadFoods: loadFoods,
+  FamilyRequestDatabase? requestDatabase,
+}) => ProviderScope(
+  overrides: [familyRequestDatabaseProvider.overrideWithValue(requestDatabase)],
+  child: MaterialApp(
+    locale: Locale(locale),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: ListenableBuilder(
+      listenable: session,
+      builder: (_, _) => FamilyChatConversation(
+        isCaregiver: caregiver,
+        session: session,
+        initialTarget: initialTarget,
+        loadFoods: loadFoods,
+      ),
     ),
   ),
 );
@@ -198,7 +222,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, text.sendRequest));
     await tester.pumpAndSettle();
-    final treatment = api.messages.single['treatment'] as Map;
+    final treatment = _treatmentRequestDetails(api);
     expect(treatment['quantity'], .5);
     expect(treatment['foodName'], 'Sok');
   });
@@ -247,7 +271,7 @@ void main() {
       await tester.ensureVisible(send);
       await tester.tap(send);
       await tester.pumpAndSettle();
-      final treatment = api.messages.single['treatment'] as Map;
+      final treatment = _treatmentRequestDetails(api);
       expect(treatment['unit'], 'piece');
       expect(treatment['quantity'], 5);
       expect(treatment['gramsPerUnit'], 2);
@@ -374,31 +398,39 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('$locale: canonical low-treatment body renders from snapshot', (
+    testWidgets('$locale: family request card shows localized status', (
       tester,
     ) async {
       final time = DateTime.now().millisecondsSinceEpoch;
+      final address = (familyId: 'f', requestId: 'request');
+      final requestDatabase = _LocalizationRequests({
+        address: FamilyRequest(
+          address: address,
+          sender: (uid: 'mom', epoch: 'p'),
+          recipient: (uid: 'child', epoch: 'e'),
+          createdAt: DateTime.fromMillisecondsSinceEpoch(time),
+          expiresAt: DateTime.fromMillisecondsSinceEpoch(time + 1800000),
+          status: FamilyRequestStatus.pending,
+          details: const TreatmentRequestDetails(
+            foodName: 'Candy',
+            quantity: 2,
+            unit: 'piece',
+            carbohydrates: 6.5,
+            gramsPerUnit: 5,
+            carbsPerUnit: 3.25,
+          ),
+        ),
+      });
       final session = await _session(
         FamilyChatTestApi('child'),
         seed: (api) => api.messages.add({
           'id': 'request',
           'senderUid': 'mom',
           'conversationId': 'direct',
-          'text': _canonicalTreatmentText,
-          'kind': 'lowTreatment',
+          'text': '',
+          'kind': 'familyRequest',
+          'requestId': 'request',
           'answers': [],
-          'treatment': {
-            'foodName': 'Candy',
-            'quantity': 2,
-            'unit': 'piece',
-            'gramsPerUnit': 5,
-            'carbsPer100g': 65,
-            'carbsPerUnit': 3.25,
-            'grams': 10,
-            'carbs': 6.5,
-            'deliveryCarbs': 7,
-            'validUntil': time + 1800000,
-          },
           'sequence': 1,
           'sentAt': time,
           'expiresAt': time + 86400000,
@@ -408,21 +440,21 @@ void main() {
         }),
       );
       await tester.pumpWidget(
-        _app(locale, session, caregiver: false, initialTarget: 'mom'),
+        _app(
+          locale,
+          session,
+          caregiver: false,
+          initialTarget: 'mom',
+          requestDatabase: requestDatabase,
+        ),
       );
       await tester.pumpAndSettle();
 
-      // The canonical backend body is Polish; the verified snapshot is
-      // rendered in the viewer locale instead, without touching the wire text.
-      expect(find.text(text.treatmentBody), findsOneWidget);
-      expect(find.text(other.treatmentBody), findsNothing);
-      expect(find.text(_canonicalTreatmentText), findsNothing);
-      expect(session.messages('mom').single['text'], _canonicalTreatmentText);
-      expect(find.widgetWithText(OutlinedButton, text.ate), findsOneWidget);
-      expect(find.widgetWithText(OutlinedButton, text.none), findsOneWidget);
-      if (text.ate != other.ate) {
-        expect(find.widgetWithText(OutlinedButton, other.ate), findsNothing);
-      }
+      expect(find.text(text.treatmentTitle), findsOneWidget);
+      expect(find.text('Candy'), findsOneWidget);
+      expect(find.text(text.openTreatmentRequest), findsOneWidget);
+      expect(find.text(other.openTreatmentRequest), findsNothing);
+      expect(session.messages('mom').single['kind'], 'familyRequest');
       expect(tester.takeException(), isNull);
     });
   }
@@ -448,6 +480,7 @@ void main() {
         },
       }),
     );
+    expect(session.messages('mom'), hasLength(1));
     await tester.pumpWidget(
       _app('en', session, caregiver: false, initialTarget: 'mom'),
     );

@@ -37,9 +37,8 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  Future<int> insert({bool reference = false, String? path}) => db
-      .into(db.ingredient)
-      .insert(
+  Future<int> insert({bool reference = false, String? path}) async =>
+      (await db.ingredientDao.add(
         IngredientCompanion.insert(
           name: 'Jogurt',
           carbsPer100g: 12,
@@ -50,7 +49,7 @@ void main() {
           isReference: Value(reference ? 1 : 0),
           iconAssetPath: Value(path),
         ),
-      );
+      ))!.id;
 
   Future<IngredientDetailsControllerNotifier> edit(int id) async {
     container.listen(ingredientDraftProvider, (_, _) {});

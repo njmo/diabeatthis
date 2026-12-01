@@ -52,20 +52,13 @@ class RecordedMealConversionRepository {
     await db.transaction(() async {
       for (final entry in reviewed.entries) {
         final request = entry.key;
-        final changed =
-            await (db.update(db.mealIngredients)..where(
-                  (row) =>
-                      row.id.equals(request.entryId) &
-                      row.mealId.equals(request.mealId) &
-                      row.ingredientId.equals(request.ingredientId) &
-                      row.portionId.equals(request.portionId) &
-                      row.gramsPerPortionUsed.isNull(),
-                ))
-                .write(
-                  MealIngredientsCompanion(
-                    gramsPerPortionUsed: Value(entry.value),
-                  ),
-                );
+        final changed = await db.mealIngredientsDao.confirmPortionConversion(
+          entryId: request.entryId,
+          mealId: request.mealId,
+          ingredientId: request.ingredientId,
+          portionId: request.portionId,
+          grams: entry.value,
+        );
         if (changed != 1) {
           throw StateError(
             'The meal ingredient changed during conversion review',

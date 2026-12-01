@@ -1,5 +1,5 @@
-import 'package:diabeatthis/common/family_chat/application/resolve_family_chat_replies.dart';
-import 'package:diabeatthis/common/family_chat/domain/family_question_reply_state.dart';
+import 'package:diabeatthis/features/family_chat/application/use_cases/resolve_family_chat_replies.dart';
+import 'package:diabeatthis/features/family_chat/domain/family_question_reply_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

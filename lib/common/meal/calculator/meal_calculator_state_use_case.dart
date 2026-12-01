@@ -69,7 +69,8 @@ class MealCalculatorStateUseCase {
         context.extendedCarbsConfirmed == confirmed) {
       return;
     }
-    await (db.update(db.meal)..where((row) => row.id.equals(id))).write(
+    await db.mealDao.writeMeal(
+      id,
       MealCompanion(
         addOnBolusContext: Value(
           context.copyWith(extendedCarbsConfirmed: confirmed).encode(),

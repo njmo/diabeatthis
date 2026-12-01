@@ -28,19 +28,17 @@ void main() {
     'shortcut save error is visible above the treatment sheet and can be closed',
     (tester) async {
       final db = DatabaseImpl(NativeDatabase.memory());
-      final ingredientId = await db
-          .into(db.ingredient)
-          .insert(
-            IngredientCompanion.insert(
-              name: 'TEST Juice',
-              carbsPer100g: 10,
-              fatPer100g: 0,
-              fiberPer100g: 0,
-              proteinPer100g: 0,
-              nutritionConfidence: 1,
-              iconAssetPath: const Value('assets/icons/food/prepared_meal.png'),
-            ),
-          );
+      final ingredientId = (await db.ingredientDao.add(
+        IngredientCompanion.insert(
+          name: 'TEST Juice',
+          carbsPer100g: 10,
+          fatPer100g: 0,
+          fiberPer100g: 0,
+          proteinPer100g: 0,
+          nutritionConfidence: 1,
+          iconAssetPath: const Value('assets/icons/food/prepared_meal.png'),
+        ),
+      ))!.id;
       final portionId = await db
           .into(db.portion)
           .insert(PortionCompanion.insert(name: 'butelka', unitHint: 'szt.'));

@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "ios"],
+  "pl-PL": "Usprawniliśmy synchronizację rodziny, w tym posiłków, składników i aktywności. Prośby o dosłodzenie i decyzje posiłkowe są widoczne w czacie rodzinnym wraz z wynikiem. Odświeżyliśmy też widoki opiekuna i dolną nawigację.",
+  "en-US": "Improved family syncing for meals, ingredients, and activities. Low treatment requests and meal decisions now appear in family chat with their outcomes. We also updated caregiver screens and bottom navigation."
+}

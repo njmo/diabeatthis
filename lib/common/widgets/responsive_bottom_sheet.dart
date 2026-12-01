@@ -59,10 +59,15 @@ class ResponsiveSheet extends StatelessWidget {
         final headingScale = (shortSide / 450).clamp(.80, .94);
         final bodyScale = (shortSide / 410).clamp(.92, 1.0);
         final text = base.textTheme;
-        TextStyle? heading(TextStyle? style) =>
-            style?.apply(fontSizeFactor: headingScale);
-        TextStyle? body(TextStyle? style) =>
-            style?.apply(fontSizeFactor: bodyScale);
+        TextStyle? scale(TextStyle? style, double factor) {
+          final size = style?.fontSize;
+          return size == null
+              ? style
+              : style!.copyWith(fontSize: size * factor);
+        }
+
+        TextStyle? heading(TextStyle? style) => scale(style, headingScale);
+        TextStyle? body(TextStyle? style) => scale(style, bodyScale);
         ButtonStyle button(ButtonStyle? style) =>
             (style ?? const ButtonStyle()).copyWith(
               minimumSize: WidgetStateProperty.resolveWith(

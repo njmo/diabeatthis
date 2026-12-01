@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/data_sources/firestore/firestore_activity_catalog_reader.dart';
 import '../../../features/activity/data/domain/use_cases/load_activity_log_analysis_use_case.dart';
 import '../../../features/activity/data/drafts/activity_draft.dart';
 import '../../../features/activity/data/models/activity_log_analysis_data.dart';
@@ -9,10 +10,12 @@ import '../../../features/activity/presentation/widgets/activity_log_body.dart';
 import '../../../features/meals/data/domain/use_cases/analyze_meal_use_case.dart';
 import '../../../features/meals/data/models/meal_analysis_data.dart';
 import '../../../features/meals/presentation/screens/meal_page_body.dart';
+import '../../app_mode/application_device_mode.dart';
+import '../../app_mode/application_permissions.dart';
 import '../../auth/google_authentication_providers.dart';
 import '../../l10n/language.dart';
-import '../../presentation/collections/controllers/caregiver_activities_controller.dart';
-import '../../presentation/collections/controllers/caregiver_activity_logs_controller.dart';
+import '../../presentation/collections/controllers/activity_history_provider.dart';
+import '../../presentation/collections/views/activity_history.dart';
 import '../../presentation/details/activity_definition_view.dart';
 import '../../presentation/details/activity_history_statistics.dart';
 import '../../presentation/details/activity_log_preview_controller.dart';
@@ -22,14 +25,23 @@ import '../../presentation/details/meal_preview_controller.dart';
 import '../../presentation/details/nightscout_record_history.dart';
 import '../../routing/owned_route_registry.dart';
 import '../family_access_scope.dart';
+import '../family_activity_history_reader.dart';
+import '../family_catalog_reader.dart';
 import '../family_planning_controller.dart';
 import '../family_planning_session_provider.dart';
+import '../remote_database_provider.dart';
 import 'family_activity_catalog_scope.dart';
 import 'family_activity_schedules.dart';
 import 'family_scope_guard.dart';
 import 'models/family_activity_log_details.dart';
 import 'models/family_ingredient_details.dart';
 import 'models/family_meal_details.dart';
+
+final _activityDetailsProvider = StreamProvider.autoDispose
+    .family<
+      PublishedActivity?,
+      ({FirestoreActivityCatalogReader reader, int id})
+    >((ref, target) => target.reader.watchPublishedActivity(target.id));
 
 /// Keeps an open preview bound to the same authenticated family/source as its list.
 class FamilyRecordPage extends ConsumerWidget {
@@ -39,6 +51,7 @@ class FamilyRecordPage extends ConsumerWidget {
     required this.kind,
     required this.id,
     this.editMeal,
+    this.readActivityCatalog,
   }) : recordScope = FamilyAccessScope(family),
        owner = family.owner,
        source = family.source,
@@ -51,6 +64,8 @@ class FamilyRecordPage extends ConsumerWidget {
   final String? source;
   final String? uid;
   final VoidCallback? editMeal;
+  final AsyncValue<FirestoreActivityCatalogReader?> Function(WidgetRef)?
+  readActivityCatalog;
 
   static Future<void> open(
     BuildContext context,
@@ -60,12 +75,37 @@ class FamilyRecordPage extends ConsumerWidget {
     VoidCallback? editMeal,
     FamilyAccessScope? scope,
     Object? routeOwner,
+    AsyncValue<FirestoreActivityCatalogReader?> Function(WidgetRef)?
+    readActivityCatalog,
   }) {
     final pinned = scope ?? FamilyAccessScope(family);
-    if (!pinned.isCurrent || !family.complete) return Future<void>.value();
-    if (family.view != null &&
-        (family.view!()['view'] == 'home' ||
-            (kind == 'meals' && family.view!()['mealId'] != id))) {
+    if (!pinned.isCurrent ||
+        (!family.complete && readActivityCatalog == null)) {
+      return Future<void>.value();
+    }
+    final view = family.view?.call();
+    final requiresDetail =
+        kind == 'meals' &&
+        (family.pagedMealHistory ||
+            (view != null && (view['view'] != 'meal' || view['mealId'] != id)));
+    if (kind == 'ingredients' &&
+        (view?['view'] != 'ingredient' || view?['ingredientId'] != id)) {
+      final container = ProviderScope.containerOf(context, listen: false);
+      final config = container.read(remoteDatabaseConfigProvider);
+      if (container.read(remoteDatabaseProvider(config))?.canPublish == true) {
+        return _openScoped(
+          context,
+          pinned,
+          kind,
+          id,
+          editMeal,
+          routeOwner,
+          publishedIngredient: true,
+        );
+      }
+    }
+    if (readActivityCatalog == null &&
+        (requiresDetail || view?['view'] == 'home')) {
       return _openScoped(context, pinned, kind, id, editMeal, routeOwner);
     }
     final page = FamilyRecordPage(
@@ -73,6 +113,7 @@ class FamilyRecordPage extends ConsumerWidget {
       kind: kind,
       id: id,
       editMeal: editMeal,
+      readActivityCatalog: readActivityCatalog,
     );
     final route = MaterialPageRoute<void>(builder: (_) => page);
     final owner = routeOwner ?? family;
@@ -88,15 +129,23 @@ class FamilyRecordPage extends ConsumerWidget {
     String kind,
     int id,
     VoidCallback? editMeal,
-    Object? routeOwner,
-  ) async {
+    Object? routeOwner, {
+    bool publishedIngredient = false,
+  }) async {
     final container = ProviderScope.containerOf(context, listen: false);
-    final provider = familyPlanningSessionProvider((
-      uid: original.uid,
-      home: false,
-      mealId: kind == 'meals' ? id : null,
-      context: false,
-    ));
+    final provider = publishedIngredient
+        ? familyIngredientDetailSessionProvider((
+            uid: original.uid,
+            ingredientId: id,
+          ))
+        : kind == 'activityLogs' || kind == 'activities'
+        ? familyActivityHistorySessionProvider(original.uid)
+        : familyPlanningSessionProvider((
+            uid: original.uid,
+            home: false,
+            mealId: kind == 'meals' ? id : null,
+            context: false,
+          ));
     final listener = container.listen(provider, (_, _) {});
     try {
       final family = listener.read();
@@ -129,6 +178,16 @@ class FamilyRecordPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(googleAccountProvider);
+    final permissions = ref.watch(permissionsProvider);
+    final publishedCatalog = readActivityCatalog?.call(ref);
+    final reader = publishedCatalog?.asData?.value;
+    final activityState = reader == null
+        ? null
+        : ref.watch(_activityDetailsProvider((reader: reader, id: id)));
+    final catalogActivity = activityState?.asData?.value;
+    final publishedActivityHistory = reader == null
+        ? (family.usesTypedRecords && family.activityHistory ? family : null)
+        : ref.watch(familyActivityHistorySessionProvider(uid));
     return FamilyScopeGuard(
       scope: recordScope,
       child: ListenableBuilder(
@@ -154,8 +213,27 @@ class FamilyRecordPage extends ConsumerWidget {
                     r['deleted'] != true,
               )
               .firstOrNull;
+          final activity = kind != 'activities' || !valid
+              ? null
+              : publishedCatalog == null
+              ? familyActivityCatalog(rows).where((a) => a.id == id).firstOrNull
+              : catalogActivity?.activity;
+          final mirrorId = record?['mirrorId'];
+          final token = record?['changeToken'];
+          final publishedActivity =
+              catalogActivity ??
+              (family.usesTypedRecords &&
+                      activity != null &&
+                      mirrorId is String &&
+                      token is String
+                  ? (activity: activity, mirrorId: mirrorId, changeToken: token)
+                  : null);
+          final canEditActivityRecord =
+              family.usesTypedRecords || publishedCatalog != null
+              ? publishedActivity?.changeToken != null
+              : record != null && family.complete;
           Widget? body;
-          if (record != null) {
+          if (record != null || activity != null) {
             if (kind == 'meals') {
               final state = FamilyMealDetails(rows).build(
                 id,
@@ -165,7 +243,7 @@ class FamilyRecordPage extends ConsumerWidget {
               if (state != null) {
                 Widget mealBody({MealAnalysisData? analysis}) =>
                     MealPageBody.controlled(
-                      controller: CaregiverMealPreviewController(
+                      controller: MealPreviewController(
                         analysis == null
                             ? state
                             : state.copyWith(analysis: analysis),
@@ -222,7 +300,7 @@ class FamilyRecordPage extends ConsumerWidget {
                     : null;
                 body = state.data.endedAt == null
                     ? ActivityLogBody.controlled(
-                        controller: CaregiverActivityLogPreviewController(
+                        controller: ActivityLogPreviewController(
                           state,
                           onOpenActivity: onOpenActivity,
                         ),
@@ -236,7 +314,7 @@ class FamilyRecordPage extends ConsumerWidget {
                           state.data.endedAt,
                         ),
                         fallback: ActivityLogBody.controlled(
-                          controller: CaregiverActivityLogPreviewController(
+                          controller: ActivityLogPreviewController(
                             state,
                             onOpenActivity: onOpenActivity,
                           ),
@@ -258,31 +336,33 @@ class FamilyRecordPage extends ConsumerWidget {
                       );
               }
             } else if (kind == 'activities') {
-              final activities = CaregiverActivitiesController(
-                rows: rows,
-                open: null,
-                onRetry: family.refresh,
-              );
-              final activity = activities.state.items
-                  .where((a) => a.id == id)
-                  .firstOrNull;
               if (activity != null) {
+                final history = publishedActivityHistory ?? family;
                 body = ActivityDefinitionView(
                   activity: activity,
                   plans: FamilyActivitySchedules(
                     scope: recordScope,
                     activity: activity,
+                    publishedHistory: publishedActivityHistory,
                   ),
-                  logs: CaregiverActivityLogsController(
-                    rows: rows,
-                    activityId: id,
-                    onRetry: family.refresh,
-                    open: (log) => open(
-                      context,
-                      family,
-                      'activityLogs',
-                      log.id,
-                      scope: recordScope,
+                  logs: ProviderScope(
+                    overrides: [
+                      activityHistoryReaderProvider.overrideWithValue(
+                        familyActivityHistoryReader(
+                          history,
+                          isCurrent: () => recordScope.matches(history),
+                        ),
+                      ),
+                    ],
+                    child: ActivityHistory(
+                      activityId: id,
+                      open: (log) => open(
+                        context,
+                        history,
+                        'activityLogs',
+                        log.id,
+                        scope: recordScope,
+                      ),
                     ),
                   ),
                 );
@@ -291,8 +371,10 @@ class FamilyRecordPage extends ConsumerWidget {
               final data = FamilyIngredientDetails(rows).build(id);
               if (data != null) {
                 body = IngredientDetailsView(
-                  controller: CaregiverIngredientPreviewController(
+                  controller: IngredientPreviewController(
                     data,
+                    role: ApplicationDeviceMode.caregiver,
+                    mirrorId: record?['mirrorId'] as String?,
                     showConfidence: data.origin != null,
                     onOpenMeal: (mealId) => open(
                       context,
@@ -308,6 +390,7 @@ class FamilyRecordPage extends ConsumerWidget {
           }
           final payload = record?['payload'] as Map?;
           final canEdit =
+              permissions.canEditMeal &&
               valid &&
               kind == 'meals' &&
               family.complete &&
@@ -340,32 +423,32 @@ class FamilyRecordPage extends ConsumerWidget {
               ),
               actions: [
                 if (kind == 'activities' &&
-                    record != null &&
-                    family.complete &&
+                    activity != null &&
+                    permissions.canEditActivity &&
+                    canEditActivityRecord &&
                     !family.locked('activities', id))
                   FamilyActivityCatalogScope(
                     scope: recordScope,
+                    editTarget: publishedActivity,
                     child: Builder(
                       builder: (context) => IconButton(
                         tooltip: context.lang.activityEditTooltip,
                         icon: const Icon(Icons.edit_outlined),
                         onPressed: () {
-                          if (!recordScope.isCurrent ||
-                              !family.complete ||
+                          if (!ref.read(permissionsProvider).canEditActivity ||
+                              !recordScope.isCurrent ||
+                              !canEditActivityRecord ||
                               family.locked('activities', id)) {
                             return;
                           }
-                          final p =
-                              family.rows['activities/$id']?['payload'] as Map?;
-                          if (p == null) return;
                           showActivityDefinitionSheet(
                             context,
                             initialDraft: ActivityDraft.existing(
                               id: id,
-                              name: p['name'] as String,
-                              percentagePre: p['percentage_pre'] as int,
-                              percentagePost: p['percentage_post'] as int,
-                              durationMinutes: p['duration_minutes'] as int?,
+                              name: activity.name,
+                              percentagePre: activity.percentagePre,
+                              percentagePost: activity.percentagePost,
+                              durationMinutes: activity.durationMinutes,
                             ),
                           );
                         },
@@ -384,13 +467,23 @@ class FamilyRecordPage extends ConsumerWidget {
             ),
             body:
                 body ??
-                Center(
-                  child: Text(
-                    valid
-                        ? context.lang.familyPlanWaitingForChild
-                        : context.lang.familyPlanFailed,
-                  ),
-                ),
+                (publishedCatalog?.isLoading == true ||
+                        activityState?.isLoading == true
+                    ? const Center(child: CircularProgressIndicator())
+                    : Center(
+                        child: Text(
+                          publishedCatalog?.hasError == true ||
+                                  (publishedCatalog != null &&
+                                      reader == null) ||
+                                  activityState?.hasError == true
+                              ? context.lang.familyPlanFailed
+                              : activityState != null
+                              ? context.lang.activityNotFound
+                              : valid
+                              ? context.lang.familyPlanWaitingForChild
+                              : context.lang.familyPlanFailed,
+                        ),
+                      )),
           );
         },
       ),

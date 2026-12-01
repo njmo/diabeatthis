@@ -1,3 +1,5 @@
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
+import 'package:diabeatthis/common/presentation/day/day_treatment_timeline.dart';
 import 'package:diabeatthis/core/domain/model/bolus_wizard.dart';
 import 'package:diabeatthis/features/day_analysis/data/providers/day_context_provider.dart';
 import 'package:diabeatthis/features/day_analysis/data/providers/day_meal_review_provider.dart';
@@ -39,6 +41,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            permissionsProvider.overrideWithValue(ApplicationPermissions.child),
             acceptedDaySummaryProvider.overrideWith((ref, date) async => null),
             dayContextProvider.overrideWith((ref) async => day),
             dayMealReviewProvider(day.start).overrideWith(
@@ -73,6 +76,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Dodaj posiłek wstecz'), findsOneWidget);
       expect(find.byTooltip('Połącz z posiłkiem'), findsOneWidget);
+      await tester.scrollUntilVisible(find.byType(DayTreatmentTimeline), 250);
+      expect(find.text('Zdarzenia w ciągu dnia'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

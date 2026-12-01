@@ -35,5 +35,4 @@ Future<void> migrateWizardIdentity(DatabaseImpl db, Migrator migrator) async {
   await db.customStatement(
     'DROP TRIGGER IF EXISTS remove_local_only_wizard_links',
   );
-  await migrator.createTrigger(db.removeLocalOnlyWizardLinks);
 }

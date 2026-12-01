@@ -29,10 +29,6 @@
   },
   "functions": [
     {
-      "source": "backend/ingredient_catalog",
-      "codebase": "ingredient-catalog"
-    },
-    {
       "source": "backend/family",
       "codebase": "family",
       "ignore": [

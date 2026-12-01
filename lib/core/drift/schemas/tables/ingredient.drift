@@ -53,52 +53,7 @@ CREATE TABLE ingredient_status_history (
   FOREIGN KEY(ingredient_id) REFERENCES ingredient(id)
 );
 
-CREATE TRIGGER ingredient_nutrition_changed
-AFTER UPDATE OF carbs_per_100g, fat_per_100g, fiber_per_100g, protein_per_100g, nutrition_confidence
-ON ingredient
-FOR EACH ROW
-WHEN
-  OLD.carbs_per_100g IS NOT NEW.carbs_per_100g OR
-  OLD.fat_per_100g IS NOT NEW.fat_per_100g OR
-  OLD.fiber_per_100g IS NOT NEW.fiber_per_100g OR
-  OLD.protein_per_100g IS NOT NEW.protein_per_100g OR
-  OLD.nutrition_confidence IS NOT NEW.nutrition_confidence
-BEGIN
-  INSERT INTO ingredient_status_history (
-    ingredient_id,
-    carbs_per_100g,
-    fat_per_100g,
-    fiber_per_100g,
-    protein_per_100g,
-    nutrition_confidence
-  )
-  VALUES (
-    OLD.id,
-    OLD.carbs_per_100g,
-    OLD.fat_per_100g,
-    OLD.fiber_per_100g,
-    OLD.protein_per_100g,
-    OLD.nutrition_confidence
-  );
-END;
 
-CREATE TRIGGER ingredient_any_change_marks_unsynced
-AFTER UPDATE ON ingredient
-FOR EACH ROW
-WHEN NEW.is_synced <> 0
-BEGIN
-  UPDATE ingredient SET is_synced = 0 WHERE id = NEW.id;
-END;
-
-CREATE TRIGGER ingredient_set_updated_at
-AFTER UPDATE ON ingredient
-FOR EACH ROW
-WHEN NEW.updated_at = OLD.updated_at
-BEGIN
-  UPDATE ingredient
-  SET updated_at = (CAST(strftime('%s','now') AS INTEGER) * 1000)
-  WHERE id = NEW.id;
-END;
 
 getAllIngredients:
   SELECT * FROM ingredient

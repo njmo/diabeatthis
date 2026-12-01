@@ -5,19 +5,21 @@ import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/common/meal_advisor/meal_decision_preferences.dart';
 import 'package:diabeatthis/common/meal_advisor/meal_decision_preferences_provider.dart';
-import 'package:diabeatthis/common/meal_advisor/presentation/remote/child_meal_decision_sheet.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/meal_decision_remote_controller.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/meal_decision_remote_request.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/meal_decision_request_creation.dart';
+import 'package:diabeatthis/common/meal_advisor/remote/meal_decision_resolution.dart';
 import 'package:diabeatthis/core/data/provider/shared_prefs_provider.dart';
 import 'package:diabeatthis/core/domain/model/meal.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart' as drift;
-import 'package:diabeatthis/core/drift/family_sync/family_mirror_outbox.dart';
+import '../../../helpers/family_mirror_outbox.dart';
+import 'package:diabeatthis/core/drift/family_sync/typed_family_mirror_store.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/features/dashboard/data/meal_dialog_controller.dart';
 import 'package:diabeatthis/features/dashboard/data/meal_dialog_state.dart';
 import 'package:diabeatthis/features/dashboard/presentation/utils/show_meal_status_dialog.dart';
 import 'package:diabeatthis/features/dashboard/presentation/widgets/meal_status_dialog.dart';
+import 'package:diabeatthis/features/family_request/presentation/child_meal_decision_sheet.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_activation_guard_provider.dart';
 import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
@@ -78,7 +80,84 @@ class _RetryInbox extends InlineRequestInbox {
   }
 }
 
+class _NoCreateInbox extends MealDecisionRemoteController {
+  @override
+  MealDecisionRemoteInbox build() => const MealDecisionRemoteInbox();
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<Map<String, dynamic>> execute(
+    String action,
+    Map<String, Object?> payload, {
+    bool refresh = true,
+  }) async {
+    fail('Unexpected remote action: $action');
+  }
+}
+
 void main() {
+  testWidgets(
+    'an unconfirmed typed mirror meal opens the configured fallback',
+    (tester) async {
+      final db = drift.DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      await tester.runAsync(() async {
+        await FamilyMirrorOutbox(db).bindOwner('child');
+        await db.customStatement(
+          'UPDATE family_sync_identity SET enabled=1, enabled_revision=1',
+        );
+        await db
+            .into(db.meal)
+            .insert(drift.MealCompanion.insert(name: 'Lunch'));
+      });
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          googleAccountProvider.overrideWith(
+            (ref) => Stream.value(const GoogleAccount(uid: 'child')),
+          ),
+          mealDecisionRemoteControllerProvider.overrideWith(_NoCreateInbox.new),
+          mealDecisionPreferencesProvider.overrideWithValue(
+            const MealDecisionPreferences(
+              method: MealDecisionMethod.caregiver,
+              allowManualDecision: true,
+              timeoutFallback: MealDecisionTimeoutFallback.manual,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final account = container.listen(googleAccountProvider, (_, _) {});
+      addTearDown(account.close);
+      await tester.pump();
+      final resolved = Completer<MealDecisionResolution?>();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: ChildMealDecisionSheet(
+                mealId: 1,
+                mealName: 'Lunch',
+                onResolved: resolved.complete,
+              ),
+            ),
+          ),
+        ),
+      );
+      final result = await tester.runAsync(
+        () => resolved.future.timeout(const Duration(seconds: 2)),
+      );
+      expect(result?.fallback, MealDecisionTimeoutFallback.manual);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('an explicit request after expiry uses a new request ID', (
     tester,
   ) async {
@@ -93,7 +172,17 @@ void main() {
         "INSERT INTO meal (id, name, planned_at, status) VALUES (1, 'Lunch', ?, 'planned')",
         variables: [Variable(plannedAt)],
       );
-      return FamilyMirrorOutbox(db).sourceForOwner('child');
+      await FamilyMirrorOutbox(db).bindOwner('child');
+      await db.customStatement(
+        'UPDATE family_sync_identity SET enabled=1, enabled_revision=1',
+      );
+      final store = TypedFamilyMirrorStore(db);
+      final scope = (await store.readScope('child'))!;
+      final meal = (await store.pending(scope)).singleWhere(
+        (change) => change.kind == 'meals' && change.id == '1',
+      );
+      expect(await store.acknowledge(scope, meal), isTrue);
+      return scope.sourceId;
     });
     final oldId = scheduledMealDecisionRequestId(source!, 1, plannedAt);
     final inbox = _RetryInbox(

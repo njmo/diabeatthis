@@ -80,6 +80,7 @@ Future<void> _seedFullDatabase(DatabaseImpl db) async {
       brand
     ) VALUES (1, 'Rice', 28, 0.3, 0.4, 2.7, 0.75, 'Test')
   ''');
+  await db.ingredientDao.insertLocalOrigin(1);
   await db.customInsert('''
     INSERT INTO portion (id, name, unit_hint)
     VALUES (1, 'Spoon', 'pcs')

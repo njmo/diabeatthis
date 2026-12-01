@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../common/app_mode/application_permissions.dart';
 import '../../../../common/l10n/language.dart';
 import '../../../meal_template/data/provider/meal_template_ingredients_list_provider.dart';
 import '../../data/mappers/copy_recorded_meal_ingredient.dart';
@@ -46,6 +47,7 @@ class CopiedMealIngredientsPreview extends ConsumerWidget {
               error: error,
               stackTrace: stackTrace,
               mealId: source is CopiedMealFromMeal ? source.id : null,
+              canRepair: ref.watch(permissionsProvider).canRecordPastMeal,
               onRetry: () => ref.invalidate(provider),
             ),
             data: (items) => items.isEmpty

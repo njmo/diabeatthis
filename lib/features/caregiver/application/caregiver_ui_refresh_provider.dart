@@ -44,13 +44,17 @@ final caregiverUiRefreshProvider =
       }
       final status = ref.read(caregiverRefreshStateProvider.notifier);
       final refresh = ref.read(refreshCaregiverNightscoutProvider);
-      final runner = VisibleAppRefreshController<CaregiverNightscoutSnapshot>(
-        fetch: refresh.call,
-        onStarted: status.started,
-        onError: (_) => status.finished(failed: true),
-        onData: (snapshot) =>
-            status.finished(snapshot: snapshot, failed: snapshot.hasFailures),
-      );
+      final runner =
+          VisibleAppRefreshController<CaregiverNightscoutSnapshot>.progressive(
+            fetch: (publish) => refresh(onGlucose: publish),
+            onPartialData: status.receivedGlucose,
+            onStarted: status.started,
+            onError: (_) => status.finished(failed: true),
+            onData: (snapshot) => status.finished(
+              snapshot: snapshot,
+              failed: snapshot.glucose == null,
+            ),
+          );
       ref.onDispose(runner.dispose);
       ref.listen(appLifecycleProvider, (_, lifecycle) {
         if (lifecycle == AppLifecycleState.resumed) {

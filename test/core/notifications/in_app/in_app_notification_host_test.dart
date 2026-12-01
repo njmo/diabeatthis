@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
-import 'package:diabeatthis/common/family_chat/notifications/family_chat_presenter_provider.dart';
+import 'package:diabeatthis/features/family_chat/notifications/family_chat_presenter_provider.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/core/notifications/domain/events/eat_now_event_notification.dart';
 import 'package:diabeatthis/core/notifications/domain/events/family_chat_notification.dart';

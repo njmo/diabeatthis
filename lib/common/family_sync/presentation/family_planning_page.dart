@@ -1,50 +1,45 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/domain/model/meal_status_flow.dart';
+import '../../../core/domain/model/meal.dart';
 import '../../../features/activity/data/models/activity_log_summary_data.dart';
 import '../../../features/caregiver/data/caregiver_visible_state_provider.dart';
-import '../../../features/caregiver/presentation/widgets/caregiver_day_view.dart';
 import '../../../features/dashboard/data/providers/dashboard_activity_clock_provider.dart';
+import '../../../features/dashboard/data/providers/dashboard_meals_provider.dart';
 import '../../../features/dashboard/domain/use_cases/build_dashboard_status_use_case.dart';
+import '../../../features/dashboard/presentation/controllers/dashboard_controller.dart';
 import '../../../features/dashboard/presentation/widgets/dashboard_status_card.dart';
-import '../../../features/meals/presentation/widgets/meal_progress/meal_schedule_labels.dart';
 import '../../../features/meals/presentation/widgets/meal_progress/meal_schedule_tile.dart';
+import '../../app_mode/application_device_mode.dart';
+import '../../app_mode/application_permissions.dart';
 import '../../auth/google_authentication_providers.dart';
 import '../../l10n/language.dart';
+import '../../meal/meal_add_on_progress.dart';
 import '../../meal_advisor/presentation/remote/meal_decision_remote_meal_action.dart';
 import '../../meal_advisor/remote/meal_decision_remote_controller.dart';
-import '../../monitoring/effective_activity_duration.dart';
-import '../../planning/firebase_planning_repository.dart';
-import '../../planning/planning_repository_provider.dart';
+import '../../presentation/collections/controllers/meal_history_provider.dart';
 import '../../presentation/dashboard/dashboard_card_padding.dart';
-import '../../presentation/dashboard/dashboard_spacing.dart';
-import '../../routing/form_bottom_sheet_route.dart';
-import '../../widgets/meal_progress/meal_progress_section_heading.dart';
-import '../../widgets/responsive_bottom_sheet.dart';
-import '../child_ingredient_search_repository.dart';
+import '../../presentation/dashboard/dashboard_home_view.dart';
+import '../../presentation/dashboard/dashboard_meal_sections.dart';
+import '../../widgets/analysis_error_notice.dart';
 import '../family_access_scope.dart';
+import '../family_activity_history_reader.dart';
+import '../family_meal_history_reader.dart';
 import '../family_planning_controller.dart';
 import '../family_planning_session_provider.dart';
 import '../family_planning_view.dart';
-import '../photo/family_photo_ingredient_reader.dart';
+import '../remote_database_provider.dart';
 import 'family_active_meal_card.dart';
 import 'family_activity_log_card.dart';
-import 'family_activity_plan_form.dart';
 import 'family_collections_body.dart';
-import 'family_meal_photo_page.dart';
-import 'family_meal_plan_form.dart';
 import 'family_plan_status_card.dart';
 import 'family_planned_activity_card.dart';
 import 'family_planned_meal_card.dart';
+import 'family_planning_actions.dart';
 import 'family_record_page.dart';
-import 'family_scope_guard.dart';
 
 class FamilyPlanningPage extends ConsumerStatefulWidget {
   const FamilyPlanningPage({
@@ -65,16 +60,16 @@ class FamilyPlanningPage extends ConsumerStatefulWidget {
 class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
     with WidgetsBindingObserver {
   FamilyPlanningController? _controller;
+  late MealHistoryReader _mealHistoryReader;
   FamilyPlanningController get controller => _controller!;
   final subscriptions = <StreamSubscription>[];
   Timer? retry;
   bool active = true;
-  DateTime? selectedDate;
-  int daySummaryRevision = 0;
   String? listeningUid;
-  final streamHealth = <String, bool>{};
-  bool get cloudConnected =>
-      streamHealth.length == 2 && streamHealth.values.every((v) => v);
+  final streamHealth = <FamilyPlanningSignal, bool>{};
+  bool get cloudConnected => FamilyPlanningSignal.values.every(
+    (signal) => streamHealth[signal] == true,
+  );
   @override
   void initState() {
     super.initState();
@@ -108,35 +103,32 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
   void start() {
     if (!mounted || !active) return;
     stop();
-    final uid = Firebase.apps.isEmpty
-        ? null
-        : FirebaseAuth.instance.currentUser?.uid;
+    final remote = ref.read(
+      remoteDatabaseProvider(ref.read(remoteDatabaseConfigProvider)),
+    );
+    final uid = remote?.currentUid();
     listeningUid = uid;
-    if (uid == null || controller.currentUid() != uid) return;
+    if (remote == null || uid == null || controller.currentUid() != uid) return;
     final observed = controller;
     if (observed.failed) unawaited(observed.refresh());
 
-    for (final collection in ['familyMirrorSignals', 'familyPlanSignals']) {
-      streamHealth[collection] = false;
+    for (final signal in FamilyPlanningSignal.values) {
+      streamHealth[signal] = false;
       subscriptions.add(
-        FirebaseFirestore.instance
-            .doc('$collection/$uid')
-            .snapshots(includeMetadataChanges: true)
+        remote
+            .watchPlanningSignal(signal, uid)
             .listen(
               (event) {
                 if (mounted && active && listeningUid == uid) {
-                  setState(
-                    () =>
-                        streamHealth[collection] = !event.metadata.isFromCache,
-                  );
+                  setState(() => streamHealth[signal] = !event.fromCache);
                 }
-                if (!event.metadata.isFromCache &&
+                if (!event.fromCache &&
                     mounted &&
                     active &&
                     listeningUid == uid &&
                     identical(observed, _controller)) {
-                  if (collection == 'familyMirrorSignals') {
-                    unawaited(observed.refreshMirrorForSignal(event.data()));
+                  if (signal == FamilyPlanningSignal.mirror) {
+                    unawaited(observed.refreshMirrorForSignal(event.data));
                   } else {
                     unawaited(observed.refreshPlanSignal());
                   }
@@ -173,234 +165,19 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
     super.dispose();
   }
 
-  Future<void> planFromPhoto() async {
-    final controller = _controller;
-    final scope = controller == null ? null : FamilyAccessScope(controller);
-    if (controller == null ||
-        !controller.complete ||
-        scope == null ||
-        !scope.isCurrent) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.lang.familyPlanWaitingForChild)),
-      );
-      return;
-    }
-    final uid = scope.uid!, source = scope.source!;
-    final ingredients = FamilyPhotoIngredientReader(
-      ChildIngredientSearchRepository(
-        transport: controller.transport,
-        caregiverUid: uid,
-        childUid: scope.owner!,
-        isCurrent: () => scope.isCurrent,
-      ),
-      source,
-    );
-    final repository = FirebasePlanningRepository(
-      submit: (type, target, values) async {
-        scope.requireCurrent();
-        final selectedIds = (values['ingredients'] as List)
-            .map((item) => (item as Map)['ingredientId'])
-            .whereType<int>()
-            .toSet();
-        final rows = await ingredients.baseRows(selectedIds);
-        scope.requireCurrent();
-        await controller.submit(
-          type: type,
-          targetId: target,
-          values: values,
-          baseRows: rows,
-          expectedUid: uid,
-          expectedSource: source,
-        );
-      },
-    );
-    final photo = ProviderScope(
-      overrides: [planningRepositoryProvider.overrideWithValue(repository)],
-      child: FamilyMealPhotoPage(ingredients: ingredients),
-    );
-    await showFormBottomSheet<void>(
-      context,
-      FamilyScopeGuard(scope: scope, child: photo),
-    );
-  }
+  FamilyPlanningActions get _actions =>
+      FamilyPlanningActions(context, ref, controller);
 
   Future<void> edit(
     String type, {
     int? targetId,
     Map<String, dynamic>? initial,
-    FamilyPlanningController? planning,
-  }) async {
-    if (planning == null && this.controller.view != null) {
-      await withFullPlanning((full) {
-        if (type == 'updateMeal' && targetId != null) {
-          final payload = full.rows['meals/$targetId']?['payload'] as Map?;
-          if (payload?['status'] != 'planned' ||
-              full.locked('meals', targetId) ||
-              hasUnresolvedMealWeights(full, targetId)) {
-            return Future<void>.value();
-          }
-          initial = mealValues(payload!, planning: full);
-        }
-        return edit(type, targetId: targetId, initial: initial, planning: full);
-      });
-      return;
-    }
-    final controller = planning ?? this.controller;
-    final uid = controller.uid, source = controller.source;
-    if (uid == null ||
-        source == null ||
-        !controller.complete ||
-        controller.failed) {
-      return;
-    }
-    final rows = controller.rows.values.toList();
-    final scope = FamilyAccessScope(controller);
-    Future<void> send(Map<String, dynamic> values, {String? operation}) async {
-      scope.requireCurrent();
-      await controller.submit(
-        type: operation ?? type,
-        targetId: targetId,
-        values: values,
-        baseRows: rows,
-        expectedSource: source,
-        expectedUid: uid,
-      );
-    }
+  }) => _actions.edit(type, targetId: targetId, initial: initial);
 
-    if (type == 'confirmActivity' || type == 'skipActivity') {
-      final accepted = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(
-            type == 'skipActivity'
-                ? context.lang.activityScheduleNo
-                : context.lang.familyPlanConfirm,
-          ),
-          content: Text(context.lang.familyPlanPendingExplanation),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(context.lang.familyPlanSend),
-            ),
-          ],
-        ),
-      );
-      if (accepted == true) {
-        try {
-          await send({});
-        } catch (_) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(context.lang.familyPlanFailed)),
-            );
-          }
-        }
-      }
-      return;
-    }
-    if (!mounted) return;
-    if (type.endsWith('Meal')) {
-      await showFormBottomSheet<void>(
-        context,
-        FamilyScopeGuard(
-          scope: scope,
-          child: FamilyMealPlanForm(
-            rows: rows,
-            initial: initial,
-            onSubmit: send,
-          ),
-        ),
-      );
-      return;
-    }
-    await showResponsiveBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      isDismissible: false,
-      enableDrag: false,
-      builder: (context) => FamilyScopeGuard(
-        scope: scope,
-        child: FamilyActivityPlanForm(
-          operation: type,
-          targetId: targetId,
-          rows: rows,
-          initial: initial,
-          moveOnly: type == 'moveActivity',
-          onSubmit: send,
-          onActivitySubmit: (operation, values) =>
-              send(values, operation: operation),
-        ),
-      ),
-    );
-  }
-
-  Map<String, dynamic> mealValues(
-    Map payload, {
-    FamilyPlanningController? planning,
-  }) => {
-    'name': payload['name'],
-    'category': payload['category'] ?? 'lunch',
-    'notes': payload['notes'] ?? '',
-    'plannedAt': payload['planned_at'],
-    'plannedDay': payload['planned_at'] == null ? payload['planned_day'] : null,
-    'ingredients': [
-      for (final row
-          in (planning ?? controller)
-              .ofKind('mealIngredients')
-              .where((r) => (r['payload'] as Map)['meal_id'] == payload['id']))
-        {
-          'ingredientId': (row['payload'] as Map)['ingredient_id'],
-          'catalogId': null,
-          'catalogRevision': null,
-          'grams':
-              ((row['payload'] as Map)['amount'] as num) *
-              (((row['payload'] as Map)['grams_per_portion_used'] as num?) ??
-                  1),
-        },
-    ],
-  };
-
-  Future<void> withFullPlanning(
-    Future<void> Function(FamilyPlanningController) action,
-  ) async {
-    final original = FamilyAccessScope(controller);
-    if (!original.isCurrent) return;
-    final listener = ref.listenManual(
-      familyPlanningSessionProvider((
-        uid: original.uid,
-        home: false,
-        mealId: null,
-        context: false,
-      )),
-      (_, _) {},
-    );
-    try {
-      final full = listener.read();
-      await full.refreshAndWait();
-      if (!mounted || !original.isCurrent) return;
-      if (full.complete &&
-          FamilyAccessScope(full).isCurrent &&
-          full.source == original.source &&
-          full.owner == original.owner) {
-        await action(full);
-      } else {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text(context.lang.familyDataRefreshFailed)),
-        );
-      }
-    } finally {
-      listener.close();
-    }
-  }
+  Map<String, dynamic> mealValues(Map payload) => _actions.mealValues(payload);
 
   bool sameDay(int timestamp, DateTime day) =>
       DateUtils.isSameDay(DateTime.fromMillisecondsSinceEpoch(timestamp), day);
-  DateTime get day => selectedDate ?? DateUtils.dateOnly(DateTime.now());
   bool get homeLayout =>
       widget.embedded && widget.view == FamilyPlanningView.home;
   bool get showMeals => [
@@ -418,23 +195,6 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
     FamilyPlanningView.meals,
     FamilyPlanningView.activities,
   ].contains(widget.view);
-  List<Map<String, dynamic>> get visibleMeals =>
-      controller.ofKind('meals').where((row) {
-        final p = row['payload'] as Map;
-        if (widget.view == FamilyPlanningView.home) {
-          final status = p['status'] as String?;
-          return mealStatusAppearsOnDashboard(status) &&
-              (status != 'planned' ||
-                  familyPlannedMealIsOnDay(p, DateTime.now()));
-        }
-        return true;
-      }).toList()..sort(
-        (a, b) =>
-            ((a['payload'] as Map)['planned_at'] as int? ?? 0).compareTo(
-              (b['payload'] as Map)['planned_at'] as int? ?? 0,
-            ) *
-            (widget.view == FamilyPlanningView.meals ? -1 : 1),
-      );
   List<Map<String, dynamic>> visibleOccurrences(
     DateTime now,
     int? dashboardActivityId,
@@ -467,23 +227,16 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
         ),
       );
 
-  ActivityLogSummaryData? activitySummary(Map log) {
+  ActivityLogSummaryData? activitySummary(Map log, {String? fallbackName}) {
     final activity = controller.rows['activities/${log['activity_id']}'];
     final definition = activity?['payload'] as Map?;
-    if (activity?['deleted'] == true || definition == null) return null;
-    final occurrence = linkedOccurrence(log['id'] as int);
-    final end = log['ended_at'] as int?;
-    return ActivityLogSummaryData(
-      id: log['id'] as int,
-      activityName: definition['name'] as String,
-      activityId: log['activity_id'] as int,
-      startedAt: DateTime.fromMillisecondsSinceEpoch(log['started_at'] as int),
-      endedAt: end == null ? null : DateTime.fromMillisecondsSinceEpoch(end),
-      durationMinutes: effectiveActivityDuration(
-        activityDuration: definition['duration_minutes'] as int?,
-        hasScheduledOccurrence: occurrence != null,
-        occurrenceDuration: occurrence?['duration_minutes'] as int?,
-      ),
+    final hasDefinition = activity?['deleted'] != true && definition != null;
+    if (!hasDefinition && fallbackName == null) return null;
+    return familyActivitySummary(
+      log,
+      definition: hasDefinition ? definition : null,
+      occurrence: linkedOccurrence(log['id'] as int),
+      fallbackName: fallbackName ?? '—',
     );
   }
 
@@ -581,9 +334,11 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
 
   bool visibleRequest(Map<String, dynamic> plan) =>
       ![
+        'createIngredient',
         'createActivity',
         'updateActivity',
         'createActivitySchedule',
+        'updateActivitySchedule',
         'setActivityScheduleEnabled',
       ].contains(plan['type']) &&
       showFamilyPlanStatus(plan, controller.rows.values) &&
@@ -598,13 +353,8 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
       controller.complete &&
       !controller.failed &&
       controller.source != null &&
-      controller.uid == FirebaseAuth.instance.currentUser?.uid;
-
-  bool hasUnresolvedMealWeights(FamilyPlanningController family, int id) =>
-      family.ofKind('mealIngredients').any((row) {
-        final item = row['payload'] as Map;
-        return item['meal_id'] == id && item['grams_per_portion_used'] == null;
-      });
+      controller.uid != null &&
+      controller.uid == controller.currentUid();
 
   VoidCallback? mealEditor(int id) {
     final scope = FamilyAccessScope(controller);
@@ -616,12 +366,12 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
           !controller.locked('meals', id) &&
           payload?['status'] == 'planned' &&
           payload?['purpose'] == 'meal' &&
-          !hasUnresolvedMealWeights(controller, id);
+          !familyMealHasUnresolvedWeights(controller, id);
     }
 
-    if (!canEdit()) return null;
+    if (!ref.read(permissionsProvider).canEditMeal || !canEdit()) return null;
     return () {
-      if (!canEdit()) return;
+      if (!ref.read(permissionsProvider).canEditMeal || !canEdit()) return;
       final payload = controller.rows['meals/$id']!['payload'] as Map;
       edit('updateMeal', targetId: id, initial: mealValues(payload));
     };
@@ -639,8 +389,55 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
     );
   }
 
-  Widget _buildActiveMealCard(Map payload) {
-    final mealId = payload['id'] as int;
+  Widget _buildPlannedActivityCard(
+    BuildContext context,
+    Map<String, dynamic> row, {
+    required bool enabled,
+  }) {
+    const kind = 'activityOccurrences';
+    final occurrence = row['payload'] as Map;
+    final id = occurrence['id'] as int;
+    final startedAt = occurrence['started_at'] as int;
+    final definition =
+        controller.rows['activities/${occurrence['activity_id']}'];
+    final activity = definition?['deleted'] == true
+        ? null
+        : definition?['payload'] as Map?;
+    final reschedule =
+        controller.rows['activityOccurrenceReschedules/${row['id']}'];
+    return FamilyPlannedActivityCard(
+      startedAt: startedAt,
+      originalStartedAt:
+          (reschedule?['payload'] as Map?)?['original_started_at'] as int?,
+      status: occurrence['status'] as String,
+      recurring: occurrence['schedule_id'] != null,
+      durationMinutes: occurrence['duration_minutes'] as int?,
+      name: activity?['name'] as String? ?? context.lang.familyPlanActivity,
+      monitoring: controller.monitored(kind, id),
+      locked: controller.locked(kind, id),
+      requestStatusLabel: familyPlanRecordLabel(
+        context,
+        controller.plans,
+        kind,
+        id,
+      ),
+      onRetry: enabled
+          ? familyPlanRetryForRecord(controller.plans, kind, id, edit)
+          : null,
+      onConfirm: enabled ? () => edit('confirmActivity', targetId: id) : null,
+      onSkip: enabled ? () => edit('skipActivity', targetId: id) : null,
+      onMove: enabled
+          ? () => edit(
+              'moveActivity',
+              targetId: id,
+              initial: {'startedAt': startedAt},
+            )
+          : null,
+    );
+  }
+
+  Widget _buildActiveMealCard(Meal meal, Map? payload) {
+    final mealId = meal.id;
     final (:decision, :loading) = ref.watch(
       mealDecisionRemoteControllerProvider.select((inbox) {
         final uid = controller.currentUid();
@@ -670,98 +467,65 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
         .map((row) => row['status'])
         .whereType<String>();
 
-    return DashboardCardPadding(
-      enabled: true,
-      child: FamilyActiveMealCard(
-        payload: payload,
-        now: DateTime.now(),
-        decision: decision,
-        decisionLoading: loading,
-        history: history,
-        monitoring: controller.monitored('meals', mealId),
-        decisionAction: MealDecisionRemoteMealAction(mealId: mealId),
-        onOpen: recordOpener(context, 'meals', mealId),
-      ),
+    return FamilyActiveMealCard(
+      name: meal.name,
+      status: meal.status ?? 'waiting-for-bolus',
+      plannedAt: meal.plannedAt,
+      addOn: readMirroredAddOnProgress(payload?['add_on_progress']),
+      treatmentSurplus: payload?['treatment_surplus'] == 1,
+      now: DateTime.now(),
+      decision: decision,
+      decisionLoading: loading,
+      history: history,
+      monitoring: controller.monitored('meals', mealId),
+      decisionAction: MealDecisionRemoteMealAction(mealId: mealId),
+      onOpen: recordOpener(context, 'meals', mealId),
     );
   }
 
-  Widget _buildPlannedMealCard(Map<String, dynamic> row) {
-    return DashboardCardPadding(
-      enabled: homeLayout,
-      child: FamilyPlannedMealCard(
-        compact: homeLayout,
-        decisionAction: MealDecisionRemoteMealAction(
-          mealId: (row['payload'] as Map)['id'] as int,
-        ),
-        onOpen: recordOpener(
-          context,
-          'meals',
-          (row['payload'] as Map)['id'] as int,
-        ),
-        onRetry: enabled
-            ? familyPlanRetryForRecord(
-                controller.plans,
-                'meals',
-                (row['payload'] as Map)['id'] as int,
-                edit,
-              )
-            : null,
-        requestStatusLabel: familyPlanRecordLabel(
-          context,
-          controller.plans,
-          'meals',
-          (row['payload'] as Map)['id'] as int,
-        ),
-        payload: row['payload'] as Map,
-        ingredients: controller.ofKind('ingredients'),
-        components: controller
-            .ofKind('mealIngredients')
-            .where(
-              (r) =>
-                  (r['payload'] as Map)['meal_id'] ==
-                  (row['payload'] as Map)['id'],
+  Widget _buildPlannedMealCard(Meal meal) {
+    const kind = 'meals';
+    return FamilyPlannedMealCard(
+      meal: meal,
+      compact: homeLayout,
+      decisionAction: MealDecisionRemoteMealAction(mealId: meal.id),
+      onOpen: recordOpener(context, kind, meal.id),
+      onRetry: enabled
+          ? familyPlanRetryForRecord(
+              controller.plans,
+              kind,
+              meal.id,
+              edit,
+              allow: ref.watch(permissionsProvider).canSubmitFamilyPlan,
             )
-            .toList(),
-        snapshots: controller
-            .ofKind('mealSnapshots')
-            .where(
-              (r) =>
-                  (r['payload'] as Map)['meal_id'] ==
-                  (row['payload'] as Map)['id'],
-            )
-            .toList(),
-        history: controller
-            .ofKind('mealHistory')
-            .where(
-              (r) =>
-                  (r['payload'] as Map)['meal_id'] ==
-                  (row['payload'] as Map)['id'],
-            )
-            .toList(),
-        monitoring: controller.monitored(
-          'meals',
-          (row['payload'] as Map)['id'] as int,
-        ),
-        locked: controller.locked(
-          'meals',
-          (row['payload'] as Map)['id'] as int,
-        ),
-        onEdit: mealEditor((row['payload'] as Map)['id'] as int),
+          : null,
+      requestStatusLabel: familyPlanRecordLabel(
+        context,
+        controller.plans,
+        kind,
+        meal.id,
       ),
+      monitoring: controller.monitored(kind, meal.id),
+      locked: controller.locked(kind, meal.id),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final permissions = ref.watch(permissionsProvider);
     final uid = ref.watch(googleAccountProvider).asData?.value?.uid;
+    final config = ref.watch(remoteDatabaseConfigProvider);
+    final typed = ref.watch(remoteDatabaseProvider(config))?.canPublish == true;
     final next = widget.view == FamilyPlanningView.meals
         ? ref.watch(familyMealHistorySessionProvider(uid))
+        : widget.view == FamilyPlanningView.activities
+        ? ref.watch(familyActivityHistorySessionProvider(uid))
+        : typed && widget.view == FamilyPlanningView.ingredients
+        ? ref.watch(familyIngredientCatalogSessionProvider(uid))
         : ref.watch(
             familyPlanningSessionProvider((
               uid: uid,
-              home:
-                  widget.view == FamilyPlanningView.home ||
-                  widget.view == FamilyPlanningView.day,
+              home: widget.view == FamilyPlanningView.home,
               mealId: null,
               context: false,
             )),
@@ -769,30 +533,38 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
     if (!identical(_controller, next)) {
       _controller?.removeListener(changed);
       _controller = next..addListener(changed);
+      _mealHistoryReader = familyMealHistoryReader(next);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && identical(_controller, next)) start();
       });
     }
-    if (widget.view == FamilyPlanningView.day) {
-      final content = SafeArea(
-        bottom: !widget.embedded,
-        child: CaregiverDayView(
-          date: day,
-          today: DateUtils.dateOnly(DateTime.now()),
-          owner: controller.owner,
-          source: controller.source,
-          revision: daySummaryRevision,
-          onDateSelected: (date) => setState(() => selectedDate = date),
-          onRefresh: () async => setState(() => daySummaryRevision++),
+    return _buildContent(context, ref, permissions);
+  }
+
+  Widget _buildContent(
+    BuildContext context,
+    WidgetRef ref,
+    ApplicationPermissions permissions,
+  ) {
+    final refreshErrorNotice = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: AnalysisErrorNotice(
+        message: context.lang.familyDataRefreshFailed,
+        action: TextButton.icon(
+          style: TextButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.onErrorContainer,
+          ),
+          onPressed: () {
+            if (widget.view == FamilyPlanningView.home) {
+              ref.invalidate(dashboardMealsProvider);
+            }
+            unawaited(controller.refresh());
+          },
+          icon: const Icon(Icons.refresh),
+          label: Text(context.lang.commonRetry),
         ),
-      );
-      return widget.embedded
-          ? content
-          : Scaffold(
-              appBar: AppBar(title: Text(context.lang.dashboardDayTab)),
-              body: content,
-            );
-    }
+      ),
+    );
     if ([
       FamilyPlanningView.meals,
       FamilyPlanningView.activities,
@@ -814,24 +586,23 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
             if (controller.failed &&
                 !controller.busy &&
                 widget.headerBuilder == null)
-              Text(
-                context.lang.familyDataRefreshFailed,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
+              refreshErrorNotice,
             if (!widget.embedded)
               Wrap(
                 spacing: 8,
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: enabled ? () => edit('createMeal') : null,
-                    icon: const Icon(Icons.restaurant_outlined),
-                    label: Text(context.lang.familyPlanMeal),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: enabled ? () => edit('planActivity') : null,
-                    icon: const Icon(Icons.directions_run),
-                    label: Text(context.lang.familyPlanActivity),
-                  ),
+                  if (permissions.canCreateMeal)
+                    OutlinedButton.icon(
+                      onPressed: enabled ? () => edit('createMeal') : null,
+                      icon: const Icon(Icons.restaurant_outlined),
+                      label: Text(context.lang.familyPlanMeal),
+                    ),
+                  if (permissions.canPlanActivity)
+                    OutlinedButton.icon(
+                      onPressed: enabled ? () => edit('planActivity') : null,
+                      icon: const Icon(Icons.directions_run),
+                      label: Text(context.lang.familyPlanActivity),
+                    ),
                 ],
               ),
             Expanded(
@@ -840,19 +611,27 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
                       !controller.busy &&
                       !controller.failed
                   ? Center(child: Text(context.lang.familyPlanWaitingForChild))
-                  : FamilyCollectionsBody(
-                      key: controller.pagedMealHistory
-                          ? ObjectKey(controller)
-                          : ValueKey((
-                              controller.uid,
-                              controller.owner,
-                              controller.source,
-                            )),
-                      family: controller,
-                      view: widget.view,
-                      enabled: enabled,
-                      edit: edit,
-                      mealValues: mealValues,
+                  : ProviderScope(
+                      key: ObjectKey(controller),
+                      overrides: [
+                        mealHistoryReaderProvider.overrideWithValue(
+                          _mealHistoryReader,
+                        ),
+                      ],
+                      child: FamilyCollectionsBody(
+                        key: controller.pagedMealHistory
+                            ? ObjectKey(controller)
+                            : ValueKey((
+                                controller.uid,
+                                controller.owner,
+                                controller.source,
+                              )),
+                        family: controller,
+                        view: widget.view,
+                        enabled: enabled,
+                        edit: edit,
+                        mealValues: mealValues,
+                      ),
                     ),
             ),
           ],
@@ -914,38 +693,181 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
         ? const <Map<String, dynamic>>[]
         : visibleLogs(now);
 
-    final meals = showMeals ? visibleMeals : const <Map<String, dynamic>>[];
-    final activeMeals = <Map<String, dynamic>>[];
-    final summaryMeals = <Map<String, dynamic>>[];
-    final plannedMeals = <Map<String, dynamic>>[];
-    if (homeLayout) {
-      for (final row in meals) {
-        final status = (row['payload'] as Map)['status'] as String?;
-        if (mealStatusBlocksAnotherMealActivation(status)) {
-          activeMeals.add(row);
-        } else if (mealStatusReadyToSummarize(status)) {
-          summaryMeals.add(row);
-        } else {
-          plannedMeals.add(row);
-        }
-      }
-    }
+    final meals = showMeals && !homeLayout
+        ? familyPlanningMeals(
+            controller.rows.values,
+            dashboardDay: home ? now : null,
+            newestFirst: widget.view == FamilyPlanningView.meals,
+          )
+        : const <Meal>[];
+    final scope = FamilyAccessScope(controller);
+    const role = ApplicationDeviceMode.caregiver;
+    final dashboardMeals = homeLayout && scope.isCurrent
+        ? ref.watch(
+            dashboardMealsViewProvider((role: role, blockingMeal: null)),
+          )
+        : null;
+    final sections =
+        dashboardMeals?.value ??
+        ref.watch(dashboardControllerProvider(role)).meals(const []);
+    Map<String, dynamic>? mealRow(Meal meal) =>
+        controller.rows['meals/${meal.id}'];
+    final config = ref.watch(remoteDatabaseConfigProvider);
+    final published =
+        homeLayout &&
+        ref.watch(remoteDatabaseProvider(config))?.canPublish == true;
+    final activeMealCards = {
+      for (final meal in sections.active)
+        if (published || mealRow(meal) != null)
+          meal.id: _buildActiveMealCard(
+            meal,
+            mealRow(meal)?['payload'] as Map?,
+          ),
+    };
+    final plannedMealCards = {
+      for (final meal in [
+        ...sections.toSummarize,
+        for (final group in sections.planned) ...group.meals,
+      ])
+        if (published || mealRow(meal) != null)
+          meal.id: _buildPlannedMealCard(meal),
+    };
+
     final loadingPlannedMeals =
         homeLayout &&
-        controller.busy &&
-        !controller.complete &&
-        plannedMeals.isEmpty;
+        sections.active.isEmpty &&
+        sections.toSummarize.isEmpty &&
+        sections.planned.isEmpty &&
+        (dashboardMeals?.isLoading == true ||
+            controller.busy && !controller.complete);
 
+    final cards = <Widget>[
+      if (dashboardMeals?.hasError == true && !controller.failed)
+        refreshErrorNotice,
+      if (widget.headerBuilder != null)
+        widget.headerBuilder!(
+          controller.busy,
+          controller.failed || controller.source != null && !cloudConnected,
+          controller.complete,
+        ),
+      if (widget.header != null) widget.header!,
+      if (!widget.embedded) Text(context.lang.familyPlanPendingExplanation),
+      if (controller.busy &&
+          controller.rows.isEmpty &&
+          widget.headerBuilder == null)
+        const Center(child: CircularProgressIndicator()),
+      if (controller.failed && !controller.busy && widget.headerBuilder == null)
+        refreshErrorNotice,
+      if (!controller.busy && !controller.failed && controller.source == null)
+        Text(context.lang.familyPlanWaitingForChild),
+      if (!homeLayout) const SizedBox(height: 16),
+      if (!widget.embedded)
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (permissions.canCreateMeal)
+              FilledButton.icon(
+                onPressed: enabled ? () => edit('createMeal') : null,
+                icon: const Icon(Icons.restaurant_outlined),
+                label: Text(context.lang.familyPlanMeal),
+              ),
+            if (permissions.canPlanActivity)
+              OutlinedButton.icon(
+                onPressed: enabled ? () => edit('planActivity') : null,
+                icon: const Icon(Icons.directions_run),
+                label: Text(context.lang.familyPlanActivity),
+              ),
+          ],
+        ),
+      if (home)
+        DashboardStatusCards(
+          status: status,
+          permissions: permissions,
+          activityRequestLabel:
+              activity != null && activity.startedAt.isAfter(now)
+              ? dashboardActivityRequestLabel(context, occurrence)
+              : null,
+          activityTrailing: activity == null
+              ? null
+              : dashboardActivityTrailing(context, activity, now, occurrence),
+        ),
+      if (homeLayout) ...[
+        const SizedBox(height: 8),
+        DashboardMealSections(
+          now: now,
+          model: sections,
+          activeCard: (meal) => activeMealCards[meal.id],
+          summaryCard: (meal) => plannedMealCards[meal.id],
+          plannedCard: (meal) => plannedMealCards[meal.id],
+          loading: loadingPlannedMeals ? const MealScheduleLoadingTile() : null,
+        ),
+      ] else if (meals.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        if (!home)
+          Text(
+            context.lang.familySyncMeals,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+        for (final meal in meals) _buildPlannedMealCard(meal),
+      ],
+      if (showActivities &&
+          (occurrences.isNotEmpty || historyLogs.isNotEmpty)) ...[
+        const SizedBox(height: 16),
+        Text(
+          context.lang.familySyncActivityOccurrences,
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        for (final row in occurrences)
+          DashboardCardPadding(
+            enabled: homeLayout,
+            child: _buildPlannedActivityCard(context, row, enabled: enabled),
+          ),
+        for (final row in historyLogs)
+          DashboardCardPadding(
+            enabled: homeLayout,
+            child: FamilyActivityLogCard(
+              onOpen: recordOpener(
+                context,
+                'activityLogs',
+                (row['payload'] as Map)['id'] as int,
+              ),
+              activity: activitySummary(
+                row['payload'] as Map,
+                fallbackName: context.lang.familyPlanActivity,
+              )!,
+            ),
+          ),
+      ],
+      if (showRequests && controller.plans.any(visibleRequest)) ...[
+        if (!homeLayout) const SizedBox(height: 16),
+        for (final plan in controller.plans.where(visibleRequest))
+          DashboardCardPadding(
+            enabled: homeLayout,
+            child: FamilyPlanStatusCard(
+              plan: plan,
+              onRetry:
+                  enabled &&
+                      permissions.canSubmitFamilyPlan(plan['type'] as String)
+                  ? () => edit(
+                      plan['type'] as String,
+                      targetId: plan['targetId'] as int?,
+                      initial: Map<String, dynamic>.from(plan['values'] as Map),
+                    )
+                  : null,
+            ),
+          ),
+      ],
+    ];
+    Future<void> refresh() async => controller.refresh();
     final content = SafeArea(
       bottom: !widget.embedded,
-      child: RefreshIndicator(
-        onRefresh: () async {
-          await controller.refresh();
-        },
-        child: ListView(
-          padding: widget.embedded && widget.view == FamilyPlanningView.home
-              ? DashboardSpacing.homeScroll(context)
-              : EdgeInsets.fromLTRB(
+      child: homeLayout
+          ? DashboardHomeView(onRefresh: refresh, children: cards)
+          : RefreshIndicator(
+              onRefresh: refresh,
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
                   16,
                   16,
                   16,
@@ -953,262 +875,9 @@ class FamilyPlanningPageState extends ConsumerState<FamilyPlanningPage>
                       ? 112 + MediaQuery.paddingOf(context).bottom
                       : 16,
                 ),
-          children: [
-            if (widget.headerBuilder != null)
-              widget.headerBuilder!(
-                controller.busy,
-                controller.failed ||
-                    controller.source != null && !cloudConnected,
-                controller.complete,
+                children: cards,
               ),
-            if (widget.header != null) widget.header!,
-            if (!widget.embedded)
-              Text(context.lang.familyPlanPendingExplanation),
-            if (controller.busy &&
-                controller.rows.isEmpty &&
-                widget.headerBuilder == null)
-              const Center(child: CircularProgressIndicator()),
-            if (controller.failed &&
-                !controller.busy &&
-                widget.headerBuilder == null)
-              Text(
-                context.lang.familyDataRefreshFailed,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            if (!controller.busy &&
-                !controller.failed &&
-                controller.source == null)
-              Text(context.lang.familyPlanWaitingForChild),
-            if (!homeLayout) const SizedBox(height: 16),
-            if (!widget.embedded)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    onPressed: enabled ? () => edit('createMeal') : null,
-                    icon: const Icon(Icons.restaurant_outlined),
-                    label: Text(context.lang.familyPlanMeal),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: enabled ? () => edit('planActivity') : null,
-                    icon: const Icon(Icons.directions_run),
-                    label: Text(context.lang.familyPlanActivity),
-                  ),
-                ],
-              ),
-            if (home)
-              DashboardStatusCards(
-                status: status,
-                allowLocalActions: false,
-                activityRequestLabel:
-                    activity != null && activity.startedAt.isAfter(now)
-                    ? dashboardActivityRequestLabel(context, occurrence)
-                    : null,
-                activityTrailing: activity == null
-                    ? null
-                    : dashboardActivityTrailing(
-                        context,
-                        activity,
-                        now,
-                        occurrence,
-                      ),
-              ),
-            if (homeLayout) ...[
-              if (activeMeals.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                DashboardCardPadding(
-                  enabled: true,
-                  child: MealProgressSectionHeading(
-                    title: context.lang.mealProgressCurrent,
-                  ),
-                ),
-                for (final row in activeMeals)
-                  _buildActiveMealCard(row['payload'] as Map),
-              ],
-              if (summaryMeals.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                DashboardCardPadding(
-                  enabled: true,
-                  child: MealProgressSectionHeading(
-                    title: context.lang.mealProgressToSummarize,
-                  ),
-                ),
-                for (final row in summaryMeals) _buildPlannedMealCard(row),
-              ],
-              if (plannedMeals.isNotEmpty || loadingPlannedMeals) ...[
-                const SizedBox(height: 4),
-                DashboardCardPadding(
-                  enabled: true,
-                  child: Column(
-                    children: [
-                      MealProgressSectionHeading(
-                        title: context.lang.dashboardPlannedMealsTitle,
-                      ),
-                      MealProgressSectionHeading(
-                        title: context.lang.mealProgressToday,
-                        date: mealScheduleFullDate(context, now),
-                      ),
-                      if (loadingPlannedMeals) const MealScheduleLoadingTile(),
-                    ],
-                  ),
-                ),
-                for (final row in plannedMeals) _buildPlannedMealCard(row),
-              ],
-            ] else if (meals.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              if (!home)
-                Text(
-                  context.lang.familySyncMeals,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              for (final row in meals) _buildPlannedMealCard(row),
-            ],
-            if (showActivities &&
-                (occurrences.isNotEmpty || historyLogs.isNotEmpty)) ...[
-              const SizedBox(height: 16),
-              Text(
-                context.lang.familySyncActivityOccurrences,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              for (final row in occurrences)
-                DashboardCardPadding(
-                  enabled: homeLayout,
-                  child: FamilyPlannedActivityCard(
-                    onRetry: enabled
-                        ? familyPlanRetryForRecord(
-                            controller.plans,
-                            'activityOccurrences',
-                            (row['payload'] as Map)['id'] as int,
-                            edit,
-                          )
-                        : null,
-                    requestStatusLabel: familyPlanRecordLabel(
-                      context,
-                      controller.plans,
-                      'activityOccurrences',
-                      (row['payload'] as Map)['id'] as int,
-                    ),
-                    payload: row['payload'] as Map,
-                    originalStartedAt:
-                        (controller.rows['activityOccurrenceReschedules/${row['id']}']?['payload']
-                                as Map?)?['original_started_at']
-                            as int?,
-                    name:
-                        controller
-                            .ofKind('activities')
-                            .where(
-                              (r) =>
-                                  r['id'] ==
-                                  '${(row['payload'] as Map)['activity_id']}',
-                            )
-                            .map((r) => (r['payload'] as Map)['name'] as String)
-                            .firstOrNull ??
-                        context.lang.familyPlanActivity,
-                    monitoring: controller.monitored(
-                      'activityOccurrences',
-                      (row['payload'] as Map)['id'] as int,
-                    ),
-                    locked: controller.locked(
-                      'activityOccurrences',
-                      (row['payload'] as Map)['id'] as int,
-                    ),
-                    onConfirm:
-                        enabled &&
-                            !controller.locked(
-                              'activityOccurrences',
-                              (row['payload'] as Map)['id'] as int,
-                            )
-                        ? () => edit(
-                            'confirmActivity',
-                            targetId: (row['payload'] as Map)['id'] as int,
-                          )
-                        : null,
-                    onSkip:
-                        enabled &&
-                            !controller.locked(
-                              'activityOccurrences',
-                              (row['payload'] as Map)['id'] as int,
-                            )
-                        ? () => edit(
-                            'skipActivity',
-                            targetId: (row['payload'] as Map)['id'] as int,
-                          )
-                        : null,
-                    onMove:
-                        enabled &&
-                            !controller.locked(
-                              'activityOccurrences',
-                              (row['payload'] as Map)['id'] as int,
-                            )
-                        ? () => edit(
-                            'moveActivity',
-                            targetId: (row['payload'] as Map)['id'] as int,
-                            initial: {
-                              'startedAt':
-                                  (row['payload'] as Map)['started_at'],
-                            },
-                          )
-                        : null,
-                  ),
-                ),
-              for (final row in historyLogs)
-                DashboardCardPadding(
-                  enabled: homeLayout,
-                  child: FamilyActivityLogCard(
-                    onOpen: recordOpener(
-                      context,
-                      'activityLogs',
-                      (row['payload'] as Map)['id'] as int,
-                    ),
-                    durationMinutes:
-                        (controller
-                                    .ofKind('activities')
-                                    .where(
-                                      (r) =>
-                                          r['id'] ==
-                                          '${(row['payload'] as Map)['activity_id']}',
-                                    )
-                                    .firstOrNull?['payload']
-                                as Map?)?['duration_minutes']
-                            as int?,
-                    payload: row['payload'] as Map,
-                    name:
-                        controller
-                            .ofKind('activities')
-                            .where(
-                              (r) =>
-                                  r['id'] ==
-                                  '${(row['payload'] as Map)['activity_id']}',
-                            )
-                            .map((r) => (r['payload'] as Map)['name'] as String)
-                            .firstOrNull ??
-                        context.lang.familyPlanActivity,
-                  ),
-                ),
-            ],
-            if (showRequests && controller.plans.any(visibleRequest)) ...[
-              if (!homeLayout) const SizedBox(height: 16),
-              for (final plan in controller.plans.where(visibleRequest))
-                DashboardCardPadding(
-                  enabled: homeLayout,
-                  child: FamilyPlanStatusCard(
-                    plan: plan,
-                    onRetry: enabled
-                        ? () => edit(
-                            plan['type'] as String,
-                            targetId: plan['targetId'] as int?,
-                            initial: Map<String, dynamic>.from(
-                              plan['values'] as Map,
-                            ),
-                          )
-                        : null,
-                  ),
-                ),
-            ],
-          ],
-        ),
-      ),
+            ),
     );
     return widget.embedded
         ? content

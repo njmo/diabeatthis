@@ -4,7 +4,6 @@ import '../../../../common/app_mode/application_device_mode.dart';
 import '../../../../common/auth/google_authentication_repository.dart';
 import '../../../../common/family/family_management_context.dart';
 import '../../../../common/family/family_pairing_repository.dart';
-import '../../../../common/family_chat/domain/family_chat_preferences.dart';
 import '../../../../common/l10n/language.dart';
 import '../../../../common/l10n/resolve_application_locale.dart';
 import '../../../../common/setup/domain/setup_account_choice.dart';
@@ -15,6 +14,7 @@ import '../../../../common/setup/domain/validate_setup_module_use_case.dart';
 import '../../../../common/widgets/form_step_header.dart';
 import '../../../../common/widgets/show_localized_dialog.dart';
 import '../../../../core/data_sources/config/data_source_option_availability.dart';
+import '../../../family_chat/domain/family_chat_preferences.dart';
 import 'setup_labels.dart';
 import 'setup_wizard_controller.dart';
 import 'setup_wizard_state.dart';
@@ -90,6 +90,14 @@ class SetupWizardViewState extends State<SetupWizard>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) controller.refreshPermissions();
+  }
+
+  @override
+  void didUpdateWidget(covariant SetupWizard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.familyRepository, widget.familyRepository)) {
+      controller.updateFamilyRepository(widget.familyRepository);
+    }
   }
 
   @override

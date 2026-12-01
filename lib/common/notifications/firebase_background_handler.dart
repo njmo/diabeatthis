@@ -3,8 +3,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../firebase_options.dart';
-import '../family_chat/notifications/family_chat_push.dart';
+import '../../core/firebase/initialize_family_firebase.dart';
+import '../../features/family_chat/notifications/family_chat_push.dart';
 import '../meal_advisor/notifications/meal_decision_push.dart';
 
 @pragma('vm:entry-point')
@@ -31,9 +31,7 @@ Future<void> routeFamilyFirebaseMessage(
   if (initialize != null) {
     await initialize();
   } else if (Firebase.apps.isEmpty) {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+    await initializeFamilyFirebase();
   }
   if (meal != null) {
     await meal(message);

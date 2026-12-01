@@ -69,8 +69,8 @@ class IngredientDetailsView extends HookWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (data.origin != null) ...[
-                  IngredientOriginBadge(origin: data.origin!),
+                if (controller.originLabel case final origin?) ...[
+                  IngredientOriginBadge(origin: origin),
                   const SizedBox(height: 16),
                 ],
                 if (!data.confidenceIsAssessed) ...[

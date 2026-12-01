@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../../common/app_mode/application_permissions.dart';
 import '../../../../../common/l10n/language.dart';
 import '../../../../../common/meal/open_meal_completion.dart';
 import '../../../../../common/meal_advisor/presentation/remote/child_meal_decision_meal_action.dart';
@@ -20,6 +21,9 @@ class MealPreviewActions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(permissionsProvider).canControlMeal) {
+      return const SizedBox.shrink();
+    }
     final status = meal.status;
     final canComplete =
         mealStatusesStartingEating.contains(status) ||

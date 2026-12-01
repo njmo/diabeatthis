@@ -7,7 +7,7 @@ import 'package:diabeatthis/common/ingredient_catalog/ingredient_identity.dart';
 import 'package:diabeatthis/common/ingredient_catalog/ingredient_search_item.dart';
 import 'package:diabeatthis/common/ingredient_catalog/local_ingredient_search_repository.dart';
 import 'package:diabeatthis/common/ingredient_catalog/unified_ingredient_search_use_case.dart';
-import 'package:diabeatthis/common/ingredient_catalog/widgets/ingredient_catalog_picker.dart';
+import 'package:diabeatthis/common/ingredient_catalog/widgets/ingredient_search_picker.dart';
 import 'package:diabeatthis/common/ingredient_catalog/widgets/ingredient_catalog_results.dart';
 import 'package:diabeatthis/common/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -171,7 +171,7 @@ void main() {
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: IngredientCatalogPicker(
+            body: IngredientSearchPicker(
               includeReferenceIngredients: includeReferences,
             ),
           ),

@@ -3,117 +3,93 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family_chat/application/confirm_family_treatment.dart';
-import 'package:diabeatthis/common/family_chat/application/family_treatment_consumption_recovery.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_remote.dart';
-import 'package:diabeatthis/common/family_chat/domain/family_treatment_authorization.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
+import 'package:diabeatthis/features/family_chat/application/family_treatment_consumption_recovery.dart';
+import 'package:diabeatthis/features/family_chat/application/use_cases/confirm_family_treatment.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/domain/family_treatment_authorization.dart';
+import 'package:diabeatthis/features/family_request/domain/family_request.dart';
+import 'package:diabeatthis/features/family_request/domain/family_request_database.dart';
 import 'package:diabeatthis/features/low_treatment/data/repositories/family_treatment_journal.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
-class _Api implements FamilyChatApi {
-  _Api(this.journal);
-  final FamilyTreatmentJournal journal;
-  FamilyTreatmentOperation? operation;
-  bool offline = false, failAck = false, completed = false;
-  bool enabled = true;
-  String role = 'child';
-  int lease = 60000;
-  int accountOffGeneration = 0, familyOffGeneration = 0;
-  double? returnedQuantity;
-  Future<void> Function()? afterClaim;
-  Future<void> Function()? beforeConfig;
-  Future<void> Function()? afterComplete;
-  final calls = <String>[];
-  final failingClaims = <String>{};
-  bool allowMultipleIntents = false;
-  final unavailableMessages = <String>{};
-  String? unavailableReason;
+class _RequestDatabase extends Fake implements FamilyRequestDatabase {
+  static const requestId = 'treatment_test_0001';
+  String? reservation;
+  int reserves = 0;
+  int finishes = 0;
+  int leaseMilliseconds = 60000;
+  double expectedQuantity = 2;
+  bool offline = true;
+  bool reserveOffline = false;
+  Future<void> Function()? beforeReserveReturns;
+  Future<void> Function()? beforeFinishReturns;
+  void Function(FamilyRequestChatDelivery)? verifyAuthorization;
+  final unavailableRequests = <String>{};
+  String expectedRequestId = requestId;
+
   @override
-  Future<Map<String, dynamic>> call(
-    String name,
-    Map<String, Object?> data, {
-    Future<bool> Function()? allowRequest,
+  Future<
+    ({TreatmentRequestDetails details, DateTime startedAt, DateTime expiresAt})
+  >
+  reserveTreatment(
+    FamilyRequestAddress address, {
+    required String operationId,
+    required double quantity,
+    required FamilyRequestChatDelivery authorization,
   }) async {
-    if (allowRequest != null && !await allowRequest()) {
-      throw const CallableFailure('cancelled');
+    reserves++;
+    reservation = operationId;
+    expect(address.familyId, 'family');
+    expect(quantity, expectedQuantity);
+    if (reserveOffline || unavailableRequests.contains(address.requestId)) {
+      throw StateError('Request temporarily unavailable');
     }
-    calls.add(name);
-    if (name == 'getFamilyChatConfig') {
-      await beforeConfig?.call();
-      // Proof is present before the first potentially networking operation.
-      final rows = await journal.db
-          .customSelect('SELECT claim_id FROM family_treatment_journal')
-          .get();
-      expect(rows, allowMultipleIntents ? isNotEmpty : hasLength(1));
-      if (offline) throw const CallableFailure('unavailable');
-      if (rows.length == 1) {
-        operation = await journal.get(
-          rows.single.read<String>('claim_id'),
-          'child',
-        );
-      }
-      return {
-        'uid': 'child',
-        'familyId': 'family',
-        'epoch': 'epoch',
-        'account': {'enabled': enabled, 'offGeneration': accountOffGeneration},
-        'policy': {'enabled': true, 'offGeneration': familyOffGeneration},
-        'members': [
-          {'uid': 'child', 'role': role},
-        ],
-      };
+    expect(address.requestId, expectedRequestId);
+    verifyAuthorization?.call(authorization);
+    await beforeReserveReturns?.call();
+    return (
+      details: const TreatmentRequestDetails(
+        foodName: 'Frozen product',
+        quantity: 1,
+        unit: 'portion',
+        carbohydrates: 4,
+      ),
+      startedAt: DateTime.fromMillisecondsSinceEpoch(1000),
+      expiresAt: DateTime.fromMillisecondsSinceEpoch(1000 + leaseMilliseconds),
+    );
+  }
+
+  @override
+  Future<void> finishTreatment(
+    FamilyRequestAddress address, {
+    required String operationId,
+    required double quantity,
+  }) async {
+    expect(operationId, reservation);
+    expect(quantity, expectedQuantity);
+    finishes++;
+    if (offline) throw StateError('Offline');
+    await beforeFinishReturns?.call();
+  }
+}
+
+class _PaginatedAcknowledgements extends Fake implements FamilyRequestDatabase {
+  final attempted = <String>[];
+
+  @override
+  Future<void> finishTreatment(
+    FamilyRequestAddress address, {
+    required String operationId,
+    required double quantity,
+  }) async {
+    expect(address.familyId, 'family');
+    expect(quantity, 2);
+    attempted.add(address.requestId);
+    if (address.requestId != 'acknowledgement_20') {
+      throw StateError('Request can no longer be finalized');
     }
-    if (name == 'claimFamilyChatTreatment') {
-      operation = await journal.find(
-        'child',
-        'family',
-        data['messageId'] as String,
-      );
-      if (unavailableMessages.contains(data['messageId'])) {
-        throw CallableFailure(
-          'rejected',
-          rejectionCode: 'not-found',
-          rejectionReason: unavailableReason,
-        );
-      }
-      expect(data['proof'], operation!.proof);
-      expect(data['quantity'], operation!.actualQuantity);
-      expect(
-        data['authorization'],
-        familyTreatmentAuthorizationJson(operation!.authorization!),
-      );
-      final quantity = returnedQuantity ?? data['quantity'] as double? ?? 2;
-      await afterClaim?.call();
-      return {
-        'claimId': operation!.claimId,
-        if (completed) 'completed': true,
-        'serverTime': 1000,
-        'executionUntil': 1000 + lease,
-        'treatment': {
-          'foodName': 'Frozen product',
-          'quantity': quantity,
-          'grams': quantity * 5,
-          'carbs': quantity * 4,
-        },
-      };
-    }
-    if (name == 'completeFamilyChatTreatment') {
-      if (failAck || failingClaims.contains(data['claimId'])) {
-        throw const CallableFailure('unavailable');
-      }
-      expect(
-        (await journal.get(data['claimId'] as String, 'child'))!.mealId,
-        isNotNull,
-      );
-      await afterComplete?.call();
-      return {'ok': true};
-    }
-    throw StateError(name);
   }
 }
 
@@ -121,28 +97,16 @@ void main() {
   late DatabaseImpl medical;
   late FamilyChatDatabase chat;
   late FamilyTreatmentJournal journal;
-  late _Api api;
   late ConfirmFamilyTreatment executor;
   String? uid;
   late bool patient;
   late int saves;
   Future<void> Function()? beforeClinical;
   FamilyTreatmentAuthorization? observedAuthorization;
-  Future<void> cacheParent(String id, {int generation = 0}) => chat
-      .saveMessage(jsonEncode(['child', 'family', 'epoch']), 'mom', {
-        'id': id,
-        'kind': 'lowTreatment',
-        'senderUid': 'mom',
-        'historyGeneration': generation,
-        'sentAt': 1000,
-        'sequence': 1,
-      })
-      .then((_) {});
   setUp(() async {
     medical = DatabaseImpl(NativeDatabase.memory());
     chat = FamilyChatDatabase(NativeDatabase.memory());
     journal = FamilyTreatmentJournal(medical);
-    api = _Api(journal);
     uid = 'child';
     patient = true;
     saves = 0;
@@ -157,11 +121,9 @@ void main() {
       jsonEncode(['child', 'family', 'epoch']),
       'stamp',
     );
-    await cacheParent('message');
     executor = ConfirmFamilyTreatment(
       chatDb: chat,
       journal: journal,
-      api: api,
       currentUid: () => uid,
       observedAuthorization: () => observedAuthorization,
       clinicalAuthorized: (_) async {
@@ -187,169 +149,143 @@ void main() {
     await medical.close();
   });
 
+  const sdkMessageId = 'request_${_RequestDatabase.requestId}';
+  ConfirmFamilyTreatment sdkExecutor(_RequestDatabase database) =>
+      ConfirmFamilyTreatment(
+        chatDb: chat,
+        journal: journal,
+        currentUid: () => uid,
+        clinicalAuthorized: executor.clinicalAuthorized,
+        save: executor.save,
+        observedAuthorization: () => observedAuthorization,
+        requestDatabase: database,
+      );
+
+  test('SDK request saves once and retries only its acknowledgement', () async {
+    final database = _RequestDatabase();
+    final sdk = ConfirmFamilyTreatment(
+      chatDb: chat,
+      journal: journal,
+      currentUid: () => uid,
+      clinicalAuthorized: executor.clinicalAuthorized,
+      save: executor.save,
+      observedAuthorization: () => observedAuthorization,
+      requestDatabase: database,
+    );
+    const messageId = 'request_${_RequestDatabase.requestId}';
+    final first = await sdk.confirm(messageId, actualQuantity: 2);
+    expect(first.mealId, isNotNull);
+    expect(first.acknowledged, false);
+    database.offline = false;
+    await recoverFamilyTreatmentAcknowledgements(
+      journal: journal,
+      currentUid: () => uid,
+      requestDatabase: database,
+    );
+    expect((await sdk.lookup(messageId))?.acknowledged, true);
+    expect(database.reserves, 1);
+    expect(saves, 1);
+  });
+
+  test(
+    'revoking access during a Firestore reservation prevents a local save',
+    () async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final database = _RequestDatabase()
+        ..beforeReserveReturns = () async {
+          entered.complete();
+          await release.future;
+        };
+      final sdk = ConfirmFamilyTreatment(
+        chatDb: chat,
+        journal: journal,
+        currentUid: () => uid,
+        clinicalAuthorized: executor.clinicalAuthorized,
+        save: executor.save,
+        observedAuthorization: () => observedAuthorization,
+        requestDatabase: database,
+      );
+      final confirmation = sdk.confirm(
+        'request_${_RequestDatabase.requestId}',
+        actualQuantity: 2,
+      );
+      final result = expectLater(confirmation, throwsStateError);
+      try {
+        await entered.future.timeout(const Duration(seconds: 5));
+        await chat.fence.revokeAccount('child');
+      } finally {
+        release.complete();
+      }
+      await result;
+      expect(saves, 0);
+      expect(await medical.select(medical.meal).get(), isEmpty);
+    },
+  );
+
   test(
     'an explicit confirmation saves once, duplicate callbacks reuse the journal',
     () async {
-      final first = await executor.confirm('message');
-      final second = await executor.confirm('message');
+      final database = _RequestDatabase()..offline = false;
+      final sdk = sdkExecutor(database);
+      final first = await sdk.confirm(sdkMessageId, actualQuantity: 2);
+      final second = await sdk.confirm(sdkMessageId, actualQuantity: 2);
       expect(first, second);
       expect(first.acknowledged, true);
       expect(saves, 1);
-      expect(
-        api.calls.where((name) => name == 'claimFamilyChatTreatment'),
-        hasLength(1),
-      );
+      expect(database.reserves, 1);
+      expect(database.finishes, 1);
       expect(await medical.select(medical.meal).get(), hasLength(1));
     },
   );
-  for (final recovery in [false, true]) {
-    for (final transition in [
-      'off',
-      'off-on',
-      'account',
-      'history-clear',
-      'history-clear-during-authorization',
-      'off-on-during-authorization',
-    ]) {
-      test(
-        'claim after held identity respects $transition (recovery=$recovery)',
-        () async {
-          if (recovery) {
-            api.offline = true;
-            await expectLater(
-              executor.confirm('message'),
-              throwsA(isA<CallableFailure>()),
-            );
-            api.offline = false;
-          }
-          final entered = Completer<void>();
-          final release = Completer<void>();
-          final authorized = Completer<void>();
-          final releaseAuthorization = Completer<void>();
-          var holdClaim = false;
-          final requests = <String>[];
-          final client = MockClient((request) async {
-            final operation = request.url.pathSegments.last;
-            requests.add(operation);
-            final data = Map<String, Object?>.from(
-              (jsonDecode(request.body) as Map)['data'] as Map,
-            );
-            final result = await api.call(operation, data);
-            if (operation == 'getFamilyChatConfig') holdClaim = true;
-            return http.Response(jsonEncode({'result': result}), 200);
-          });
-          addTearDown(client.close);
-          final remote = FamilyChatRemote(
-            AuthenticatedCallableTransport(
-              client: client,
-              projectId: 'test-project',
-              identity: () async {
-                if (holdClaim) {
-                  entered.complete();
-                  await release.future;
-                }
-                return const CallableIdentity('child', 'token', 'app-check');
-              },
-              currentUid: () => uid,
-            ),
-            'child',
-          );
-          final guarded = ConfirmFamilyTreatment(
-            chatDb: chat,
-            journal: journal,
-            api: remote,
-            currentUid: () => uid,
-            clinicalAuthorized: executor.clinicalAuthorized,
-            observedAuthorization: () => observedAuthorization,
-            save: executor.save,
-          );
-          final pending = guarded.confirm('message', recovery: recovery);
-          final failure = expectLater(pending, throwsA(isA<CallableFailure>()));
-          try {
-            await entered.future;
-            expect(requests, ['getFamilyChatConfig']);
-            final scope = jsonEncode(['child', 'family', 'epoch']);
-            if (transition.endsWith('-during-authorization')) {
-              beforeClinical = () async {
-                authorized.complete();
-                await releaseAuthorization.future;
-              };
-              release.complete();
-              await authorized.future;
-            }
-            switch (transition) {
-              case 'off':
-                await chat.fence.revokeAccount('child');
-              case 'off-on':
-              case 'off-on-during-authorization':
-                final token = await chat.fence.revokeAccount('child');
-                await chat.deactivateChat();
-                expect(
-                  await chat.fence.clearAccountRevocation('child', token),
-                  true,
-                );
-                await chat.activateChat('child', scope, 'new-stamp');
-              case 'account':
-                uid = 'other';
-              case 'history-clear':
-              case 'history-clear-during-authorization':
-                await chat.beginHistoryClear(scope, 0, 'clear');
-            }
-          } finally {
-            if (!release.isCompleted) release.complete();
-            releaseAuthorization.complete();
-          }
-          await failure;
-          expect(
-            requests.where((name) => name == 'claimFamilyChatTreatment'),
-            isEmpty,
-          );
-          expect(saves, 0);
-          expect(await medical.select(medical.meal).get(), isEmpty);
-        },
-      );
-    }
-  }
   test(
-    'an old button without its cached source cannot create a new claim',
+    'a retired chat message ID cannot reserve a treatment request',
     () async {
       await chat.customStatement('DELETE FROM chat_messages');
-      await expectLater(executor.confirm('message'), throwsStateError);
-      expect(api.calls, isEmpty);
+      final database = _RequestDatabase();
+      final sdk = sdkExecutor(database);
+      await expectLater(
+        sdk.confirm('message', actualQuantity: 2),
+        throwsArgumentError,
+      );
+      expect(database.reserves, 0);
       expect(saves, 0);
     },
   );
   test(
     'clearing history after an issued lease does not lose its clinical ACK',
     () async {
-      api.afterClaim = () async {
-        await chat.beginHistoryClear(
-          jsonEncode(['child', 'family', 'epoch']),
-          0,
-          'clear',
-        );
-      };
-      final result = await executor.confirm('message');
+      final database = _RequestDatabase()
+        ..offline = false
+        ..beforeReserveReturns = () async {
+          await chat.beginHistoryClear(
+            jsonEncode(['child', 'family', 'epoch']),
+            0,
+            'clear',
+          );
+        };
+      final result = await sdkExecutor(
+        database,
+      ).confirm(sdkMessageId, actualQuantity: 2);
       expect(result.acknowledged, true);
       expect(saves, 1);
-      expect(api.calls, [
-        'getFamilyChatConfig',
-        'claimFamilyChatTreatment',
-        'completeFamilyChatTreatment',
-      ]);
+      expect(database.reserves, 1);
+      expect(database.finishes, 1);
     },
   );
   test(
-    'one automatic worker stops before the clinical save when OFF completes during a held claim',
+    'one automatic worker stops before the clinical save when OFF completes during a held reservation',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()..reserveOffline = true;
+      final sdk = sdkExecutor(database);
       await expectLater(
-        executor.confirm('message'),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
       );
-      api.offline = false;
+      database.reserveOffline = false;
+      final priorAttempts = database.reserves;
       final entered = Completer<void>(), release = Completer<void>();
-      api.afterClaim = () async {
+      database.beforeReserveReturns = () async {
         entered.complete();
         await release.future;
       };
@@ -357,95 +293,101 @@ void main() {
       final worker = FamilyTreatmentConsumptionWorker(
         ready: () => admitted,
         recover: () => recoverFamilyTreatmentConsumptions(
-          executor: executor,
+          executor: sdk,
           admitted: () => admitted,
         ),
       );
       addTearDown(worker.dispose);
       final pending = worker.pump();
-      await entered.future;
-      for (var index = 0; index < 100; index++) {
-        unawaited(worker.pump());
+      try {
+        await entered.future.timeout(const Duration(seconds: 5));
+        for (var index = 0; index < 100; index++) {
+          unawaited(worker.pump());
+        }
+        admitted = false;
+        await chat.fence.revokeAccount('child');
+        await journal.cancelUnapplied('child');
+      } finally {
+        release.complete();
       }
-      admitted = false;
-      await chat.fence.revokeAccount('child');
-      await journal.cancelUnapplied('child');
-      release.complete();
       await pending;
       expect(saves, 0);
+      expect(database.reserves, priorAttempts + 1);
+      expect(database.finishes, 0);
       expect(
-        api.calls.where((value) => value == 'claimFamilyChatTreatment'),
-        hasLength(1),
-      );
-      expect(
-        (await journal.find('child', 'family', 'message'))!.cancelled,
+        (await journal.find('child', 'family', sdkMessageId))!.cancelled,
         true,
       );
     },
   );
 
   test(
-    'UID change during automatic config fetch cannot advance to claim or save',
+    'UID change during automatic SDK reservation prevents save and acknowledgement',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()..reserveOffline = true;
+      final sdk = sdkExecutor(database);
       await expectLater(
-        executor.confirm('message'),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
       );
-      api.offline = false;
+      database.reserveOffline = false;
       final entered = Completer<void>(), release = Completer<void>();
-      api.beforeConfig = () async {
+      database.beforeReserveReturns = () async {
         entered.complete();
         await release.future;
       };
       final pending = recoverFamilyTreatmentConsumptions(
-        executor: executor,
+        executor: sdk,
         admitted: () => uid == 'child',
       );
-      await entered.future;
-      uid = 'other';
-      release.complete();
+      try {
+        await entered.future.timeout(const Duration(seconds: 5));
+        uid = 'other';
+      } finally {
+        release.complete();
+      }
       await pending;
       expect(saves, 0);
-      expect(
-        api.calls.where((value) => value == 'claimFamilyChatTreatment'),
-        isEmpty,
-      );
+      expect(database.finishes, 0);
     },
   );
 
   test(
     'manual and automatic retries share the existing medical transaction and save only once',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()
+        ..reserveOffline = true
+        ..offline = false;
+      final sdk = sdkExecutor(database);
       await expectLater(
-        executor.confirm('message'),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
       );
-      api.offline = false;
+      database.reserveOffline = false;
       await Future.wait([
-        executor.confirm('message'),
-        recoverFamilyTreatmentConsumptions(
-          executor: executor,
-          admitted: () => true,
-        ),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        recoverFamilyTreatmentConsumptions(executor: sdk, admitted: () => true),
       ]);
       expect(saves, 1);
+      expect((await sdk.lookup(sdkMessageId))?.acknowledged, true);
       expect(await medical.select(medical.meal).get(), hasLength(1));
     },
   );
 
   test(
-    'background during a held automatic claim prevents save without revoking consent and resume retries once',
+    'background during a held reservation defers saving until foreground resumes',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()
+        ..reserveOffline = true
+        ..offline = false;
+      final sdk = sdkExecutor(database);
       await expectLater(
-        executor.confirm('message'),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
       );
-      api.offline = false;
+      database.reserveOffline = false;
       final entered = Completer<void>(), release = Completer<void>();
-      api.afterClaim = () async {
+      database.beforeReserveReturns = () async {
         entered.complete();
         await release.future;
       };
@@ -454,15 +396,18 @@ void main() {
         ready: () => foreground,
         elapsedMilliseconds: () => elapsed,
         recover: () => recoverFamilyTreatmentConsumptions(
-          executor: executor,
+          executor: sdk,
           admitted: () => foreground,
         ),
       );
       addTearDown(worker.dispose);
       final pending = worker.pump();
-      await entered.future;
-      foreground = false;
-      release.complete();
+      try {
+        await entered.future.timeout(const Duration(seconds: 5));
+        foreground = false;
+      } finally {
+        release.complete();
+      }
       await pending;
       expect(
         (await chat.activeChat())['enabled'],
@@ -470,34 +415,35 @@ void main() {
       ); // No OFF/fence transition.
       expect(saves, 0);
       expect(
-        (await journal.find('child', 'family', 'message'))!.cancelled,
+        (await journal.find('child', 'family', sdkMessageId))!.cancelled,
         false,
       );
       foreground = true;
       elapsed = 30000;
-      api.afterClaim = null;
+      database.beforeReserveReturns = null;
       await worker.pump();
       expect(saves, 1);
+      expect(database.finishes, 1);
     },
   );
 
   test(
     'automatic foreground loss inside the clinical writer rolls back its tentative meal',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()..reserveOffline = true;
       await expectLater(
-        executor.confirm('message'),
-        throwsA(isA<CallableFailure>()),
+        sdkExecutor(database).confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
       );
-      api.offline = false;
+      database.reserveOffline = false;
       var foreground = true;
       final original = executor;
       executor = ConfirmFamilyTreatment(
         chatDb: chat,
         journal: journal,
-        api: api,
         currentUid: () => uid,
         clinicalAuthorized: original.clinicalAuthorized,
+        requestDatabase: database,
         save: (snapshot, confirmedAt) async {
           final meal = await original.save(snapshot, confirmedAt);
           foreground = false;
@@ -510,83 +456,86 @@ void main() {
       );
       expect(await medical.select(medical.meal).get(), isEmpty);
       expect(
-        (await journal.find('child', 'family', 'message'))!.mealId,
+        (await journal.find('child', 'family', sdkMessageId))!.mealId,
         isNull,
       );
     },
   );
 
-  for (final reason in [
-    'consumption-request-expired',
-    'consumption-request-unavailable',
-  ]) {
-    test(
-      'automatic recovery cancels a definitively unavailable source: $reason',
-      () async {
-        api.offline = true;
-        await expectLater(
-          executor.confirm('message'),
-          throwsA(isA<CallableFailure>()),
-        );
-        api.offline = false;
-        api.unavailableReason = reason;
-        api.unavailableMessages.add('message');
-        await recoverFamilyTreatmentConsumptions(
-          executor: executor,
-          admitted: () => true,
-        );
-        expect(saves, 0);
-        expect(
-          (await journal.find('child', 'family', 'message'))!.cancelled,
-          true,
-        );
-        final calls = api.calls.length;
-        await recoverFamilyTreatmentConsumptions(
-          executor: executor,
-          admitted: () => true,
-        );
-        expect(api.calls.length, calls);
-      },
-    );
-  }
+  test(
+    'recovery cancels a closed SDK request and does not reserve it again',
+    () async {
+      final database = _RequestDatabase()..reserveOffline = true;
+      final sdk = sdkExecutor(database);
+      await expectLater(
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
+      );
+      database
+        ..reserveOffline = false
+        ..beforeReserveReturns = () async =>
+            throw const TreatmentRequestClosed();
+      await recoverFamilyTreatmentConsumptions(
+        executor: sdk,
+        admitted: () => true,
+      );
+      expect(saves, 0);
+      expect(
+        (await journal.find('child', 'family', sdkMessageId))!.cancelled,
+        true,
+      );
+      final reserves = database.reserves;
+      await recoverFamilyTreatmentConsumptions(
+        executor: sdk,
+        admitted: () => true,
+      );
+      expect(database.reserves, reserves);
+    },
+  );
 
   test('recovery cannot invent or authorize a missing intent', () async {
+    final database = _RequestDatabase();
+    final sdk = sdkExecutor(database);
     observedAuthorization = (
       epoch: 'epoch',
       accountOffGeneration: 0,
       familyOffGeneration: 0,
     );
     await expectLater(
-      executor.confirm('missing', recovery: true),
+      sdk.confirm(sdkMessageId, recovery: true),
       throwsA(isA<CallableFailure>()),
     );
-    expect(api.calls, isEmpty);
-    expect(await journal.find('child', 'family', 'missing'), isNull);
+    expect(database.reserves, 0);
+    expect(await journal.find('child', 'family', sdkMessageId), isNull);
     expect(saves, 0);
   });
 
   test(
     'automatic recovery replays a durable explicit offline quantity once without new UI consent',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()
+        ..expectedQuantity = 1.5
+        ..reserveOffline = true
+        ..offline = false;
+      final sdk = sdkExecutor(database);
       await expectLater(
-        executor.confirm('message', actualQuantity: 1.5),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(sdkMessageId, actualQuantity: 1.5),
+        throwsStateError,
       );
-      final before = await journal.find('child', 'family', 'message');
+      final before = await journal.find('child', 'family', sdkMessageId);
       expect(before!.mealId, isNull);
-      api.offline = false;
+      database.reserveOffline = false;
       observedAuthorization =
           null; // A restarted executor has no displayed UI action.
       await recoverFamilyTreatmentConsumptions(
-        executor: executor,
+        executor: sdk,
         admitted: () => true,
       );
       await recoverFamilyTreatmentConsumptions(
-        executor: executor,
+        executor: sdk,
         admitted: () => true,
       );
-      final after = await journal.find('child', 'family', 'message');
+      final after = await journal.find('child', 'family', sdkMessageId);
       expect(saves, 1);
       expect(after!.mealId, isNotNull);
       expect(after.proof, before.proof);
@@ -598,13 +547,14 @@ void main() {
   test(
     'automatic recovery never creates an intent just from entering the chat',
     () async {
+      final database = _RequestDatabase();
       await recoverFamilyTreatmentConsumptions(
-        executor: executor,
+        executor: sdkExecutor(database),
         admitted: () => true,
       );
-      expect(api.calls, isEmpty);
+      expect(database.reserves, 0);
       expect(saves, 0);
-      expect(await journal.find('child', 'family', 'message'), isNull);
+      expect(await journal.find('child', 'family', sdkMessageId), isNull);
     },
   );
 
@@ -618,38 +568,41 @@ void main() {
       final file = File('${directory.path}/clinical.sqlite');
       final save = executor.save;
       final clinicalAuthorized = executor.clinicalAuthorized;
+      final database = _RequestDatabase()
+        ..reserveOffline = true
+        ..offline = false
+        ..expectedQuantity = 1.5;
       Future<void> reopen() async {
         await medical.close();
         medical = DatabaseImpl(NativeDatabase(file));
         journal = FamilyTreatmentJournal(medical);
-        api = _Api(journal);
         executor = ConfirmFamilyTreatment(
           chatDb: chat,
           journal: journal,
-          api: api,
           currentUid: () => uid,
           clinicalAuthorized: clinicalAuthorized,
           save: save,
+          requestDatabase: database,
         );
       }
 
       await reopen();
-      api.offline = true;
       await expectLater(
         executor.confirm(
-          'message',
+          sdkMessageId,
           actualQuantity: 1.5,
           acceptedAuthorization: observedAuthorization,
         ),
-        throwsA(isA<CallableFailure>()),
+        throwsStateError,
       );
-      final before = await journal.find('child', 'family', 'message');
+      final before = await journal.find('child', 'family', sdkMessageId);
+      database.reserveOffline = false;
       await reopen();
       await recoverFamilyTreatmentConsumptions(
         executor: executor,
         admitted: () => true,
       );
-      final after = await journal.find('child', 'family', 'message');
+      final after = await journal.find('child', 'family', sdkMessageId);
       expect(after!.proof, before!.proof);
       expect(after.actualQuantity, 1.5);
       expect(after.confirmedAt, before.confirmedAt);
@@ -659,27 +612,28 @@ void main() {
   );
 
   test(
-    'temporary sender OFF represented by not-found keeps the exact intention retryable',
+    'a temporary reservation failure keeps the exact intention retryable',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()
+        ..reserveOffline = true
+        ..offline = false;
+      final sdk = sdkExecutor(database);
       await expectLater(
-        executor.confirm('message'),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
       );
-      api.offline = false;
-      api.unavailableMessages.add('message');
       await recoverFamilyTreatmentConsumptions(
-        executor: executor,
+        executor: sdk,
         admitted: () => true,
       );
       expect(saves, 0);
       expect(
-        (await journal.find('child', 'family', 'message'))!.cancelled,
+        (await journal.find('child', 'family', sdkMessageId))!.cancelled,
         false,
       );
-      api.unavailableMessages.clear();
+      database.reserveOffline = false;
       await recoverFamilyTreatmentConsumptions(
-        executor: executor,
+        executor: sdk,
         admitted: () => true,
       );
       expect(saves, 1);
@@ -689,36 +643,45 @@ void main() {
   test(
     'persisted fair order reaches a newer consent behind twenty inaccessible requests',
     () async {
-      api.allowMultipleIntents = true;
+      String requestId(int index) =>
+          'recovery_queue_${index.toString().padLeft(2, '0')}';
+      final database = _RequestDatabase()
+        ..expectedRequestId = requestId(20)
+        ..offline = false;
+      final sdk = sdkExecutor(database);
       final installation = await chat.fence.nextRegistration();
       for (var index = 0; index < 21; index++) {
-        final id = 'message$index';
-        await cacheParent(id);
+        final id = requestId(index);
         await journal.prepare(
           uid: 'child',
           familyId: 'family',
-          messageId: id,
+          messageId: 'request_$id',
           installationId: installation['installationId'] as String,
           proof: 'proof-$index',
           confirmedAt: 1000 + index,
+          actualQuantity: 2,
           authorization: observedAuthorization,
         );
-        if (index < 20) api.unavailableMessages.add(id);
+        if (index < 20) database.unavailableRequests.add(id);
       }
       for (var index = 0; index < 4; index++) {
         await recoverFamilyTreatmentConsumptions(
-          executor: executor,
+          executor: sdk,
           admitted: () => true,
         );
         expect(saves, 0);
       }
       await recoverFamilyTreatmentConsumptions(
-        executor: executor,
+        executor: sdk,
         admitted: () => true,
       );
       expect(saves, 1);
       expect(
-        (await journal.find('child', 'family', 'message20'))!.mealId,
+        (await journal.find(
+          'child',
+          'family',
+          'request_${requestId(20)}',
+        ))!.mealId,
         isNotNull,
       );
     },
@@ -727,34 +690,43 @@ void main() {
   test(
     'OFF to ON invalidates pending automatic consumption while committed ACK remains separate',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()..reserveOffline = true;
+      final sdk = sdkExecutor(database);
       await expectLater(
-        executor.confirm('message'),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
       );
-      api.offline = false;
-      api.accountOffGeneration++;
+      await chat.deactivateChat();
+      await journal.cancelUnapplied('child');
+      await chat.activateChat(
+        'child',
+        jsonEncode(['child', 'family', 'epoch']),
+        'new-stamp',
+      );
+      database.reserveOffline = false;
       await recoverFamilyTreatmentConsumptions(
-        executor: executor,
+        executor: sdk,
         admitted: () => true,
       );
       expect(saves, 0);
       expect(
-        (await journal.find('child', 'family', 'message'))!.cancelled,
+        (await journal.find('child', 'family', sdkMessageId))!.cancelled,
         true,
       );
+      expect(database.reserves, 1);
     },
   );
 
   test(
     'automatic recovery captures guard stamp and refuses a replacement scope during patient verification',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()..reserveOffline = true;
+      final sdk = sdkExecutor(database);
       await expectLater(
-        executor.confirm('message'),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
       );
-      api.offline = false;
+      database.reserveOffline = false;
       beforeClinical = () async {
         beforeClinical = null;
         await chat.activateChat(
@@ -763,25 +735,28 @@ void main() {
           'new-stamp',
         );
       };
-      final calls = api.calls.length;
+      final reserves = database.reserves;
       await recoverFamilyTreatmentConsumptions(
-        executor: executor,
+        executor: sdk,
         admitted: () => true,
       );
-      expect(api.calls.length, calls);
+      expect(database.reserves, reserves);
       expect(saves, 0);
     },
   );
   test(
     'legacy unversioned intent remains blocked without rewriting consent',
     () async {
+      final database = _RequestDatabase();
+      final sdk = sdkExecutor(database);
       final installation = await chat.fence.nextRegistration();
       await journal.prepare(
         uid: 'child',
         familyId: 'family',
-        messageId: 'message',
+        messageId: sdkMessageId,
         installationId: installation['installationId'] as String,
         proof: 'proof',
+        actualQuantity: 2,
       );
       observedAuthorization = (
         epoch: 'epoch',
@@ -789,19 +764,19 @@ void main() {
         familyOffGeneration: 0,
       );
       await expectLater(
-        executor.confirm('message', recovery: true),
+        sdk.confirm(sdkMessageId, recovery: true, actualQuantity: 2),
         throwsA(isA<CallableFailure>()),
       );
-      expect(api.calls, isEmpty);
+      expect(database.reserves, 0);
       expect(
-        (await journal.find('child', 'family', 'message'))!.authorization,
+        (await journal.find('child', 'family', sdkMessageId))!.authorization,
         isNull,
       );
       await expectLater(
-        executor.confirm('message'),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
         throwsA(isA<CallableFailure>()),
       );
-      expect(api.calls, isEmpty);
+      expect(database.reserves, 0);
       expect(saves, 0);
     },
   );
@@ -809,73 +784,93 @@ void main() {
     'a tap before an in-flight OFF→ON cannot bind the newer consent',
     () async {
       final entered = Completer<void>(), gate = Completer<void>();
-      api.beforeConfig = () {
+      final database = _RequestDatabase();
+      beforeClinical = () {
         entered.complete();
         return gate.future;
       };
-      final confirmation = executor.confirm('message');
-      await entered.future;
-      api.accountOffGeneration = 1;
-      gate.complete();
-      await expectLater(confirmation, throwsA(isA<CallableFailure>()));
-      expect(
-        (await journal.find(
+      final confirmation = expectLater(
+        sdkExecutor(database).confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
+      );
+      try {
+        await entered.future.timeout(const Duration(seconds: 5));
+        await chat.deactivateChat();
+        await chat.activateChat(
           'child',
-          'family',
-          'message',
-        ))!.authorization!.accountOffGeneration,
-        0,
-      );
-      expect(
-        api.calls.where((name) => name == 'claimFamilyChatTreatment'),
-        isEmpty,
-      );
+          jsonEncode(['child', 'family', 'epoch']),
+          'new-stamp',
+        );
+      } finally {
+        gate.complete();
+      }
+      await confirmation;
+      expect(database.reserves, 0);
       expect(saves, 0);
     },
   );
   test(
     'missing displayed authorization cannot create a new clinical intent',
     () async {
+      final database = _RequestDatabase();
+      final sdk = sdkExecutor(database);
       observedAuthorization = null;
       await expectLater(
-        executor.confirm('message'),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
         throwsA(isA<CallableFailure>()),
       );
-      expect(await journal.find('child', 'family', 'message'), isNull);
-      expect(api.calls, isEmpty);
+      expect(await journal.find('child', 'family', sdkMessageId), isNull);
+      expect(database.reserves, 0);
       expect(saves, 0);
     },
   );
   test(
     'displayed consent is captured before medical authorization awaits',
     () async {
+      const messageId = 'request_${_RequestDatabase.requestId}';
+      final database = _RequestDatabase()
+        ..verifyAuthorization = (authorization) {
+          expect(authorization.accountOffGeneration, 0);
+          if (authorization.accountOffGeneration !=
+              observedAuthorization?.accountOffGeneration) {
+            throw StateError('Request consent changed');
+          }
+        };
+      final sdk = ConfirmFamilyTreatment(
+        chatDb: chat,
+        journal: journal,
+        currentUid: () => uid,
+        clinicalAuthorized: executor.clinicalAuthorized,
+        save: executor.save,
+        observedAuthorization: () => observedAuthorization,
+        requestDatabase: database,
+      );
       final entered = Completer<void>(), gate = Completer<void>();
       beforeClinical = () {
         if (!entered.isCompleted) entered.complete();
         return gate.future;
       };
-      final confirmation = executor.confirm('message');
+      final confirmation = expectLater(
+        sdk.confirm(messageId, actualQuantity: 2),
+        throwsStateError,
+      );
       await entered.future;
       observedAuthorization = (
         epoch: 'epoch',
         accountOffGeneration: 1,
         familyOffGeneration: 0,
       );
-      api.accountOffGeneration = 1;
       gate.complete();
-      await expectLater(confirmation, throwsA(isA<CallableFailure>()));
+      await confirmation;
       expect(
         (await journal.find(
           'child',
           'family',
-          'message',
+          messageId,
         ))!.authorization!.accountOffGeneration,
         0,
       );
-      expect(
-        api.calls.where((name) => name == 'claimFamilyChatTreatment'),
-        isEmpty,
-      );
+      expect(database.reserves, 1);
       expect(saves, 0);
     },
   );
@@ -885,13 +880,16 @@ void main() {
     'family_off_generation',
   ]) {
     test('partially populated consent is never replaced: $partial', () async {
+      final database = _RequestDatabase();
+      const messageId = 'request_${_RequestDatabase.requestId}';
       final installation = await chat.fence.nextRegistration();
       await journal.prepare(
         uid: 'child',
         familyId: 'family',
-        messageId: 'message',
+        messageId: messageId,
         installationId: installation['installationId'] as String,
         proof: 'proof',
+        actualQuantity: 2,
       );
       final value = partial == 'authorization_epoch' ? 'old' : 7;
       await medical.customStatement(
@@ -899,57 +897,77 @@ void main() {
         [value],
       );
       await expectLater(
-        executor.confirm('message'),
+        sdkExecutor(database).confirm(messageId, actualQuantity: 2),
         throwsA(isA<CallableFailure>()),
       );
       final row = await medical
           .customSelect('SELECT $partial FROM family_treatment_journal')
           .getSingle();
       expect(row.data[partial], value);
-      expect(api.calls, isEmpty);
+      expect(database.reserves, 0);
       expect(saves, 0);
     });
   }
   for (final revoke in ['account', 'family', 'unchanged']) {
     test(
-      'observed consent is durable before HTTP and immutable during recovery: $revoke',
+      'observed consent is durable before SDK reservation and immutable during recovery: $revoke',
       () async {
+        const messageId = 'request_${_RequestDatabase.requestId}';
         observedAuthorization = (
           epoch: 'epoch',
           accountOffGeneration: 0,
           familyOffGeneration: 0,
         );
-        api.offline = true;
-        await expectLater(
-          executor.confirm('message'),
-          throwsA(isA<CallableFailure>()),
+        final database = _RequestDatabase()
+          ..reserveOffline = true
+          ..verifyAuthorization = (authorization) {
+            if (authorization.accountOffGeneration !=
+                    observedAuthorization?.accountOffGeneration ||
+                authorization.familyOffGeneration !=
+                    observedAuthorization?.familyOffGeneration) {
+              throw StateError('Request consent changed');
+            }
+          };
+        ConfirmFamilyTreatment sdk() => ConfirmFamilyTreatment(
+          chatDb: chat,
+          journal: journal,
+          currentUid: () => uid,
+          clinicalAuthorized: executor.clinicalAuthorized,
+          save: executor.save,
+          observedAuthorization: () => observedAuthorization,
+          requestDatabase: database,
         );
-        final operation = await journal.find('child', 'family', 'message');
+        await expectLater(
+          sdk().confirm(messageId, actualQuantity: 2),
+          throwsStateError,
+        );
+        final operation = await journal.find('child', 'family', messageId);
         expect(operation!.authorization, observedAuthorization);
-        api.offline = false;
-        if (revoke == 'account') api.accountOffGeneration = 1;
-        if (revoke == 'family') api.familyOffGeneration = 1;
+        expect(saves, 0);
+        database.reserveOffline = false;
+        database.offline = false;
         observedAuthorization = (
           epoch: 'epoch',
-          accountOffGeneration: api.accountOffGeneration,
-          familyOffGeneration: api.familyOffGeneration,
+          accountOffGeneration: revoke == 'account' ? 1 : 0,
+          familyOffGeneration: revoke == 'family' ? 1 : 0,
         );
         if (revoke == 'unchanged') {
-          await executor.confirm('message', recovery: true);
+          final result = await sdk().confirm(
+            messageId,
+            actualQuantity: 2,
+            recovery: true,
+          );
+          expect(result.acknowledged, true);
           expect(saves, 1);
         } else {
           await expectLater(
-            executor.confirm('message', recovery: true),
-            throwsA(isA<CallableFailure>()),
-          );
-          expect(
-            api.calls.where((name) => name == 'claimFamilyChatTreatment'),
-            isEmpty,
+            sdk().confirm(messageId, actualQuantity: 2, recovery: true),
+            throwsStateError,
           );
           expect(saves, 0);
         }
         expect(
-          (await journal.find('child', 'family', 'message'))!.authorization,
+          (await journal.find('child', 'family', messageId))!.authorization,
           operation.authorization,
         );
       },
@@ -958,42 +976,64 @@ void main() {
   test(
     'offline intent is durable, produces no clinical effect and uses the same proof after retry',
     () async {
-      api.offline = true;
+      const messageId = 'request_${_RequestDatabase.requestId}';
+      final database = _RequestDatabase()..reserveOffline = true;
+      final sdk = ConfirmFamilyTreatment(
+        chatDb: chat,
+        journal: journal,
+        currentUid: () => uid,
+        clinicalAuthorized: executor.clinicalAuthorized,
+        save: executor.save,
+        observedAuthorization: () => observedAuthorization,
+        requestDatabase: database,
+      );
       await expectLater(
-        executor.confirm('message'),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(messageId, actualQuantity: 2),
+        throwsStateError,
       );
       expect(saves, 0);
-      final rows = await medical
-          .customSelect('SELECT proof FROM family_treatment_journal')
-          .get();
-      final proof = rows.single.read<String>('proof');
-      api.offline = false;
-      await executor.confirm('message');
-      expect(api.operation!.proof, proof);
+      final operation = (await journal.find('child', 'family', messageId))!;
+      final reservation = database.reservation;
+      expect(reservation, isNotNull);
+      database.reserveOffline = false;
+      database.offline = false;
+      await sdk.confirm(messageId, actualQuantity: 2);
+      expect(database.reservation, reservation);
+      expect(
+        (await journal.find('child', 'family', messageId))!.proof,
+        operation.proof,
+      );
       expect(saves, 1);
     },
   );
   test(
     'lost ACK retries only finalization even after the chat guard is disabled',
     () async {
-      api.failAck = true;
-      final result = await executor.confirm('message');
+      const messageId = 'request_${_RequestDatabase.requestId}';
+      final database = _RequestDatabase();
+      final sdk = ConfirmFamilyTreatment(
+        chatDb: chat,
+        journal: journal,
+        currentUid: () => uid,
+        clinicalAuthorized: executor.clinicalAuthorized,
+        save: executor.save,
+        observedAuthorization: () => observedAuthorization,
+        requestDatabase: database,
+      );
+      final result = await sdk.confirm(messageId, actualQuantity: 2);
       expect(result.mealId, isNotNull);
       expect(result.acknowledged, false);
       await chat.deactivateChat();
       await journal.cancelUnapplied('child');
-      expect(
-        (await journal.find('child', 'family', 'message'))!.cancelled,
-        false,
-      );
-      api.failAck = false;
-      api.calls.clear();
-      expect(await executor.finish(api.operation!), true);
-      expect(api.calls, ['completeFamilyChatTreatment']);
+      final operation = (await journal.find('child', 'family', messageId))!;
+      expect(operation.cancelled, false);
+      database.offline = false;
+      expect(await sdk.finish(operation), true);
+      expect(database.reserves, 1);
+      expect(database.finishes, 2);
       expect(saves, 1);
       expect(
-        (await journal.get(api.operation!.claimId, 'child'))!.acknowledged,
+        (await journal.get(operation.claimId, 'child'))!.acknowledged,
         true,
       );
     },
@@ -1001,36 +1041,41 @@ void main() {
   test(
     'local OFF cancels only unapplied intents and cannot be undone by ON',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()..reserveOffline = true;
+      final sdk = sdkExecutor(database);
       await expectLater(
-        executor.confirm('message'),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
       );
       await journal.cancelUnapplied('other');
       expect(
-        (await journal.find('child', 'family', 'message'))!.cancelled,
+        (await journal.find('child', 'family', sdkMessageId))!.cancelled,
         false,
       );
       await journal.cancelUnapplied('child');
-      api.offline = false;
-      api.calls.clear();
+      database.reserveOffline = false;
       await expectLater(
-        executor.confirm('message'),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
         throwsA(isA<CallableFailure>()),
       );
       await expectLater(
-        executor.confirm('message', recovery: true),
+        sdk.confirm(sdkMessageId, actualQuantity: 2, recovery: true),
         throwsA(isA<CallableFailure>()),
       );
-      expect(api.calls, isEmpty);
+      expect(database.reserves, 1);
       expect(saves, 0);
     },
   );
   test(
-    'cancellation after claim but before clinical transaction prevents the effect',
+    'cancellation after reservation but before clinical transaction prevents the effect',
     () async {
-      api.afterClaim = () => journal.cancelUnapplied('child');
-      await expectLater(executor.confirm('message'), throwsStateError);
+      final database = _RequestDatabase()
+        ..beforeReserveReturns = () => journal.cancelUnapplied('child');
+      await expectLater(
+        sdkExecutor(database).confirm(sdkMessageId, actualQuantity: 2),
+        throwsStateError,
+      );
+      expect(database.reserves, 1);
       expect(saves, 0);
       expect(await medical.select(medical.meal).get(), isEmpty);
     },
@@ -1038,175 +1083,229 @@ void main() {
   test(
     'actual quantity requires an explicit matching retry after offline preparation',
     () async {
-      api.offline = true;
+      final database = _RequestDatabase()
+        ..reserveOffline = true
+        ..expectedQuantity = 1.5;
+      final sdk = sdkExecutor(database);
       await expectLater(
-        executor.confirm('message', actualQuantity: 1.5),
-        throwsA(isA<CallableFailure>()),
+        sdk.confirm(sdkMessageId, actualQuantity: 1.5),
+        throwsStateError,
       );
-      final operation = await journal.find('child', 'family', 'message');
+      final operation = await journal.find('child', 'family', sdkMessageId);
       expect(operation!.actualQuantity, 1.5);
-      api.offline = false;
+      final reservation = database.reservation;
+      database.reserveOffline = false;
+      database.offline = false;
       await expectLater(
-        executor.confirm('message'),
+        sdk.confirm(sdkMessageId),
         throwsA(isA<CallableFailure>()),
       );
       expect(saves, 0);
-      await executor.confirm('message', actualQuantity: 1.5);
-      expect(api.operation!.proof, operation.proof);
-      expect(api.operation!.actualQuantity, 1.5);
+      await sdk.confirm(sdkMessageId, actualQuantity: 1.5);
+      expect(database.reservation, reservation);
       expect(saves, 1);
       await expectLater(
-        executor.confirm('message', actualQuantity: 2),
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
         throwsStateError,
       );
       expect(saves, 1);
+      expect(database.reserves, 2);
     },
   );
-  test('a claim cannot change the persisted consumed quantity', () async {
-    api.returnedQuantity = 2;
-    await expectLater(
-      executor.confirm('message', actualQuantity: 1),
-      throwsStateError,
-    );
-    expect(saves, 0);
-  });
   for (final amount in [0.0, -1.0, double.nan, double.infinity, 10001.0]) {
     test('invalid consumed quantity cannot prepare or send: $amount', () async {
+      final database = _RequestDatabase();
       await expectLater(
-        executor.confirm('message', actualQuantity: amount),
+        sdkExecutor(database).confirm(sdkMessageId, actualQuantity: amount),
         throwsArgumentError,
       );
-      expect(api.calls, isEmpty);
-      expect(await journal.find('child', 'family', 'message'), isNull);
+      expect(database.reserves, 0);
+      expect(await journal.find('child', 'family', sdkMessageId), isNull);
       expect(saves, 0);
     });
   }
   test(
-    'a server-completed claim without a local result cannot create a replacement meal',
+    'a confirmed SDK request without a local result cannot create a replacement meal',
     () async {
-      api.completed = true;
-      expect((await executor.confirm('message')).mealId, isNull);
-      await executor.confirm('message');
-      expect(saves, 0);
-      expect(
-        api.calls.where((name) => name == 'claimFamilyChatTreatment'),
-        hasLength(1),
+      final database = _RequestDatabase()
+        ..beforeReserveReturns = () async {
+          throw const TreatmentRequestClosed();
+        };
+      final sdk = sdkExecutor(database);
+      await expectLater(
+        sdk.confirm(sdkMessageId, actualQuantity: 2),
+        throwsA(isA<TreatmentRequestClosed>()),
       );
+      await recoverFamilyTreatmentConsumptions(
+        executor: sdk,
+        admitted: () => true,
+      );
+      await recoverFamilyTreatmentConsumptions(
+        executor: sdk,
+        admitted: () => true,
+      );
+      expect(saves, 0);
+      expect(database.reserves, 2);
+      expect(database.finishes, 0);
+      final operation = await journal.find('child', 'family', sdkMessageId);
+      expect(operation!.mealId, isNull);
+      expect(operation.cancelled, true);
     },
   );
   test('recovery after OFF retries only committed clinical ACKs', () async {
-    api.failAck = true;
-    await executor.confirm('message');
+    final database = _RequestDatabase();
+    await sdkExecutor(database).confirm(sdkMessageId, actualQuantity: 2);
+    final applied = (await journal.find('child', 'family', sdkMessageId))!;
     await journal.prepare(
       uid: 'child',
       familyId: 'family',
-      messageId: 'unapplied',
-      installationId: api.operation!.installationId,
+      messageId: 'request_unapplied_treatment_test',
+      installationId: applied.installationId,
       proof: 'different-proof',
     );
     await chat.deactivateChat();
-    api.calls.clear();
     await recoverFamilyTreatmentAcknowledgements(
       journal: journal,
-      api: api,
+      requestDatabase: database,
       currentUid: () => uid,
     );
-    expect(api.calls, ['completeFamilyChatTreatment']);
+    expect(database.finishes, 2);
     expect(await journal.pendingAcknowledgements('child'), hasLength(1));
-    api.failAck = false;
+    database.offline = false;
     await recoverFamilyTreatmentAcknowledgements(
       journal: journal,
-      api: api,
+      requestDatabase: database,
       currentUid: () => uid,
     );
     expect(await journal.pendingAcknowledgements('child'), isEmpty);
     expect(saves, 1);
-    final pending = await journal.find('child', 'family', 'unapplied');
+    final pending = await journal.find(
+      'child',
+      'family',
+      'request_unapplied_treatment_test',
+    );
     expect(pending!.mealId, isNull);
     expect(pending.acknowledged, false);
   });
   test('recovery never sends another account clinical proofs', () async {
-    api.failAck = true;
-    await executor.confirm('message');
-    api.calls.clear();
+    final database = _RequestDatabase();
+    await sdkExecutor(database).confirm(sdkMessageId, actualQuantity: 2);
     uid = 'other';
     await recoverFamilyTreatmentAcknowledgements(
       journal: journal,
-      api: api,
+      requestDatabase: database,
       currentUid: () => uid,
     );
-    expect(api.calls, isEmpty);
+    expect(database.finishes, 1);
     expect(await journal.pendingAcknowledgements('child'), hasLength(1));
     expect(saves, 1);
   });
   test('UID change during recovery leaves local ACK pending', () async {
-    api.failAck = true;
-    await executor.confirm('message');
-    api.failAck = false;
-    api.afterComplete = () async {
+    final database = _RequestDatabase();
+    await sdkExecutor(database).confirm(sdkMessageId, actualQuantity: 2);
+    database.offline = false;
+    database.beforeFinishReturns = () async {
       uid = 'other';
     };
     await recoverFamilyTreatmentAcknowledgements(
       journal: journal,
-      api: api,
+      requestDatabase: database,
       currentUid: () => uid,
     );
     expect(await journal.pendingAcknowledgements('child'), hasLength(1));
     expect(saves, 1);
   });
+  test(
+    'UID change during immediate finalization leaves local ACK pending',
+    () async {
+      final database = _RequestDatabase()
+        ..offline = false
+        ..beforeFinishReturns = () async {
+          uid = 'other';
+        };
+      final result = await sdkExecutor(
+        database,
+      ).confirm(sdkMessageId, actualQuantity: 2);
+      expect(result.acknowledged, false);
+      expect(await journal.pendingAcknowledgements('child'), hasLength(1));
+      expect(saves, 1);
+    },
+  );
   test('permanent first-page failures cannot starve later ACKs', () async {
+    final database = _PaginatedAcknowledgements();
     FamilyTreatmentOperation? last;
     for (var i = 0; i < 21; i++) {
       final operation = await journal.prepare(
         uid: 'child',
         familyId: 'family',
-        messageId: 'message_$i',
+        messageId: 'request_acknowledgement_$i',
         installationId: 'installation',
         proof: 'proof_$i',
+        actualQuantity: 2,
       );
       await medical.customStatement(
         'UPDATE family_treatment_journal SET meal_id=42,applied_at=? WHERE claim_id=?',
         [i, operation.claimId],
       );
-      if (i < 20) api.failingClaims.add(operation.claimId);
       last = operation;
     }
     await recoverFamilyTreatmentAcknowledgements(
       journal: journal,
-      api: api,
+      requestDatabase: database,
       currentUid: () => uid,
     );
-    expect(api.calls, hasLength(20));
+    expect(database.attempted, hasLength(20));
     expect((await journal.get(last!.claimId, 'child'))!.acknowledged, false);
     // A new service instance and disabled chat do not reset the durable order.
     await chat.deactivateChat();
     await recoverFamilyTreatmentAcknowledgements(
       journal: FamilyTreatmentJournal(medical),
-      api: api,
+      requestDatabase: database,
       currentUid: () => uid,
     );
     expect((await journal.get(last.claimId, 'child'))!.acknowledged, true);
+    expect(database.attempted[20], 'acknowledgement_20');
     expect(await journal.pendingAcknowledgements('child'), hasLength(20));
     expect(saves, 0);
   });
-  for (final invalid in ['caregiver', 'off', 'uid', 'guard', 'lease']) {
+  for (final invalid in ['off', 'uid', 'guard', 'lease']) {
     test(
       'invalid authorization cannot create a clinical record: $invalid',
       () async {
-        if (invalid == 'caregiver') api.role = 'managingCaregiver';
-        if (invalid == 'off') api.enabled = false;
+        final database = _RequestDatabase();
+        if (invalid == 'off') {
+          database.beforeReserveReturns = () async {
+            patient = false;
+          };
+        }
         if (invalid == 'uid') {
-          api.afterClaim = () async {
+          database.beforeReserveReturns = () async {
             uid = 'other';
           };
         }
         if (invalid == 'guard') {
-          api.afterClaim = () async {
+          database.beforeReserveReturns = () async {
             await chat.deactivateChat();
           };
         }
-        if (invalid == 'lease') api.lease = 0;
-        await expectLater(executor.confirm('message'), throwsStateError);
+        if (invalid == 'lease') database.leaseMilliseconds = 0;
+        final sdk = ConfirmFamilyTreatment(
+          chatDb: chat,
+          journal: journal,
+          currentUid: () => uid,
+          clinicalAuthorized: executor.clinicalAuthorized,
+          save: executor.save,
+          observedAuthorization: () => observedAuthorization,
+          requestDatabase: database,
+        );
+        await expectLater(
+          sdk.confirm(
+            'request_${_RequestDatabase.requestId}',
+            actualQuantity: 2,
+          ),
+          throwsStateError,
+        );
+        expect(database.reserves, 1);
         expect(saves, 0);
         expect(await medical.select(medical.meal).get(), isEmpty);
       },
@@ -1214,8 +1313,21 @@ void main() {
   }
   test('a caregiver device cannot even prepare a consumption intent', () async {
     patient = false;
-    await expectLater(executor.confirm('message'), throwsStateError);
-    expect(api.calls, isEmpty);
+    final database = _RequestDatabase();
+    final sdk = ConfirmFamilyTreatment(
+      chatDb: chat,
+      journal: journal,
+      currentUid: () => uid,
+      clinicalAuthorized: executor.clinicalAuthorized,
+      save: executor.save,
+      observedAuthorization: () => observedAuthorization,
+      requestDatabase: database,
+    );
+    await expectLater(
+      sdk.confirm('request_${_RequestDatabase.requestId}', actualQuantity: 2),
+      throwsStateError,
+    );
+    expect(database.reserves, 0);
     expect(
       await medical
           .customSelect('SELECT * FROM family_treatment_journal')

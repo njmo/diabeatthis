@@ -2,6 +2,7 @@
 process.env.PAIRING_HMAC_KEY = 'pairing-code-test-secret';
 const test = require('node:test'); const assert = require('node:assert/strict');
 const {createFamilyService} = require('../common/family_service.cjs');
+const {hash} = require('../common/security.cjs');
 const {MemoryStore} = require('./memory_store.cjs');
 function fixture() {
   const store = new MemoryStore(); let time = 1000000;
@@ -17,12 +18,48 @@ test('scanning only creates a pending request; first membership needs child appr
   const {service, store} = fixture(); const invite = await service.createInvite('child', {});
   assert.notEqual(store.values.get(`pairingInvites/${invite.id}`).tokenHash, invite.token);
   await service.requestJoin('parent', {inviteId: invite.id, token: invite.token});
+  assert.equal([...store.values.keys()].some(path => path.startsWith('familyNotificationEvents/join:')), false);
   assert.deepEqual((await service.status('parent', {})).members, []);
   assert.equal((await service.status('child', {})).pending.displayName, 'parent');
   await assert.rejects(service.decide('stranger', {inviteId: invite.id, approve: true}));
   await service.decide('child', {inviteId: invite.id, approve: true});
   assert.equal((await service.status('parent', {})).members[0].id, 'child');
   await assert.rejects(service.requestJoin('other', {inviteId: invite.id, token: invite.token}));
+});
+test('first child approval initializes a typed grant on a fresh mirror', async () => {
+  const {service, store} = fixture();
+  const invite = await service.createInvite('child', {});
+  await service.requestJoin('parent', {inviteId: invite.id, token: invite.token});
+  const mirrorConsent = {
+    sourceId: 'a'.repeat(32), consentRevision: 1, publisherEpoch: 'b'.repeat(32),
+  };
+  const approval = {inviteId: invite.id, approve: true, mirrorConsent};
+  const family = store.values.get('users/child/family/current').familyId;
+  const control = `families/${family}/typedMirrorControls/${mirrorConsent.sourceId}`;
+  await assert.rejects(service.decide('parent', approval));
+  assert.equal(store.values.has(control), false);
+  await service.decide('child', approval);
+  assert.deepEqual(store.values.get(control), {...mirrorConsent, enabled: true});
+  assert.deepEqual(store.values.get(`families/${family}/mirror/source`), {
+    ownerUid: 'child', sourceId: mirrorConsent.sourceId, sequence: 0,
+  });
+
+  const extra = await service.createInvite('child', {});
+  await service.requestJoin('second', {inviteId: extra.id, token: extra.token});
+  await assert.rejects(service.decide('parent', {
+    inviteId: extra.id, approve: true,
+    mirrorConsent: {...mirrorConsent, consentRevision: 2},
+  }));
+  assert.deepEqual(store.values.get(control), {...mirrorConsent, enabled: true});
+});
+test('pairing without publication consent preserves an existing family source', async () => {
+  const {service, store} = fixture();
+  await service.createInvite('child', {});
+  const family = store.values.get('users/child/family/current').familyId;
+  const source = {ownerUid: 'child', sourceId: 'source', sequence: 0};
+  store.values.set(`families/${family}/mirror/source`, source);
+  await pair(service, 'child', 'parent');
+  assert.deepEqual(store.values.get(`families/${family}/mirror/source`), source);
 });
 test('expired, forged, self and superseded invites cannot grant access', async () => {
   const {service, advance} = fixture(); const old = await service.createInvite('child', {}); const next = await service.createInvite('child', {});
@@ -65,9 +102,34 @@ test('child cannot remove caregivers or reopen setup, while caregiver can leave 
   advance(1);
 });
 test('revocation removes account access immediately; another manager remains', async () => {
-  const {service} = fixture(); await pair(service, 'child', 'parent'); await service.finalize('child', {});
-  const invite = await service.createInvite('child', {}); await service.requestJoin('parent2', {inviteId: invite.id, token: invite.token}); await service.decide('parent', {inviteId: invite.id, approve: true});
+  const {service, store} = fixture(); await pair(service, 'child', 'parent'); await service.finalize('child', {});
+  const invite = await service.createInvite('child', {});
+  const join = {inviteId: invite.id, token: invite.token};
+  assert.deepEqual(await service.requestJoin('parent2', join), {pending: true});
+  assert.deepEqual(await service.requestJoin('parent2', {code: invite.shortCode}), {pending: true});
+  const {familyId} = store.values.get('users/parent/family/current');
+  const event = `familyNotificationEvents/join:${familyId}:${invite.id}`;
+  assert.deepEqual(store.values.get(event), {type: 'familyJoin', familyId, inviteId: invite.id});
+  assert.equal([...store.values.keys()].filter(path => path.startsWith('familyNotificationEvents/join:')).length, 1);
+  await service.decide('parent', {inviteId: invite.id, approve: true});
+  const member = store.values.get(`families/${familyId}/members/parent2`);
+  const epoch = hash(JSON.stringify([member.invitationId ?? '', member.joinedAt ?? 0]));
+  const slots = 'familyPushDevices/parent2/slots';
+  store.values.set(`${slots}/0`, {familyId, epoch});
+  store.values.set(`${slots}/1`, {familyId, epoch: 'different-epoch'});
+  store.values.set(`${slots}/2`, {familyId: 'different-family', epoch});
+  const owner = hash(`parent2:${epoch}`);
+  const familyPath = `families/${familyId}`;
+  const scopedChat = ['chatShortcutOrders', 'chatShortcuts', 'chatInboxes'].map(kind => `${familyPath}/${kind}/${owner}`);
+  for (const path of scopedChat) store.values.set(path, {});
+  const sharedShortcuts = `${familyPath}/chatShortcuts/questions`;
+  store.values.set(sharedShortcuts, {});
   await service.disconnect('parent', {memberId: 'parent2'});
+  for (const path of scopedChat) assert.equal(store.values.has(path), false);
+  assert.equal(store.values.has(sharedShortcuts), true);
+  assert.equal(store.values.has(`${slots}/0`), false);
+  assert.equal(store.values.has(`${slots}/1`), true);
+  assert.equal(store.values.has(`${slots}/2`), true);
   assert.deepEqual((await service.status('parent2', {})).members, []);
   await assert.rejects(service.decide('parent2', {inviteId: invite.id, approve: true}));
 });
@@ -119,4 +181,22 @@ test('replacement invites have monotonic versions and cancel a pending scan', as
   const status = await service.status('child', {});
   assert.equal(status.activeInvitationId, next.id); assert.equal(status.activeInvitationRevision, next.revision);
   assert.equal((await service.status('parent', {})).joinState, 'cancelled');
+});
+
+test('family status omits invite credentials and clears revoked membership', async () => {
+  const {service} = fixture();
+  const invite = await service.createInvite('child', {});
+  await service.requestJoin('parent', {inviteId: invite.id, token: invite.token});
+  const child = await service.status('child', {});
+  const parent = await service.status('parent', {});
+  assert.equal(child.pending.id, invite.id);
+  assert.equal(parent.joinState, 'pending');
+  assert.equal(parent.familyId, undefined);
+  assert.ok(!JSON.stringify([child, parent]).includes(invite.token));
+  await service.decide('child', {inviteId: invite.id, approve: true});
+  assert.equal((await service.status('parent', {})).members[0].id, 'child');
+  await service.disconnect('parent', {memberId: 'self'});
+  const revoked = await service.status('parent', {});
+  assert.equal(revoked.joinState, 'revoked');
+  assert.deepEqual(revoked.members, []);
 });

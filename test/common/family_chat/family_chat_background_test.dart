@@ -3,26 +3,274 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family_chat/application/family_chat_background.dart';
-import 'package:diabeatthis/common/family_chat/application/family_chat_session.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_guard_fence.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_notification_platform.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_remote.dart';
-import 'package:diabeatthis/common/family_chat/notifications/family_chat_presenter.dart';
-import 'package:diabeatthis/common/family_chat/notifications/family_chat_registration.dart';
-import 'package:diabeatthis/common/family_chat/notifications/family_chat_retry_guard.dart';
 import 'package:diabeatthis/common/notifications/firebase_background_handler.dart';
 import 'package:diabeatthis/core/notifications/domain/events/family_chat_notification.dart';
 import 'package:diabeatthis/core/notifications/inbox/notification_inbox_entry.dart';
 import 'package:diabeatthis/core/notifications/inbox/notification_inbox_store.dart';
 import 'package:diabeatthis/core/notifications/mappers/android_notification_details_mapper.dart';
+import 'package:diabeatthis/features/family_chat/application/controllers/family_chat_session.dart';
+import 'package:diabeatthis/features/family_chat/application/family_chat_background.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_guard_fence.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_notification_platform.dart';
+import 'package:diabeatthis/features/family_chat/data/firestore_family_chat_reads.dart';
+import 'package:diabeatthis/features/family_chat/data/firestore_family_chat_receipts.dart';
+import 'package:diabeatthis/features/family_chat/data/firestore_family_chat_writer.dart';
+import 'package:diabeatthis/features/family_chat/notifications/family_chat_presenter.dart';
+import 'package:diabeatthis/features/family_chat/notifications/family_chat_registration.dart';
+import 'package:diabeatthis/features/family_chat/notifications/family_chat_retry_guard.dart';
+import 'package:diabeatthis/features/family_request/domain/family_request.dart';
+import 'package:diabeatthis/features/family_request/domain/family_request_database.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:drift/native.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+import 'support/legacy_family_chat_test_transport.dart';
+
+class _PushReads extends Fake implements FirestoreFamilyChatReads {
+  _PushReads(this.message);
+  final Map<String, dynamic> message;
+  final requestedConversations = <String>[];
+  List<Map<String, dynamic>> historyMessages = [];
+  bool enabled = true;
+  void Function()? afterRead;
+  int firestoreAccessCount = 0;
+  int messageStateReadCount = 0;
+
+  @override
+  FirebaseFirestore get firestore {
+    firestoreAccessCount++;
+    throw const CallableFailure('unavailable');
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchConfiguration(String uid) async => {
+    'uid': uid,
+    'familyId': 'f',
+    'epoch': 'epoch',
+    'serverTime': 1000,
+    'account': {'enabled': enabled, 'offGeneration': 0},
+    'policy': {'enabled': true, 'offGeneration': 0, 'retention': 'week'},
+    'members': [
+      {
+        'uid': 'child',
+        'role': 'child',
+        'displayName': 'Dziecko',
+        'epoch': 'epoch',
+      },
+      {
+        'uid': 'mom',
+        'role': 'managingCaregiver',
+        'displayName': 'Mama',
+        'epoch': 'm',
+      },
+    ],
+  };
+
+  @override
+  Future<Map<String, dynamic>> fetchMessageStates({
+    required String uid,
+    required String familyId,
+    required List<String> ids,
+    required Map policy,
+    required String conversationId,
+    Map<String, dynamic>? config,
+    required Future<bool> Function() allowRequest,
+  }) async {
+    expect(await allowRequest(), isTrue);
+    messageStateReadCount++;
+    requestedConversations.add(conversationId);
+    afterRead?.call();
+    return {
+      'messages': [Map<String, dynamic>.of(message)],
+      'serverTime': 1000,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchPage({
+    required String uid,
+    required Map<String, dynamic> config,
+    required Map<String, Object?> request,
+    required int serverNow,
+    required Future<bool> Function() allowRequest,
+  }) async {
+    expect(await allowRequest(), isTrue);
+    final target = request['targetUid'];
+    final messages = historyMessages
+        .where(
+          (row) => target == 'family'
+              ? row['conversationId'] == 'family'
+              : row['conversationId'] != 'family',
+        )
+        .toList();
+    final oldest = messages.isEmpty ? null : messages.last;
+    final newest = messages.isEmpty ? null : messages.first;
+    return {
+      'messages': messages,
+      'cursor': newest?['sequence'] ?? 0,
+      'cursorId': newest?['id'],
+      'oldestCursor': oldest?['sequence'] ?? 9007199254740991,
+      'hasMore': false,
+      'serverTime': serverNow,
+      'historyGeneration': config['historyGeneration'] ?? 0,
+      'policy': config['policy'],
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchConversations({
+    required String uid,
+    required Map<String, dynamic> config,
+    required String after,
+    required int serverNow,
+    required Future<bool> Function() allowRequest,
+  }) async {
+    expect(await allowRequest(), isTrue);
+    final rows = [
+      {
+        'id': 'direct_opaque',
+        'targetUid': 'mom',
+        'displayName': 'Mama',
+        'active': true,
+        'hasUnread': true,
+      },
+      {
+        'id': 'family',
+        'targetUid': 'family',
+        'displayName': 'Rodzina',
+        'active': true,
+        'hasUnread': true,
+      },
+    ].where((row) => (row['id'] as String).compareTo(after) > 0).toList();
+    return {
+      'conversations': rows,
+      'cursor': rows.lastOrNull?['id'] ?? after,
+      'hasMore': false,
+      'historyGeneration': config['historyGeneration'] ?? 0,
+      'familyId': config['familyId'],
+      'epoch': config['epoch'],
+      'serverTime': serverNow,
+    };
+  }
+
+  @override
+  Stream<List<Map<String, dynamic>>> watchDirectMessages({
+    required String uid,
+    required Map<String, dynamic> config,
+    required int serverNow,
+  }) => Stream.empty();
+
+  @override
+  Stream<String> watchRoster({required String uid, required String familyId}) =>
+      Stream.empty();
+
+  @override
+  Future<Map<String, dynamic>> fetchShortcuts({
+    required String uid,
+    required String familyId,
+    required String epoch,
+    required bool canShareQuestions,
+    required Future<bool> Function() allowRequest,
+  }) async => {
+    'items': <Map<String, dynamic>>[],
+    'revision': 0,
+    'orderRevision': 0,
+  };
+}
+
+class _PushReceipts extends Fake implements FirestoreFamilyChatReceipts {
+  final acknowledged = <List<Map<String, Object?>>>[];
+  Future<void> Function()? beforeAcknowledge;
+  bool failReadAck = false;
+  int acknowledgeCallCount = 0;
+
+  @override
+  Future<Map<String, dynamic>> acknowledge({
+    required String uid,
+    required String familyId,
+    required String epoch,
+    required List<Map<String, Object?>> items,
+    required Future<bool> Function() allowRequest,
+  }) async {
+    acknowledgeCallCount++;
+    expect(await allowRequest(), isTrue);
+    await beforeAcknowledge?.call();
+    if (failReadAck && items.any((item) => item['read'] == true)) {
+      throw const CallableFailure('unavailable');
+    }
+    acknowledged.add(items);
+    return {
+      'acknowledged': ['question'],
+      'ignored': [],
+    };
+  }
+}
+
+class _PushWriter extends Fake implements FirestoreFamilyChatWriter {
+  final sent = <Map<String, Object?>>[];
+  Completer<void>? sendEntered, sendCompletion;
+  Object? failure;
+
+  @override
+  String allocateId(String familyId) => 'reply_$familyId';
+
+  @override
+  Future<void> send({
+    required String uid,
+    required String familyId,
+    required String messageId,
+    required String targetUid,
+    required String childUid,
+    required String senderDisplayName,
+    required Map<String, String> eligibleParticipants,
+    required int accountOffGeneration,
+    required int familyOffGeneration,
+    required String text,
+    required String kind,
+    required List<String> answers,
+    String? replyTo,
+    int? answerIndex,
+    String? requestId,
+  }) async {
+    sent.add({
+      'uid': uid,
+      'familyId': familyId,
+      'messageId': messageId,
+      'targetUid': targetUid,
+      'childUid': childUid,
+      'senderDisplayName': senderDisplayName,
+      'eligibleParticipants': eligibleParticipants,
+      'accountOffGeneration': accountOffGeneration,
+      'familyOffGeneration': familyOffGeneration,
+      'text': text,
+      'kind': kind,
+      'answers': answers,
+      'replyTo': replyTo,
+      'answerIndex': answerIndex,
+      'requestId': requestId,
+    });
+    sendEntered?.complete();
+    await sendCompletion?.future;
+    if (failure != null) throw failure!;
+  }
+}
+
+class _PushFamilyRequestDatabase extends Fake implements FamilyRequestDatabase {
+  _PushFamilyRequestDatabase(this.request);
+  final FamilyRequest request;
+  final addresses = <FamilyRequestAddress>[];
+
+  @override
+  Future<FamilyRequest?> read(FamilyRequestAddress address) async {
+    addresses.add(address);
+    return request;
+  }
+}
 
 class _Api implements FamilyChatApi {
   bool enabled = true, failSend = false;
@@ -213,19 +461,32 @@ class _Presenter implements FamilyChatPushPresenter {
   }
 }
 
-/// Holds the durable history read inside allowRequest once armed.
-class _GatedHistoryDb extends FamilyChatDatabase {
-  _GatedHistoryDb() : super(NativeDatabase.memory());
-  Completer<void>? historyEntered, historyRelease;
+/// Holds the final admission guard immediately before the Firestore writer.
+class _GatedAdmissionDb extends FamilyChatDatabase {
+  _GatedAdmissionDb() : super(NativeDatabase.memory());
+  Completer<void>? admissionEntered, admissionRelease;
+  int? _holdOnGuardCall;
+  int _guardCalls = 0;
+
+  void holdFinalReplyAdmission() {
+    _guardCalls = 0;
+    _holdOnGuardCall = 3;
+    admissionEntered = Completer<void>();
+    admissionRelease = Completer<void>();
+  }
+
   @override
-  Future<bool> historyAllows(String scope, int generation) async {
-    final release = historyRelease;
-    if (release != null) {
-      historyRelease = null;
-      historyEntered!.complete();
-      await release.future;
+  Future<T?> withChatGuard<T>(
+    Map<String, dynamic> expected,
+    Future<T> Function() action,
+  ) async {
+    final holdOn = _holdOnGuardCall;
+    if (holdOn != null && ++_guardCalls == holdOn) {
+      _holdOnGuardCall = null;
+      admissionEntered!.complete();
+      await admissionRelease!.future;
     }
-    return super.historyAllows(scope, generation);
+    return super.withChatGuard(expected, action);
   }
 }
 
@@ -239,90 +500,251 @@ void main() {
     'epoch': 'epoch',
     'messageId': 'question',
   };
+
+  Future<
+    ({
+      FamilyChatDatabase db,
+      _PushReads reads,
+      _PushReceipts receipts,
+      _PushWriter writer,
+      _Presenter presenter,
+      FamilyChatBackground worker,
+      Map<String, dynamic> payload,
+      void Function(String) setUid,
+    })
+  >
+  prepareFirestoreReply({
+    FamilyChatDatabase? database,
+    Map<String, dynamic>? message,
+    bool failReadAck = false,
+  }) async {
+    final db = database ?? FamilyChatDatabase(NativeDatabase.memory());
+    if (database == null) addTearDown(db.close);
+    final reads = _PushReads(
+      message ??
+          (jsonDecode(jsonEncode(_Api().message)) as Map)
+              .cast<String, dynamic>(),
+    );
+    final receipts = _PushReceipts()..failReadAck = failReadAck;
+    final writer = _PushWriter();
+    final presenter = _Presenter();
+    var uid = 'child';
+    await db.activateChat(uid, scope, 'one');
+    final localNow = DateTime.now().millisecondsSinceEpoch;
+    await db.setMetadata('account:child', {
+      ...await reads.fetchConfiguration(uid),
+      '_observedLocalAt': localNow,
+      '_serverOffset': 1000 - localNow,
+      '_lastServerNow': 1000,
+    });
+    final worker = FamilyChatBackground(
+      db: db,
+      currentUid: () => uid,
+      presenter: presenter,
+      firestoreReads: reads,
+      firestoreReceipts: receipts,
+      firestoreWriter: writer,
+    );
+    expect(
+      await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+      isTrue,
+    );
+    expect(presenter.shown, hasLength(1));
+    return (
+      db: db,
+      reads: reads,
+      receipts: receipts,
+      writer: writer,
+      presenter: presenter,
+      worker: worker,
+      payload: presenter.shown.single.payload,
+      setUid: (next) => uid = next,
+    );
+  }
+
+  FamilyRequest treatmentRequest({
+    String senderUid = 'mom',
+    String senderEpoch = 'm',
+    String recipientUid = 'child',
+    String recipientEpoch = 'epoch',
+    FamilyRequestStatus status = FamilyRequestStatus.pending,
+  }) => FamilyRequest(
+    address: (familyId: 'f', requestId: 'request_good'),
+    sender: (uid: senderUid, epoch: senderEpoch),
+    recipient: (uid: recipientUid, epoch: recipientEpoch),
+    createdAt: DateTime.fromMillisecondsSinceEpoch(900),
+    expiresAt: DateTime.fromMillisecondsSinceEpoch(9000),
+    status: status,
+    details: const TreatmentRequestDetails(
+      foodName: 'QA yogurt',
+      quantity: 1.5,
+      unit: 'portion',
+      carbohydrates: 12,
+    ),
+  );
+
   test(
-    'push uses the message and config from one authorized response',
+    'foreground treatment lookup is independent of the active chat',
     () async {
       final db = FamilyChatDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       await db.activateChat('child', scope, 'stamp');
-      final api = _Api(), presenter = _Presenter();
-      api.notificationConfig = {
-        ...await api.call('getFamilyChatConfig', {}),
-        'historyGeneration': 0,
+      final base = {
+        ..._Api().message,
+        'kind': 'lowTreatment',
+        'expiresAt': 9000,
+        'treatment': {'validUntil': 6000},
       };
-      api.requests.clear();
-      final worker = FamilyChatBackground(
-        db: db,
-        api: api,
-        currentUid: () => 'child',
-        presenter: presenter,
-      );
+      await db.saveMessage(scope, 'mom', {
+        ...base,
+        'id': 'pending',
+      }, serverNow: 1000);
+      await db.saveMessage(scope, 'dad', {
+        ...base,
+        'id': 'other',
+      }, serverNow: 1000);
+      await db.saveMessage(scope, 'mom', {
+        ...base,
+        'id': 'expired',
+        'treatment': {'validUntil': 1000},
+      }, serverNow: 1000);
+      await db.saveMessage(scope, 'mom', {
+        ...base,
+        'id': 'confirmed',
+        'treatmentResult': {'status': 'confirmed'},
+      }, serverNow: 1000);
+      await db.saveMessage(scope, 'mom', {
+        ...base,
+        'id': 'outgoing',
+        'senderUid': 'child',
+      }, serverNow: 1000);
 
-      expect(await worker.receive(data), true);
-      expect(api.requests.map((request) => request.$1), [
-        'fetchFamilyChatMessageStates',
-        'acknowledgeFamilyChatMessages',
-      ]);
-      expect(presenter.shown, hasLength(1));
+      expect(
+        (await db.pendingIncomingTreatments(
+          scope,
+          'child',
+          1000,
+        )).map((row) => row['id']),
+        unorderedEquals(['pending', 'other']),
+      );
     },
   );
-  test('sync keeps an incoming message quiet while chat is open', () async {
-    final db = FamilyChatDatabase(NativeDatabase.memory());
-    final api = _Api();
-    final presenter = _Presenter();
-    final session = FamilyChatSession(
-      uid: 'child',
-      api: api,
-      db: db,
-      isCurrentAccount: () => true,
-      notificationPresenter: presenter,
-      clock: () => DateTime.fromMillisecondsSinceEpoch(1000),
-    );
-    addTearDown(db.close);
-    addTearDown(session.dispose);
-
-    await session.start(foreground: true, chatVisible: true);
-
-    expect(presenter.shown, isEmpty);
-    expect(session.unreadCount, 1);
-    expect(api.message['receipts']['child']['deliveredAt'], 1000);
-  });
 
   test(
-    'low-treatment retry requires a current unanswered server request and authorization',
+    'push checks the Firestore conversation before presenting and acknowledging',
     () async {
       final db = FamilyChatDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      final api = _Api();
-      final config = {
-        ...await api.call('getFamilyChatConfig', {}),
-        'historyGeneration': 0,
-        'account': {'enabled': true, 'offGeneration': 1},
-        'policy': {'enabled': true, 'offGeneration': 2},
-      };
-      api.notificationConfig = config;
-      api.message['kind'] = 'lowTreatment';
-      api.message['treatment'] = {'validUntil': 9000};
+      await db.activateChat('child', scope, 'stamp');
       final presenter = _Presenter();
-      await db.activateChat('child', scope, 'one');
+      final reads = _PushReads(_Api().message);
+      final receipts = _PushReceipts();
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => 'child',
         presenter: presenter,
+        firestoreReads: reads,
+        firestoreReceipts: receipts,
       );
-      expect(await worker.receive(data), isTrue);
-      final payload = presenter.shown.single.payload;
-      expect(await worker.canRetryTreatment(payload), isTrue);
 
-      config['account'] = {'enabled': true, 'offGeneration': 2};
-      expect(await worker.canRetryTreatment(payload), isFalse);
-      config['account'] = {'enabled': true, 'offGeneration': 1};
-      api.message['treatmentResult'] = {'status': 'confirmed'};
-      expect(await worker.canRetryTreatment(payload), isFalse);
-      api.message.remove('treatmentResult');
-      api.message['treatment'] = {'validUntil': 1000};
-      expect(await worker.canRetryTreatment(payload), isFalse);
+      expect(
+        await worker.receive({...data, 'conversationId': 'direct_wrong'}),
+        false,
+      );
+      expect(presenter.shown, isEmpty);
+      expect(receipts.acknowledged, isEmpty);
+      expect(
+        await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+        true,
+      );
+      expect(reads.requestedConversations, ['direct_wrong', 'direct_opaque']);
+      expect(receipts.acknowledged.single, [
+        {
+          'messageId': 'question',
+          'read': false,
+          'conversationId': 'direct_opaque',
+        },
+      ]);
+      expect(presenter.shown, hasLength(1));
+      expect(presenter.shown.single.payload['conversationId'], 'direct_opaque');
+    },
+  );
+
+  test(
+    'a Firestore push cannot show or acknowledge after an account switch',
+    () async {
+      final db = FamilyChatDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.activateChat('child', scope, 'stamp');
+      var uid = 'child';
+      final reads = _PushReads(_Api().message)..afterRead = () => uid = 'other';
+      final receipts = _PushReceipts();
+      final presenter = _Presenter();
+      final worker = FamilyChatBackground(
+        db: db,
+        currentUid: () => uid,
+        presenter: presenter,
+        firestoreReads: reads,
+        firestoreReceipts: receipts,
+      );
+
+      expect(
+        await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+        isFalse,
+      );
+      expect(presenter.shown, isEmpty);
+      expect(receipts.acknowledged, isEmpty);
+    },
+  );
+  test('Firestore push stays quiet while its conversation is open', () async {
+    final db = FamilyChatDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.activateChat('child', scope, 'stamp');
+    final presenter = _Presenter();
+    final receipts = _PushReceipts();
+    final worker = FamilyChatBackground(
+      db: db,
+      currentUid: () => 'child',
+      presenter: presenter,
+      firestoreReads: _PushReads(_Api().message),
+      firestoreReceipts: receipts,
+      shouldPresent: (target) => target != 'mom',
+    );
+
+    expect(
+      await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+      isTrue,
+    );
+    expect(presenter.shown, isEmpty);
+    expect(await db.unread(scope, 'child'), {'count': 1, 'senderUid': 'mom'});
+    expect(receipts.acknowledged.single.single, {
+      'messageId': 'question',
+      'read': false,
+      'conversationId': 'direct_opaque',
+    });
+  });
+
+  test(
+    'a retired treatment message does not show or acknowledge a push',
+    () async {
+      final db = FamilyChatDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.activateChat('child', scope, 'stamp');
+      final presenter = _Presenter();
+      final receipts = _PushReceipts();
+      final worker = FamilyChatBackground(
+        db: db,
+        currentUid: () => 'child',
+        presenter: presenter,
+        firestoreReads: _PushReads({..._Api().message, 'kind': 'lowTreatment'}),
+        firestoreReceipts: receipts,
+      );
+      expect(
+        await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+        isFalse,
+      );
+      expect(presenter.shown, isEmpty);
+      expect(receipts.acknowledged, isEmpty);
     },
   );
 
@@ -336,17 +758,20 @@ void main() {
     final inbox = NotificationInboxStore();
     final db = FamilyChatDatabase(NativeDatabase.memory(), null, inbox);
     addTearDown(db.close);
-    final api = _Api();
     final presenter = _Presenter();
     var uid = 'child';
     await db.activateChat(uid, scope, 'one');
     final worker = FamilyChatBackground(
       db: db,
-      api: api,
       currentUid: () => uid,
       presenter: presenter,
+      firestoreReads: _PushReads(_Api().message),
+      firestoreReceipts: _PushReceipts(),
     );
-    await worker.receive(data);
+    expect(
+      await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+      isTrue,
+    );
     final event = AndroidFamilyChatPresenter.messageEvent(
       presenter.shown.single,
     );
@@ -380,7 +805,15 @@ void main() {
     await retry();
     expect(retries, 1);
     uid = 'child';
-    expect(await worker.reply(event.payload, 'Mam'), isTrue);
+    await db.saveMessage(scope, 'mom', {
+      'id': 'sdk-answer',
+      'kind': 'answer',
+      'senderUid': uid,
+      'replyTo': 'question',
+      'text': 'Mam',
+      'sentAt': 1000,
+      'sequence': 2,
+    }, serverNow: 1000);
     await retry();
     expect(retries, 1);
   });
@@ -410,48 +843,44 @@ void main() {
     'foreground recovery presents a saved push before flushing its receipt',
     () async {
       final db = FamilyChatDatabase(NativeDatabase.memory());
-      final api = _Api();
+      final reads = _PushReads(_Api().message);
       final presenter = _Presenter();
       addTearDown(db.close);
-      await db.saveMessage(scope, 'mom', api.message, serverNow: 1000);
+      await db.saveMessage(scope, 'mom', reads.message, serverNow: 1000);
       await db.queueReceipt(scope, 'question', false);
       final session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
+        chatReader: reads,
         notificationPresenter: presenter,
-        clock: () => DateTime.fromMillisecondsSinceEpoch(1000),
+        loadHistoryWhenHidden: false,
       );
       addTearDown(session.dispose);
 
       await session.start(foreground: true);
 
       expect(presenter.shown.single.message['id'], 'question');
-      expect(api.message['receipts']['child']['deliveredAt'], 1000);
+      expect(await db.receipts(scope), hasLength(1));
+      expect((await db.receipts(scope)).single.read<int>('is_read'), 0);
       expect(session.unreadCount, 1);
     },
   );
 
   test('notification reply updates the running chat badge offline', () async {
     final db = FamilyChatDatabase(NativeDatabase.memory());
-    final api = _Api();
-    api.sent['other'] = {
-      ...Map<String, dynamic>.from(jsonDecode(jsonEncode(api.message)) as Map),
+    addTearDown(db.close);
+    final state = await prepareFirestoreReply(database: db);
+    await db.saveMessage(scope, 'mom', {
+      ...state.reads.message,
       'id': 'other',
       'sequence': 2,
-    };
-    final presenter = _Presenter();
-    DateTime clock() => DateTime.fromMillisecondsSinceEpoch(1000);
+    }, serverNow: 1000);
     final session = FamilyChatSession(
       uid: 'child',
-      api: api,
       db: db,
       isCurrentAccount: () => true,
-      notificationPresenter: presenter,
-      clock: clock,
     );
-    addTearDown(db.close);
     addTearDown(session.dispose);
     await session.start(foreground: true);
     expect(session.unreadCount, 2);
@@ -462,18 +891,8 @@ void main() {
         badgeChanged.complete();
       }
     });
-    api.offline = true;
-    final worker = FamilyChatBackground(
-      db: db,
-      api: api,
-      currentUid: () => 'child',
-      presenter: presenter,
-      clock: clock,
-    );
-    final notice = presenter.shown.singleWhere(
-      (view) => view.message['id'] == 'question',
-    );
-    expect(await worker.reply(notice.payload, 'Mam'), isTrue);
+    state.writer.failure = TimeoutException('SDK response is pending offline');
+    expect(await state.worker.reply(state.payload, 'Mam'), isTrue);
     await badgeChanged.future.timeout(const Duration(seconds: 2));
     expect(await db.locallyRead(scope, 'question'), isTrue);
     expect(await db.locallyRead(scope, 'other'), isFalse);
@@ -483,35 +902,30 @@ void main() {
     'foreground sync presents incoming questions and answers without push',
     () async {
       final db = FamilyChatDatabase(NativeDatabase.memory());
-      final api = _Api();
+      final reads = _PushReads(_Api().message);
+      reads.historyMessages = [Map<String, dynamic>.from(reads.message)];
       final presenter = _Presenter();
       final session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
         isCurrentAccount: () => true,
+        chatReader: reads,
         notificationPresenter: presenter,
-        clock: () => DateTime.fromMillisecondsSinceEpoch(1000),
+        loadHistoryWhenHidden: true,
       );
       addTearDown(db.close);
       addTearDown(session.dispose);
       await session.start(foreground: true);
       expect(presenter.shown.map((view) => view.message['kind']), ['question']);
 
-      final push = FamilyChatBackground(
-        db: db,
-        api: api,
-        currentUid: () => 'child',
-        presenter: presenter,
-      );
-      await push.receive(data);
-      expect(presenter.shown, hasLength(1));
-
-      api.message
+      reads.message
         ..['id'] = 'answer'
         ..['kind'] = 'answer'
         ..['sequence'] = 2;
-      api.message['receipts']['child']['deliveredAt'] = null;
+      reads.historyMessages = [
+        Map<String, dynamic>.from(_Api().message),
+        Map<String, dynamic>.from(reads.message),
+      ];
       await session.synchronize();
       expect(presenter.shown.map((view) => view.message['kind']), [
         'question',
@@ -584,7 +998,6 @@ void main() {
       final presenter = _Presenter();
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => 'child',
         presenter: presenter,
       );
@@ -638,11 +1051,15 @@ void main() {
       final presenter = _Presenter();
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => 'child',
         presenter: presenter,
+        firestoreReads: _PushReads(api.message),
+        firestoreReceipts: _PushReceipts(),
       );
-      expect(await worker.receive(data), true);
+      expect(
+        await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+        isTrue,
+      );
       expect(presenter.shown, isEmpty);
       expect(
         (await db.message(scope, 'question'))?['receipts']?['child']?['readAt'],
@@ -659,16 +1076,19 @@ void main() {
       addTearDown(() => directory.delete(recursive: true));
       final file = File('${directory.path}/chat.sqlite');
       final db = FamilyChatDatabase(NativeDatabase(file));
-      final api = _Api();
       final presenter = _Presenter();
       await db.activateChat('child', scope, 'one');
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => 'child',
         presenter: presenter,
+        firestoreReads: _PushReads(_Api().message),
+        firestoreReceipts: _PushReceipts(),
       );
-      expect(await worker.receive(data), true);
+      expect(
+        await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+        isTrue,
+      );
       final shown = presenter.shown.single;
       final event = AndroidFamilyChatPresenter.messageEvent(shown);
       final notice = familyChatNotice(scope, 'question');
@@ -706,7 +1126,6 @@ void main() {
       }
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => 'child',
         presenter: presenter,
         clock: () => DateTime(2000),
@@ -716,169 +1135,40 @@ void main() {
       expect(presenter.shown, isEmpty);
     });
   }
-  for (final invalid in ['expired', 'revoked']) {
-    test(
-      'offline reply cannot dispatch after parent expiry or revocation: $invalid',
-      () async {
-        final db = FamilyChatDatabase(NativeDatabase.memory());
-        addTearDown(db.close);
-        final api = _Api(), presenter = _Presenter();
-        await db.activateChat('child', scope, 'one');
-        final worker = FamilyChatBackground(
-          db: db,
-          api: api,
-          currentUid: () => 'child',
-          presenter: presenter,
-        );
-        await worker.receive(data);
-        api.offline = true;
-        expect(await worker.reply(presenter.shown.single.payload, 'Mam'), true);
-        api.offline = false;
-        if (invalid == 'expired') {
-          api.message['expiresAt'] = 999;
-        } else {
-          api.enabled = false;
-        }
-        final session = FamilyChatSession(
-          uid: 'child',
-          api: api,
-          db: db,
-          isCurrentAccount: () => true,
-          clock: () => DateTime.fromMillisecondsSinceEpoch(1000),
-        );
-        addTearDown(session.dispose);
-        await session.start();
-        await session.synchronize();
-        expect(api.sent, isEmpty);
-        if (invalid == 'expired') {
-          final id = (await db.outbox(scope)).single.read<String>('id');
-          await expectLater(session.retry('mom', id), throwsStateError);
-          expect(
-            (await db.outbox(scope)).single.read<String>('error'),
-            'expired',
-          );
-        } else {
-          expect(await db.outbox(scope), isEmpty);
-        }
-      },
-    );
-  }
-  for (final scenario in ['unsigned', 'signed', 'missing-cache']) {
-    final withTicket = scenario == 'signed';
-    test(
-      'offline watch reply is durable before HTTP and foreground restart sends it once: $scenario',
-      () async {
-        final directory = await Directory.systemTemp.createTemp(
-          'chat-offline-reply-',
-        );
-        FamilyChatDatabase open() => FamilyChatDatabase(
-          NativeDatabase.createInBackground(
-            File('${directory.path}/chat.sqlite'),
-          ),
-          SqliteChatGuardFence(
-            NativeDatabase.createInBackground(
-              File('${directory.path}/guard.sqlite'),
-            ),
-          ),
-        );
-        var db = open();
-        final api = _Api(), presenter = _Presenter();
-        FamilyChatSession? session;
-        try {
-          await db.activateChat('child', scope, 'one');
-          final worker = FamilyChatBackground(
-            db: db,
-            api: api,
-            currentUid: () => 'child',
-            presenter: presenter,
-          );
-          await worker.receive(data);
-          final now = DateTime.now().millisecondsSinceEpoch;
-          await db.setMetadata('account:child', {
-            ...await api.call('getFamilyChatConfig', {}),
-            '_observedLocalAt': now,
-            '_serverOffset': 1000 - now,
-            '_lastServerNow': 1000,
-          });
-          if (withTicket) {
-            await db.addTickets(scope, [
-              {
-                'id': 'offline-ticket',
-                'token': 'offline-ticket',
-                'expiresAt': 9000,
-              },
-            ]);
-          }
-          if (scenario == 'missing-cache') {
-            await db.customStatement('DELETE FROM chat_metadata WHERE key=?', [
-              'account:child',
-            ]);
-          }
-          api.offline = true;
-          api.onConfig = () async {
-            expect(
-              (await db.outbox(scope)).single.read<String>('payload'),
-              contains('Mam'),
-            );
-          };
-          expect(
-            await worker.reply(presenter.shown.single.payload, 'Mam'),
-            true,
-          );
-          expect(api.sent, isEmpty);
-          final operation = (await db.outbox(scope)).single;
-          expect(
-            operation.readNullable<String>('error'),
-            withTicket ? null : 'needs-ticket',
-          );
-          expect(presenter.pendingCount, 1);
-          await db.close();
-          db = open();
-          api.offline = false;
-          api.onConfig = null;
-          if (!withTicket) {
-            final redelivery = FamilyChatBackground(
-              db: db,
-              api: api,
-              currentUid: () => 'child',
-              presenter: presenter,
-            );
-            expect(
-              await redelivery.reply(presenter.shown.single.payload, 'Mam'),
-              true,
-            );
-            expect(api.sent, isEmpty);
-            expect(
-              (await db.outbox(scope)).single.read<String>('error'),
-              'needs-ticket',
-            );
-          }
-          session = FamilyChatSession(
-            uid: 'child',
-            api: api,
-            db: db,
-            isCurrentAccount: () => true,
-            clock: () => DateTime.fromMillisecondsSinceEpoch(1000),
-          );
-          await session.start();
-          await session.synchronize();
-          if (!withTicket) {
-            expect(api.sent, isEmpty);
-            final draft = (await db.outbox(scope)).single;
-            expect(draft.read<String>('error'), 'needs-ticket');
-            await session.retry('mom', draft.read<String>('id'));
-          }
-          expect(api.sent.length, 1);
-          expect(api.sent.values.single['text'], 'Mam');
-          expect(await db.outbox(scope), isEmpty);
-        } finally {
-          session?.dispose();
-          await db.close();
-          await directory.delete(recursive: true);
-        }
-      },
-    );
-  }
+  test('revocation before the Firestore reply blocks the write', () async {
+    final state = await prepareFirestoreReply();
+    await state.db.fence.revokeAccount('child');
+    expect(await state.worker.reply(state.payload, 'Mam'), false);
+    expect(state.writer.sent, isEmpty);
+  });
+  test(
+    'offline watch reply is confirmed after reconnect with one Firestore ID',
+    () async {
+      final state = await prepareFirestoreReply();
+      state.writer
+        ..sendEntered = Completer<void>()
+        ..sendCompletion = Completer<void>();
+      final reply = state.worker.reply(state.payload, 'Mam');
+      await state.writer.sendEntered!.future.timeout(
+        const Duration(seconds: 2),
+      );
+      expect(state.writer.sent, hasLength(1));
+      final messageId = state.writer.sent.single['messageId'];
+      expect(
+        (await state.db.metadata('notificationReply:$scope:question'))?['id'],
+        messageId,
+      );
+      // Another RemoteInput callback while SDK confirmation is pending cannot
+      // reserve a second document for this question.
+      expect(await state.worker.reply(state.payload, 'Nie mam'), false);
+      state.writer.sendCompletion!.complete(); // network restored; SDK confirms
+      expect(await reply, true);
+      expect(state.writer.sent, hasLength(1));
+      expect(state.writer.sent.single['messageId'], messageId);
+      expect(await state.db.locallyRead(scope, 'question'), true);
+      expect(state.presenter.cancelled, [familyChatNotice(scope, 'question')]);
+    },
+  );
   test(
     'rollout disabled worker cannot fetch, present or reply and upgrade cleanup closes the old guard',
     () async {
@@ -888,7 +1178,6 @@ void main() {
       await db.activateChat('child', scope, 'one');
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => 'child',
         presenter: presenter,
         rolloutEnabled: false,
@@ -896,82 +1185,19 @@ void main() {
       api.offline = true;
       expect(await worker.receive(data), false);
       expect(await worker.reply({'type': 'familyChat'}, 'Mam'), false);
-      var revoked = 0;
-      await FamilyChatRegistrationJournal(db).prepare('child', scope, {
-        'enabled': true,
-        'token': 'token',
-        'installationId': 'install',
-        'counter': 1,
-        'revocationToken': 'proof',
-      });
       await routeFamilyFirebaseMessage(
         const RemoteMessage(data: data),
         initialize: () async {
           throw StateError('Firebase initialization unavailable');
         },
-        chat: (_) => disableFamilyChatRollout(
-          db,
-          revoke: (_) async {
-            revoked++;
-            return {'ok': true};
-          },
-        ),
+        chat: (_) => disableFamilyChatRollout(db),
         meal: (_) async {
           fail('Chat must not use the meal handler');
         },
       );
       expect((await db.activeChat())['enabled'], false);
-      expect(revoked, 1);
       expect(presenter.shown, isEmpty);
       expect(api.sent, isEmpty);
-    },
-  );
-  test(
-    'signout revocations remain durable on failure and preserve the new account registration',
-    () async {
-      final db = FamilyChatDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final journal = FamilyChatRegistrationJournal(db);
-      Map<String, dynamic> registration(int counter) => {
-        'enabled': true,
-        'token': 'token$counter',
-        'installationId': 'install',
-        'counter': counter,
-        'revocationToken': 'proof$counter',
-      };
-      await journal.prepare('child', scope, registration(1));
-      await journal.prepare('mom', 'new-scope', registration(2));
-      await expectLater(
-        journal.revokeObsolete(
-          currentUid: 'mom',
-          enabled: true,
-          currentScope: 'new-scope',
-          revoke: (_) async {
-            throw const CallableFailure('unavailable');
-          },
-        ),
-        throwsA(isA<CallableFailure>()),
-      );
-      final removed = <int>[];
-      await journal.revokeObsolete(
-        currentUid: 'mom',
-        enabled: true,
-        currentScope: 'new-scope',
-        revoke: (data) async {
-          removed.add(data['counter'] as int);
-          return {'ok': true};
-        },
-      );
-      expect(removed, [1]);
-      await journal.revokeObsolete(
-        currentUid: null,
-        enabled: false,
-        revoke: (data) async {
-          removed.add(data['counter'] as int);
-          return {'ok': true};
-        },
-      );
-      expect(removed, [1, 2]);
     },
   );
   test(
@@ -980,18 +1206,23 @@ void main() {
       final db = FamilyChatDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final api = _Api(), presenter = _Presenter();
+      final receipts = _PushReceipts();
       await db.activateChat('child', scope, 'one');
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => 'child',
         presenter: presenter,
         shouldPresent: (target) => target != 'mom',
+        firestoreReads: _PushReads(api.message),
+        firestoreReceipts: receipts,
       );
-      expect(await worker.receive(data), true);
+      expect(
+        await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+        isTrue,
+      );
       expect(presenter.shown, isEmpty);
-      expect(api.message['receipts']['child']['deliveredAt'], 1000);
-      expect(api.message['receipts']['child']['readAt'], isNull);
+      expect((await db.messages(scope, 'mom')).single['id'], 'question');
+      expect(receipts.acknowledged.single.single['read'], isFalse);
     },
   );
   test(
@@ -1001,21 +1232,34 @@ void main() {
       addTearDown(db.close);
       final api = _Api(), presenter = _Presenter();
       await db.activateChat('child', scope, 'one');
+      final receipts = _PushReceipts()
+        ..beforeAcknowledge = () async {
+          expect(
+            (await db.messages(scope, 'mom')).single['text'],
+            'Masz śniadanie?',
+          );
+        };
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => 'child',
         presenter: presenter,
+        firestoreReads: _PushReads(api.message),
+        firestoreReceipts: receipts,
       );
-      expect(await worker.receive(data), true);
-      expect(await worker.receive(data), true);
+      final reference = {...data, 'conversationId': 'direct_opaque'};
+      expect(await worker.receive(reference), isTrue);
+      expect(await worker.receive(reference), isTrue);
       expect(presenter.shown.length, 1);
       expect(
         (await db.messages(scope, 'mom')).single['text'],
         'Masz śniadanie?',
       );
-      expect(api.message['receipts']['child']['deliveredAt'], 1000);
-      expect(api.message['receipts']['child']['readAt'], isNull);
+      expect(
+        receipts.acknowledged
+            .expand((items) => items)
+            .map((item) => item['read']),
+        everyElement(isFalse),
+      );
     },
   );
   for (final condition in ['off', 'wrongUid', 'wrongEpoch', 'expired']) {
@@ -1024,25 +1268,145 @@ void main() {
       addTearDown(db.close);
       final api = _Api(), presenter = _Presenter();
       await db.activateChat('child', scope, 'one');
-      if (condition == 'off') api.enabled = false;
+      final reads = _PushReads(api.message)..enabled = condition != 'off';
+      final receipts = _PushReceipts();
       if (condition == 'expired') api.message['expiresAt'] = 999;
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => condition == 'wrongUid' ? 'mom' : 'child',
         presenter: presenter,
+        firestoreReads: reads,
+        firestoreReceipts: receipts,
       );
       expect(
         await worker.receive({
           ...data,
+          'conversationId': 'direct_opaque',
           if (condition == 'wrongEpoch') 'epoch': 'other',
         }),
         false,
       );
       expect(presenter.shown, isEmpty);
       expect(await db.messages(scope, 'mom'), isEmpty);
+      expect(receipts.acknowledged, isEmpty);
     });
   }
+  test(
+    'family request pushes reject missing or malformed IDs before request lookup',
+    () async {
+      final db = FamilyChatDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.activateChat('child', scope, 'one');
+      for (final requestId in <String?>[null, 'bad/request']) {
+        final message = Map<String, dynamic>.from(_Api().message)
+          ..['kind'] = 'familyRequest';
+        if (requestId == null) {
+          message.remove('requestId');
+        } else {
+          message['requestId'] = requestId;
+        }
+        final reads = _PushReads(message);
+        final receipts = _PushReceipts();
+        final presenter = _Presenter();
+        final worker = FamilyChatBackground(
+          db: db,
+          currentUid: () => 'child',
+          presenter: presenter,
+          firestoreReads: reads,
+          firestoreReceipts: receipts,
+        );
+
+        expect(
+          await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+          false,
+          reason: 'requestId=$requestId',
+        );
+        expect(reads.messageStateReadCount, 1);
+        expect(reads.firestoreAccessCount, 0);
+        expect(presenter.shown, isEmpty);
+        expect(await db.messages(scope, 'mom'), isEmpty);
+        expect(await db.receipts(scope), isEmpty);
+        expect(receipts.acknowledgeCallCount, 0);
+        expect(receipts.acknowledged, isEmpty);
+      }
+    },
+  );
+  test('pending treatment request details are shown and acknowledged', () async {
+    final db = FamilyChatDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.activateChat('child', scope, 'one');
+    final message = Map<String, dynamic>.from(_Api().message)
+      ..['kind'] = 'familyRequest'
+      ..['requestId'] = 'request_good';
+    final reads = _PushReads(message);
+    final receipts = _PushReceipts();
+    final presenter = _Presenter();
+    final requests = _PushFamilyRequestDatabase(treatmentRequest());
+    final worker = FamilyChatBackground(
+      db: db,
+      currentUid: () => 'child',
+      presenter: presenter,
+      firestoreReads: reads,
+      firestoreReceipts: receipts,
+      requestDatabase: requests,
+    );
+
+    expect(
+      await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+      true,
+    );
+    expect(requests.addresses, [
+      (familyId: 'f', requestId: 'request_good'),
+    ]);
+    expect(presenter.shown, hasLength(1));
+    expect(presenter.shown.single.message['requestTreatment'], {
+      'foodName': 'QA yogurt',
+      'quantity': 1.5,
+      'unit': 'portion',
+      'carbs': 12,
+    });
+    expect(presenter.shown.single.message['requestExpiresAt'], 9000);
+    expect(receipts.acknowledgeCallCount, 1);
+    expect(receipts.acknowledged.single.single['read'], false);
+  });
+  test('family request sender mismatch and closed request are rejected', () async {
+    for (final request in [
+      treatmentRequest(senderUid: 'other', senderEpoch: 'other-epoch'),
+      treatmentRequest(status: FamilyRequestStatus.confirmed),
+    ]) {
+      final db = FamilyChatDatabase(NativeDatabase.memory());
+      await db.activateChat('child', scope, 'one');
+      final message = Map<String, dynamic>.from(_Api().message)
+        ..['kind'] = 'familyRequest'
+        ..['requestId'] = 'request_good';
+      final reads = _PushReads(message);
+      final receipts = _PushReceipts();
+      final presenter = _Presenter();
+      final requests = _PushFamilyRequestDatabase(request);
+      final worker = FamilyChatBackground(
+        db: db,
+        currentUid: () => 'child',
+        presenter: presenter,
+        firestoreReads: reads,
+        firestoreReceipts: receipts,
+        requestDatabase: requests,
+      );
+
+      expect(
+        await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+        false,
+      );
+      expect(requests.addresses, [
+        (familyId: 'f', requestId: 'request_good'),
+      ]);
+      expect(await db.messages(scope, 'mom'), isEmpty);
+      expect(await db.receipts(scope), isEmpty);
+      expect(presenter.shown, isEmpty);
+      expect(receipts.acknowledgeCallCount, 0);
+      expect(receipts.acknowledged, isEmpty);
+      await db.close();
+    }
+  });
   test(
     'a late UID switch during content fetch cannot cache or show the old message',
     () async {
@@ -1054,7 +1418,6 @@ void main() {
       api.statesGate = Completer<void>();
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => uid,
         presenter: presenter,
       );
@@ -1069,305 +1432,300 @@ void main() {
     },
   );
   test(
-    'watch reply uses one durable operation across duplicate callbacks and lost send responses',
+    'watch reply keeps one ID across duplicate callbacks and lost SDK response',
     () async {
-      final db = FamilyChatDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final api = _Api(), presenter = _Presenter();
-      await db.activateChat('child', scope, 'one');
-      final worker = FamilyChatBackground(
-        db: db,
-        api: api,
-        currentUid: () => 'child',
-        presenter: presenter,
+      final state = await prepareFirestoreReply();
+      state.writer.failure = TimeoutException('SDK response was lost');
+      expect(await state.worker.reply(state.payload, 'Mam'), true);
+      final messageId = state.writer.sent.single['messageId'];
+      expect(
+        (await state.db.metadata('notificationReply:$scope:question'))?['id'],
+        messageId,
       );
-      await worker.receive(data);
-      final payload = presenter.shown.single.payload;
-      api.failSend = true;
-      expect(await worker.reply(payload, 'Mam'), true);
-      expect(presenter.pendingCount, 1);
-      expect((await db.outbox(scope)).length, 1);
-      expect(await worker.reply(payload, 'Nie mam'), false);
-      expect(api.sent.length, 1);
-      api.failSend = false;
-      expect(await worker.reply(payload, 'Mam'), true);
-      expect(await worker.reply(payload, 'Mam'), true);
-      expect(await worker.reply(payload, 'Nie mam'), false);
-      expect(api.sent.length, 1);
-      expect(presenter.replyEffects, [
-        ('reply', familyChatNotice(scope, 'question')),
-      ]);
-      expect(await db.outbox(scope), isEmpty);
-      expect(await db.locallyRead(scope, 'question'), true);
-      expect(api.message['receipts']['child']['readAt'], 1000);
+      state.writer.failure = null;
+      expect(await state.worker.reply(state.payload, 'Mam'), false);
+      expect(await state.worker.reply(state.payload, 'Nie mam'), false);
+      expect(state.writer.sent, hasLength(1));
+      expect(state.writer.sent.single['messageId'], messageId);
+      expect(await state.db.locallyRead(scope, 'question'), true);
+      expect(state.presenter.cancelled, isEmpty);
+      final pendingRead = await state.db.receipts(scope);
+      expect(pendingRead, hasLength(1));
+      expect(pendingRead.single.read<int>('is_read'), 1);
     },
   );
   test('confirmed reply closes the notice even if read ACK fails', () async {
     final db = FamilyChatDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    final api = _Api()..failReadAck = true;
-    final presenter = _Presenter()
-      ..failReplyUpdate = true
-      ..failCancel = true;
+    final reads = _PushReads(_Api().message);
+    final receipts = _PushReceipts()..failReadAck = true;
+    final writer = _PushWriter();
+    final presenter = _Presenter();
     await db.activateChat('child', scope, 'one');
+    final localNow = DateTime.now().millisecondsSinceEpoch;
+    await db.setMetadata('account:child', {
+      'uid': 'child',
+      'familyId': 'f',
+      'epoch': 'epoch',
+      'serverTime': 1000,
+      'account': {'enabled': true, 'offGeneration': 0},
+      'policy': {'enabled': true, 'offGeneration': 0, 'retention': 'week'},
+      'members': [
+        {
+          'uid': 'child',
+          'role': 'child',
+          'displayName': 'Dziecko',
+          'epoch': 'epoch',
+        },
+        {
+          'uid': 'mom',
+          'role': 'managingCaregiver',
+          'displayName': 'Mama',
+          'epoch': 'm',
+        },
+      ],
+      '_observedLocalAt': localNow,
+      '_serverOffset': 1000 - localNow,
+      '_lastServerNow': 1000,
+    });
     final worker = FamilyChatBackground(
       db: db,
-      api: api,
       currentUid: () => 'child',
       presenter: presenter,
+      firestoreReads: reads,
+      firestoreReceipts: receipts,
+      firestoreWriter: writer,
     );
-    await worker.receive(data);
+    expect(
+      await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+      isTrue,
+    );
+    expect(presenter.shown, hasLength(1));
     final payload = presenter.shown.single.payload;
-    final replies = await Future.wait([
-      worker.reply(payload, 'Mam'),
-      worker.reply(payload, 'Nie mam'),
-    ]);
-    expect(replies.where((accepted) => accepted), hasLength(1));
-    expect(api.sent, hasLength(1));
-    expect(await db.outbox(scope), isEmpty);
-    expect(presenter.pendingCount, 0);
+    expect(await worker.reply(payload, 'Mam'), isTrue);
+    expect(writer.sent, hasLength(1));
+    expect(writer.sent.single['text'], 'Mam');
     final notice = familyChatNotice(scope, 'question');
-    expect(presenter.replyEffects, [('reply', notice), ('cancel', notice)]);
-    expect(await db.historyCancellationIntents(scope), [notice]);
-    presenter.failCancel = false;
-    final original = api.sent.values.single['text'] as String;
-    expect(await worker.reply(payload, original), true);
-    expect(api.sendCount, 1);
     expect(presenter.cancelled, [notice]);
-    expect(presenter.replyEffects, [
-      ('reply', notice),
-      ('cancel', notice),
-      ('cancel', notice),
+    expect(await db.locallyRead(scope, 'question'), isTrue);
+    final pendingReceipts = await db.receipts(scope);
+    expect(pendingReceipts, hasLength(1));
+    expect(pendingReceipts.single.read<String>('id'), 'question');
+    expect(pendingReceipts.single.read<int>('is_read'), 1);
+    expect(receipts.acknowledged, [
+      [
+        {
+          'messageId': 'question',
+          'read': false,
+          'conversationId': 'direct_opaque',
+        },
+      ],
     ]);
     expect(await db.historyCancellationIntents(scope), isEmpty);
   });
 
-  test('a UID switch after send does not show a reply update', () async {
-    final db = FamilyChatDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    final api = _Api(), presenter = _Presenter();
-    var uid = 'child';
-    await db.activateChat(uid, scope, 'one');
-    final worker = FamilyChatBackground(
-      db: db,
-      api: api,
-      currentUid: () => uid,
-      presenter: presenter,
-    );
-    await worker.receive(data);
-    api.onSend = () async => uid = 'other';
-    expect(await worker.reply(presenter.shown.single.payload, 'Mam'), true);
-    expect(api.sent, hasLength(1));
-    expect(presenter.replyEffects, isEmpty);
+  test('a UID switch after writer.send does not show a reply update', () async {
+    final state = await prepareFirestoreReply();
+    state.writer
+      ..sendEntered = Completer<void>()
+      ..sendCompletion = Completer<void>();
+    final reply = state.worker.reply(state.payload, 'Mam');
+    await state.writer.sendEntered!.future.timeout(const Duration(seconds: 2));
+    state.setUid('other');
+    state.writer.sendCompletion!.complete();
+    expect(await reply, true);
+    expect(state.writer.sent, hasLength(1));
+    expect(state.presenter.cancelled, isEmpty);
+    expect(await state.db.locallyRead(scope, 'question'), false);
   });
 
-  group('RemoteInput reply admission after identity', () {
-    // Starts a valid reply, holds simulated identity for the send, applies
-    // [whileHeld] and only then releases identity.
-    Future<_Api> heldReply(
-      Future<void> Function(FamilyChatDatabase db, void Function(String) setUid)
-      whileHeld,
-    ) async {
-      final db = FamilyChatDatabase(NativeDatabase.memory());
+  group('RemoteInput reply admission before Firestore writer', () {
+    Future<
+      ({
+        _GatedAdmissionDb db,
+        FamilyChatBackground worker,
+        _PushWriter writer,
+        Map<String, dynamic> payload,
+        void Function(String) setUid,
+      })
+    >
+    preparedReply() async {
+      final db = _GatedAdmissionDb();
       addTearDown(db.close);
-      final api = _Api(), presenter = _Presenter();
+      final reads = _PushReads(_Api().message);
+      final receipts = _PushReceipts();
+      final writer = _PushWriter();
+      final presenter = _Presenter();
       var uid = 'child';
       await db.activateChat('child', scope, 'one');
+      final localNow = DateTime.now().millisecondsSinceEpoch;
+      await db.setMetadata('account:child', {
+        'uid': 'child',
+        'familyId': 'f',
+        'epoch': 'epoch',
+        'serverTime': 1000,
+        'account': {'enabled': true, 'offGeneration': 0},
+        'policy': {'enabled': true, 'offGeneration': 0, 'retention': 'week'},
+        'members': [
+          {
+            'uid': 'child',
+            'role': 'child',
+            'displayName': 'Dziecko',
+            'epoch': 'epoch',
+          },
+          {
+            'uid': 'mom',
+            'role': 'managingCaregiver',
+            'displayName': 'Mama',
+            'epoch': 'm',
+          },
+        ],
+        '_observedLocalAt': localNow,
+        '_serverOffset': 1000 - localNow,
+        '_lastServerNow': 1000,
+      });
       final worker = FamilyChatBackground(
         db: db,
-        api: api,
         currentUid: () => uid,
         presenter: presenter,
+        firestoreReads: reads,
+        firestoreReceipts: receipts,
+        firestoreWriter: writer,
       );
-      expect(await worker.receive(data), true);
-      final payload = presenter.shown.single.payload;
-      api
-        ..identityHeldOperation = 'sendFamilyChatMessage'
-        ..identityEntered = Completer<void>()
-        ..identityRelease = Completer<void>();
-      // Attach the outcome handler before releasing anything.
-      final done = worker
-          .reply(payload, 'Mam')
-          .then<void>((_) {}, onError: (Object _) {});
+      expect(
+        await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+        true,
+      );
+      expect(presenter.shown, hasLength(1));
+      return (
+        db: db,
+        worker: worker,
+        writer: writer,
+        payload: presenter.shown.single.payload,
+        setUid: (next) => uid = next,
+      );
+    }
+
+    Future<({bool result, _PushWriter writer})> heldReply(
+      Future<void> Function(_GatedAdmissionDb db, void Function(String) setUid)
+      whileHeld,
+    ) async {
+      final state = await preparedReply();
+      state.db.holdFinalReplyAdmission();
+      final done = state.worker.reply(state.payload, 'Mam');
       try {
-        await api.identityEntered!.future.timeout(const Duration(seconds: 5));
-        await whileHeld(db, (next) => uid = next);
+        await state.db.admissionEntered!.future.timeout(
+          const Duration(seconds: 5),
+        );
+        await whileHeld(state.db, state.setUid);
       } finally {
-        if (!api.identityRelease!.isCompleted) api.identityRelease!.complete();
+        if (!state.db.admissionRelease!.isCompleted) {
+          state.db.admissionRelease!.complete();
+        }
       }
-      await done;
-      return api;
+      return (result: await done, writer: state.writer);
     }
 
     test('unchanged admission still sends once (control)', () async {
-      final api = await heldReply((_, _) async {});
-      expect(api.sendCount, 1);
-      expect(api.rejected, isNot(contains('sendFamilyChatMessage')));
+      final result = await heldReply((_, _) async {});
+      expect(result.result, true);
+      expect(result.writer.sent, hasLength(1));
+      expect(result.writer.sent.single['text'], 'Mam');
     });
 
-    test('local OFF while identity is held sends nothing', () async {
-      final api = await heldReply((db, _) async {
+    test('local OFF before the final writer admission sends nothing', () async {
+      final result = await heldReply((db, _) async {
         await db.fence.revokeAccount('child');
       });
-      expect(api.sendCount, 0);
-      expect(api.sent, isEmpty);
-      expect(api.rejected, contains('sendFamilyChatMessage'));
+      expect(result.result, false);
+      expect(result.writer.sent, isEmpty);
     });
 
-    test('OFF then ON with a new stamp before release sends nothing', () async {
-      final api = await heldReply((db, _) async {
-        final token = await db.fence.revokeAccount('child');
-        await db.fence.clearAccountRevocation('child', token);
-        final version = (await db.fence.read())['version'] as String;
-        expect(await db.fence.activate(version, 'child', scope, 'two'), true);
-        expect(await db.fence.accountRevocation('child'), isNull);
-      });
-      expect(api.sendCount, 0);
-      expect(api.rejected, contains('sendFamilyChatMessage'));
+    test(
+      'OFF then ON with a new stamp before admission sends nothing',
+      () async {
+        final result = await heldReply((db, _) async {
+          final token = await db.fence.revokeAccount('child');
+          expect(await db.fence.clearAccountRevocation('child', token), true);
+          final version = (await db.fence.read())['version'] as String;
+          expect(await db.fence.activate(version, 'child', scope, 'two'), true);
+          expect((await db.fence.read())['stamp'], 'two');
+        });
+        expect(result.result, false);
+        expect(result.writer.sent, isEmpty);
+      },
+    );
+
+    test('account switch before writer admission sends nothing', () async {
+      final result = await heldReply((_, setUid) async => setUid('other'));
+      expect(result.result, false);
+      expect(result.writer.sent, isEmpty);
     });
 
-    test('account switch before release sends nothing', () async {
-      final api = await heldReply((_, setUid) async => setUid('other'));
-      expect(api.sendCount, 0);
-      expect(api.rejected, contains('sendFamilyChatMessage'));
-    });
+    test(
+      'durable history clear before writer admission sends nothing',
+      () async {
+        final result = await heldReply((db, _) async {
+          await db.observeHistoryGeneration(scope, 1);
+          expect(await db.historyAllows(scope, 0), false);
+        });
+        expect(result.result, false);
+        expect(result.writer.sent, isEmpty);
+      },
+    );
 
-    test('durable history clear before release sends nothing', () async {
-      final api = await heldReply((db, _) async {
-        await db.observeHistoryGeneration(scope, 1);
-        expect(await db.historyAllows(scope, 0), false);
-      });
-      expect(api.sendCount, 0);
-      expect(api.rejected, contains('sendFamilyChatMessage'));
-    });
+    test(
+      'guarded read catches account switch before writer admission',
+      () async {
+        final result = await heldReply((_, setUid) async => setUid('other'));
+        expect(result.result, false);
+        expect(result.writer.sent, isEmpty);
+      },
+    );
 
-    for (final sameUidOffOn in [false, true]) {
-      test(
-        sameUidOffOn
-            ? 'same-UID OFF->ON (new stamp) during the held guarded history read sends nothing'
-            : 'account switch during the final history read is caught by the last recheck',
-        () async {
-          final db = _GatedHistoryDb();
-          addTearDown(db.close);
-          final api = _Api(), presenter = _Presenter();
-          var uid = 'child';
-          await db.activateChat('child', scope, 'one');
-          final worker = FamilyChatBackground(
-            db: db,
-            api: api,
-            currentUid: () => uid,
-            presenter: presenter,
-          );
-          expect(await worker.receive(data), true);
-          final payload = presenter.shown.single.payload;
-          api
-            ..identityHeldOperation = 'sendFamilyChatMessage'
-            ..identityEntered = Completer<void>()
-            ..identityRelease = Completer<void>();
-          final historyRelease = Completer<void>();
-          final done = worker
-              .reply(payload, 'Mam')
-              .then<void>((_) {}, onError: (Object _) {});
-          try {
-            await api.identityEntered!.future.timeout(
-              const Duration(seconds: 5),
-            );
-            db
-              ..historyEntered = Completer<void>()
-              ..historyRelease = historyRelease;
-            final historyEntered = db.historyEntered!;
-            api.identityRelease!.complete();
-            await historyEntered.future.timeout(const Duration(seconds: 5));
-            if (sameUidOffOn) {
-              // History is held INSIDE withChatGuard's writer. Another actor
-              // latches OFF and re-admits the same UID with a new stamp through
-              // the independent fence (no writer lock => no deadlock).
-              final token = await db.fence.revokeAccount('child');
-              expect(
-                await db.fence.clearAccountRevocation('child', token),
-                true,
-              );
-              final version = (await db.fence.read())['version'] as String;
-              expect(
-                await db.fence.activate(version, 'child', scope, 'two'),
-                true,
-              );
-              expect((await db.fence.read())['stamp'], 'two');
-            } else {
-              uid = 'other';
-            }
-          } finally {
-            if (!api.identityRelease!.isCompleted) {
-              api.identityRelease!.complete();
-            }
-            if (!historyRelease.isCompleted) historyRelease.complete();
-            db.historyRelease = null;
-          }
-          await done;
-          expect(api.sendCount, 0);
-          expect(api.rejected, contains('sendFamilyChatMessage'));
-        },
-      );
-    }
+    test(
+      'guarded read catches same-UID OFF->ON before writer admission',
+      () async {
+        final result = await heldReply((db, _) async {
+          final token = await db.fence.revokeAccount('child');
+          expect(await db.fence.clearAccountRevocation('child', token), true);
+          final version = (await db.fence.read())['version'] as String;
+          expect(await db.fence.activate(version, 'child', scope, 'two'), true);
+          expect((await db.fence.read())['stamp'], 'two');
+        });
+        expect(result.result, false);
+        expect(result.writer.sent, isEmpty);
+      },
+    );
   });
 
   test(
-    'successful reply update defers ordinary cancellation until timeout',
+    'successful Firestore reply marks read and cancels its notice',
     () async {
-      final db = FamilyChatDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final api = _Api(), presenter = _Presenter();
-      await db.activateChat('child', scope, 'one');
-      final worker = FamilyChatBackground(
-        db: db,
-        api: api,
-        currentUid: () => 'child',
-        presenter: presenter,
-      );
-      await worker.receive(data);
-      final payload = presenter.shown.single.payload;
+      final state = await prepareFirestoreReply();
       final notice = familyChatNotice(scope, 'question');
-      expect(await worker.reply(payload, 'Mam'), true);
-      expect(await worker.reply(payload, 'Mam'), true);
-      expect(presenter.replyEffects, [('reply', notice)]);
-      expect(await db.historyCancellationIntents(scope), isEmpty);
-      expect(await db.cancellationIntents(), [notice]);
-      expect(
-        await db.historyCancellationIntents(
-          scope,
-          now: DateTime.now().millisecondsSinceEpoch + 3000,
-        ),
-        [notice],
-      );
-      expect(api.sendCount, 1);
+      expect(await state.worker.reply(state.payload, 'Mam'), true);
+      expect(state.writer.sent, hasLength(1));
+      expect(state.presenter.cancelled, [notice]);
+      expect(await state.db.locallyRead(scope, 'question'), true);
+      expect(await state.db.historyCancellationIntents(scope), isEmpty);
     },
   );
 
   test(
     'an already synchronized answer blocks a stale notification action',
     () async {
-      final db = FamilyChatDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final api = _Api(), presenter = _Presenter();
-      await db.activateChat('child', scope, 'one');
-      final worker = FamilyChatBackground(
-        db: db,
-        api: api,
-        currentUid: () => 'child',
-        presenter: presenter,
-      );
-      await worker.receive(data);
-      final payload = presenter.shown.single.payload;
-      await db.saveMessage(scope, 'mom', {
-        ...api.message,
+      final state = await prepareFirestoreReply();
+      await state.db.saveMessage(scope, 'mom', {
+        ...state.reads.message,
         'id': 'from-other-device',
         'kind': 'answer',
         'senderUid': 'child',
         'replyTo': 'question',
       });
-      expect(await worker.reply(payload, 'Nie mam'), false);
-      expect(api.sent, isEmpty);
-      expect(await db.historyCancellationIntents(scope), [
+      expect(await state.worker.reply(state.payload, 'Nie mam'), false);
+      expect(state.writer.sent, isEmpty);
+      expect(await state.db.historyCancellationIntents(scope), [
         familyChatNotice(scope, 'question'),
       ]);
     },
@@ -1429,23 +1787,18 @@ void main() {
   test(
     'direct answer resolves its index against the cached question',
     () async {
-      final db = FamilyChatDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final api = _Api();
-      api.message['answers'] = ['Mam', 'Nie mam', 'Kupię'];
-      final presenter = _Presenter();
-      await db.activateChat('child', scope, 'one');
-      final worker = FamilyChatBackground(
-        db: db,
-        api: api,
-        currentUid: () => 'child',
-        presenter: presenter,
+      final message = Map<String, dynamic>.from(_Api().message)
+        ..['answers'] = ['Mam', 'Nie mam', 'Kupię'];
+      final state = await prepareFirestoreReply(message: message);
+      expect(
+        await state.worker.reply(state.payload, '', answerIndex: 3),
+        isFalse,
       );
-      await worker.receive(data);
-      final payload = presenter.shown.single.payload;
-      expect(await worker.reply(payload, '', answerIndex: 3), isFalse);
-      expect(await worker.reply(payload, '', answerIndex: 2), isTrue);
-      expect(api.sent.values.single['text'], 'Kupię');
+      expect(
+        await state.worker.reply(state.payload, '', answerIndex: 2),
+        isTrue,
+      );
+      expect(state.writer.sent.single['text'], 'Kupię');
     },
   );
 
@@ -1473,31 +1826,13 @@ void main() {
   });
 
   group('B1 shared reply policy', () {
-    Future<
-      (FamilyChatDatabase, _Api, FamilyChatBackground, Map<String, dynamic>)
-    >
-    received({void Function(_Api)? seed}) async {
-      final db = FamilyChatDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
-      final api = _Api(), presenter = _Presenter();
-      seed?.call(api);
-      await db.activateChat('child', scope, 'one');
-      final worker = FamilyChatBackground(
-        db: db,
-        api: api,
-        currentUid: () => 'child',
-        presenter: presenter,
-      );
-      await worker.receive(data);
-      return (db, api, worker, presenter.shown.single.payload);
-    }
-
-    // Localized RemoteInput promise choices (C1) are ordinary answers; only
-    // the dedicated family_chat_consume action may reach the clinical path.
+    // Low-treatment notifications are deliberately excluded from RemoteInput
+    // admission; they cannot be turned into generic chat answers.
     for (final input in ['Zjem', 'Nie mam', "I'll eat it", "I don't have it"]) {
-      test('lowTreatment promise "$input" stores only an answer', () async {
-        final (db, api, worker, payload) = await received(
-          seed: (api) => api.message
+      test(
+        'lowTreatment promise "$input" is not a RemoteInput reply',
+        () async {
+          final message = Map<String, dynamic>.from(_Api().message)
             ..['kind'] = 'lowTreatment'
             ..['text'] = '2 × Candy · 6.5 g WW · zapis 7 g'
             ..['answers'] = <String>[]
@@ -1511,99 +1846,83 @@ void main() {
               'carbs': 6.5,
               'deliveryCarbs': 7,
               'validUntil': 9500,
-            },
-        );
-        expect(await worker.reply(payload, input), true);
-        final sends = api.requests
-            .where((request) => request.$1 == 'sendFamilyChatMessage')
-            .toList();
-        expect(sends, hasLength(1));
-        expect(sends.single.$2['kind'], 'answer');
-        expect(sends.single.$2['text'], input);
-        expect(sends.single.$2['replyTo'], 'question');
-        expect(sends.single.$2.containsKey('treatment'), false);
-        expect(
-          api.requests.map((request) => request.$1),
-          everyElement(isNot(anyOf(contains('Treatment'), contains('Consum')))),
-        );
-        expect(await db.outbox(scope), isEmpty);
-      });
+            };
+          final db = FamilyChatDatabase(NativeDatabase.memory());
+          addTearDown(db.close);
+          final reads = _PushReads(message);
+          final receipts = _PushReceipts();
+          final writer = _PushWriter();
+          final presenter = _Presenter();
+          await db.activateChat('child', scope, 'one');
+          final worker = FamilyChatBackground(
+            db: db,
+            currentUid: () => 'child',
+            presenter: presenter,
+            firestoreReads: reads,
+            firestoreReceipts: receipts,
+            firestoreWriter: writer,
+          );
+          expect(
+            await worker.receive({...data, 'conversationId': 'direct_opaque'}),
+            false,
+          );
+          expect(presenter.shown, isEmpty);
+          expect(receipts.acknowledged, isEmpty);
+          expect(writer.sent, isEmpty);
+        },
+      );
     }
 
-    test('a signed rejection never permits a second operation ID', () async {
-      final (db, api, worker, payload) = await received();
+    test('a known writer failure never permits a second reply ID', () async {
+      final state = await prepareFirestoreReply();
       // The first request may be held elsewhere and commit after this
-      // rejection, so the rejection proves nothing about the ticket.
-      api.sendRejection = const CallableFailure(
-        'rejected',
-        rejectionCode: 'not-found',
+      // failure, so this marker keeps a second UI answer from allocating a
+      // different Firestore document for the same parent question.
+      state.writer.failure = StateError('permission-denied');
+      await expectLater(
+        state.worker.reply(state.payload, 'Mam'),
+        throwsA(isA<StateError>()),
       );
-      expect(await worker.reply(payload, 'Mam'), true);
-      final operation = (await db.outbox(scope)).single;
-      expect(operation.read<String>('error'), 'not-found');
-      final reservations = api.requests
-          .where((request) => request.$1 == 'reserveFamilyChatOperations')
-          .length;
-      api.sendRejection = null;
-      expect(await worker.reply(payload, 'Kupię'), false);
-      expect(api.sent, isEmpty);
+      final operation = await state.db.metadata(
+        'notificationReply:$scope:question',
+      );
+      expect(operation?['id'], state.writer.sent.single['messageId']);
+      state.writer.failure = null;
+      expect(await state.worker.reply(state.payload, 'Kupię'), false);
+      expect(state.writer.sent, hasLength(1));
       expect(
-        api.requests
-            .where((request) => request.$1 == 'reserveFamilyChatOperations')
-            .length,
-        reservations,
+        (await state.db.metadata('notificationReply:$scope:question'))?['id'],
+        operation?['id'],
       );
-      expect((await db.outbox(scope)).map((row) => row.read<String>('id')), [
-        operation.read<String>('id'),
-      ]);
     });
 
-    test('a known unsent failure permits a conscious new answer', () async {
-      final (db, api, worker, payload) = await received();
-      final key = 'notificationReply:$scope:question';
-      await db.enqueueUnsentReply(
-        scope,
-        'unsent_old',
-        'mom',
-        {
-          'kind': 'answer',
-          'text': 'Mam',
-          'answers': <String>[],
-          'replyTo': 'question',
-        },
-        1000,
-        key,
-      );
-      await db.failOperation(scope, 'unsent_old', 'expired');
-      await db.setMetadata(key, {
-        'id': 'unsent_old',
-        'digest': 'old',
-        'expiresAt': 10000,
-      });
-      expect(await worker.reply(payload, 'Kupię'), true);
-      expect(api.sent.values.single['text'], 'Kupię');
-      // The failed, never-sent row stays visible and was not rebased.
-      final rows = await db.outbox(scope);
-      expect(rows.map((row) => row.read<String>('id')), ['unsent_old']);
-      expect(rows.single.read<String>('error'), 'expired');
-    });
+    test(
+      'a timeout keeps the same Firestore document ID on redelivery',
+      () async {
+        final state = await prepareFirestoreReply();
+        state.writer.failure = TimeoutException('no server confirmation yet');
+        expect(await state.worker.reply(state.payload, 'Mam'), true);
+        final messageId = state.writer.sent.single['messageId'];
+        expect(
+          (await state.db.metadata('notificationReply:$scope:question'))?['id'],
+          messageId,
+        );
+        state.writer.failure = null;
+        expect(await state.worker.reply(state.payload, 'Mam'), false);
+        expect(state.writer.sent, hasLength(1));
+        expect(state.writer.sent.single['messageId'], messageId);
+      },
+    );
 
-    test('an ambiguous reply never creates or rebases an operation', () async {
-      final (db, api, worker, payload) = await received();
-      api.sendRejection = const CallableFailure(
-        'rejected',
-        rejectionCode: 'failed-precondition',
-        rejectionReason: 'chat-send-outcome-unknown',
-      );
-      expect(await worker.reply(payload, 'Mam'), true);
-      final operation = (await db.outbox(scope)).single;
-      expect(operation.read<String>('error'), 'send-outcome-unknown');
-      api.sendRejection = null;
-      expect(await worker.reply(payload, 'Kupię'), false);
-      expect(api.sent, isEmpty);
-      expect((await db.outbox(scope)).map((row) => row.read<String>('id')), [
-        operation.read<String>('id'),
-      ]);
+    test('an ambiguous timeout cannot create a second reply ID', () async {
+      final state = await prepareFirestoreReply();
+      state.writer.failure = TimeoutException('outcome is uncertain');
+      expect(await state.worker.reply(state.payload, 'Mam'), true);
+      final originalId = state.writer.sent.single['messageId'];
+      state.writer.failure = null;
+      expect(await state.worker.reply(state.payload, 'Kupię'), false);
+      expect(state.writer.sent, hasLength(1));
+      expect(state.writer.sent.single['messageId'], originalId);
     });
   });
 }

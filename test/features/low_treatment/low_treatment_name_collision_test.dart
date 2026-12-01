@@ -1,3 +1,4 @@
+import 'package:diabeatthis/common/meal/drift_meal_write_port.dart';
 import 'package:diabeatthis/core/domain/model/meal.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:diabeatthis/features/meals/data/drafts/meal_draft.dart';
@@ -26,8 +27,8 @@ void main() {
         purpose: MealPurpose.lowTreatment,
         status: 'confirmed',
       );
-      final second = await insertMealDraft(db, draft);
-      final third = await insertMealDraft(db, draft);
+      final second = await insertMealDraft(DriftMealWritePort(db), draft);
+      final third = await insertMealDraft(DriftMealWritePort(db), draft);
       expect(second.id, isNot(existing.id));
       expect(second.name, '');
       expect(third.name, '');
@@ -60,7 +61,7 @@ void main() {
 
   test('collision with an ordinary meal does not overwrite it', () async {
     await insertMealDraft(
-      db,
+      DriftMealWritePort(db),
       MealDraft(
         name: 'Rescue',
         mealIngredients: [],

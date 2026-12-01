@@ -8,7 +8,6 @@ part 'blood_sugar_readings_list_provider.g.dart';
 
 @Riverpod(keepAlive: true)
 class BloodSugarReadingsListNotifier extends _$BloodSugarReadingsListNotifier {
-  static const _maxSize = dashboardGlucoseHistoryLimit;
   final List<Glucose> _readings = [];
 
   @override
@@ -23,19 +22,10 @@ class BloodSugarReadingsListNotifier extends _$BloodSugarReadingsListNotifier {
   }
 
   void replaceAll(Iterable<Glucose> readings) {
-    final byTimestamp = <int, Glucose>{};
-    for (final reading in readings) {
-      byTimestamp[reading.date.millisecondsSinceEpoch] = reading;
-    }
-
+    final ordered = orderedDashboardGlucose(readings);
     _readings
       ..clear()
-      ..addAll(byTimestamp.values)
-      ..sort((a, b) => b.date.compareTo(a.date));
-
-    if (_readings.length > _maxSize) {
-      _readings.removeRange(_maxSize, _readings.length);
-    }
+      ..addAll(ordered);
 
     state = AsyncData(List.unmodifiable(_readings));
   }

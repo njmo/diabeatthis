@@ -13,7 +13,7 @@ import '../../../../core/data/provider/shared_prefs_provider.dart';
 import '../../../../core/data_sources/local_mirror/mappers/bolus_wizard_drift_mapper.dart';
 import '../../../../core/data_sources/nightscout/providers/nightscout_repository_provider.dart';
 import '../../../../core/domain/model/meal_status_flow.dart';
-import '../../../../core/drift/family_sync/family_mirror_outbox.dart';
+import '../../../../core/drift/family_sync/family_mirror_identity_store.dart';
 import '../../../../core/drift/mappers/meal_drift_mapper.dart';
 import '../../../../core/drift/providers/database_provider.dart';
 import '../../../../core/notifications/handlers/notification_response_handler.dart';
@@ -24,6 +24,7 @@ import '../../../../features/dashboard/data/meal_dialog_state.dart';
 import '../../../../features/dashboard/data/providers/device_status_ui_provider.dart';
 import '../../../../features/dashboard/presentation/utils/meal_status_dialog_result_handler.dart';
 import '../../../../features/dashboard/presentation/utils/show_meal_status_dialog.dart';
+import '../../../../features/family_request/presentation/caregiver_meal_decision_sheet.dart';
 import '../../../../features/meal_summary/domain/use_cases/record_meal_add_on_use_case.dart';
 import '../../../../features/meal_summary/domain/utils/meal_completion_amounts.dart';
 import '../../../../features/meal_summary/presentation/controllers/meal_completion_controller.dart';
@@ -38,7 +39,6 @@ import '../../../family/family_providers.dart';
 import '../../../family_sync/family_access_scope.dart';
 import '../../../family_sync/family_planning_session_provider.dart';
 import '../../../family_sync/presentation/models/family_meal_details.dart';
-import '../../../family_sync/request_family_mirror_sync.dart';
 import '../../../history/nightscout_history_repositories.dart';
 import '../../../l10n/language.dart';
 import '../../../meal/calculator/meal_calculator_request.dart';
@@ -68,6 +68,7 @@ import '../../notifications/meal_decision_push.dart';
 import '../../remote/accept_remote_meal_decision.dart';
 import '../../remote/capture_meal_advisor_suggestion.dart';
 import '../../remote/caregiver_meal_decision_eligibility.dart';
+import '../../remote/meal_decision_mirror_provider.dart';
 import '../../remote/meal_decision_remote_controller.dart';
 import '../../remote/meal_decision_remote_request.dart';
 import '../../remote/meal_decision_request_creation.dart';
@@ -77,8 +78,8 @@ import '../../watch/caregiver_watch_meals.dart';
 import '../../watch/meal_decision_watch_context.dart';
 import '../../watch/meal_decision_watch_protocol.dart';
 import '../../watch/watch_meal_progress.dart';
+import '../caregiver_meal_local_context.dart';
 import '../meal_decision_default_minutes.dart';
-import 'caregiver_meal_decision_sheet.dart';
 import 'meal_decision_presentation_registry.dart';
 
 /// UI lifecycle/push routing only; caregivers never need the patient foreground service.
@@ -957,21 +958,20 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
       final db = ref.read(databaseProvider);
       final meal = await db.mealDao.getMealById(mealId);
       if (meal?.status != 'planned' || meal?.purpose != 'meal') return null;
-      final outbox = FamilyMirrorOutbox(db);
-      final source = await outbox.sourceForOwner(session.uid);
-      if (await outbox.mealNeedsPublishing(mealId)) {
-        await requestFamilyMirrorSync(db);
-        final wait = Stopwatch()..start();
-        while (_watchSession() == session &&
-            await outbox.mealNeedsPublishing(mealId)) {
-          if (wait.elapsed >= const Duration(seconds: 3)) return null;
-          await Future<void>.delayed(const Duration(milliseconds: 250));
-        }
+      final source = await FamilyMirrorIdentityStore(
+        db,
+      ).sourceForOwner(session.uid);
+      if (!await isDecisionMealConfirmed(
+        db,
+        ownerUid: session.uid,
+        sourceId: source,
+        mealId: mealId,
+      )) {
+        return null;
       }
       if (_watchSession() != session ||
           !remote.backgroundEnabled ||
           (await db.mealDao.getMealById(mealId)) != meal ||
-          await outbox.mealNeedsPublishing(mealId) ||
           ref.read(mealDecisionPreferencesProvider).method !=
               MealDecisionMethod.caregiver) {
         return null;
@@ -981,8 +981,7 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
         meal!.toDomain(),
         ref.read(deviceStatusUiProvider),
       );
-      if (_watchSession() != session ||
-          await outbox.mealNeedsPublishing(mealId)) {
+      if (_watchSession() != session) {
         return null;
       }
       final result = await remote.execute(
@@ -1291,11 +1290,9 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
     final deferralMinutes = ref
         .read(mealDecisionPreferencesProvider)
         .deferralMinutes;
-    final provider = familyPlanningSessionProvider((
+    final provider = familyDecisionMealSessionProvider((
       uid: session.uid,
-      home: false,
       mealId: request.mealId,
-      context: true,
     ));
     final listener = ref.listenManual(provider, (_, _) {});
     final family = listener.read();
@@ -1314,13 +1311,10 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
         ),
       );
       final scope = FamilyAccessScope(family);
-      final expectedRevision = request.data['mealRevision'];
       if (_watchSession() != session ||
           scope.owner != request.ownerUid ||
           scope.source != request.sourceId ||
-          (expectedRevision is int &&
-              family.rows['meals/${request.mealId}']?['revision'] !=
-                  expectedRevision) ||
+          !matchesCaregiverDecisionMeal(family, request) ||
           !family.complete ||
           !scope.isCurrent) {
         return null;
@@ -1504,7 +1498,12 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
         }
         final inbox = ref.read(mealDecisionRemoteControllerProvider);
         if (!inbox.canResolveNotificationFor(uid)) return;
-        final request = inbox.byId(intent.requestId);
+        final request = await controller.resolveRequest(intent.requestId);
+        if (!mounted ||
+            !navContext.mounted ||
+            ref.read(googleAccountProvider).asData?.value?.uid != uid) {
+          return;
+        }
         if (request == null) {
           await store.remove(intent);
           if (phoneHandoff) {

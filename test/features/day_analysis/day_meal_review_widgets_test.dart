@@ -30,6 +30,32 @@ void main() {
     calculatorResult: null,
   );
 
+  testWidgets('read-only review hides linking and past meal actions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      localizedMaterialApp(
+        home: Scaffold(
+          body: DayMealReviewTile(
+            entry: DayMealReviewEntry(
+              meal: null,
+              wizards: [wizard],
+              assignments: [],
+            ),
+            busy: false,
+            canLinkMealToCalculatorEntry: false,
+            onLink: (_) => fail('Link must be unavailable'),
+            onCreate: (_) => fail('Creation must be unavailable'),
+            onUnlink: (_) => fail('Unlink must be unavailable'),
+          ),
+        ),
+      ),
+    );
+    expect(find.byTooltip('Połącz z posiłkiem'), findsNothing);
+    expect(find.byTooltip('Dodaj posiłek wstecz'), findsNothing);
+    expect(find.text('Wpis kalkulatora do sprawdzenia'), findsOneWidget);
+  });
+
   testWidgets(
     'unassigned entries offer linking and adding without inventing zero values',
     (tester) async {
@@ -45,6 +71,7 @@ void main() {
                 assignments: [],
               ),
               busy: false,
+              canLinkMealToCalculatorEntry: true,
               onLink: (_) => linked = true,
               onCreate: (_) => added = true,
               onUnlink: (_) {},
@@ -88,6 +115,7 @@ void main() {
                 ],
               ),
               busy: false,
+              canLinkMealToCalculatorEntry: true,
               onLink: (_) {},
               onCreate: (_) {},
               onUnlink: (id) => removed = id,

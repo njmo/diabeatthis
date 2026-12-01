@@ -3,10 +3,9 @@ import 'dart:convert';
 import 'package:diabeatthis/common/app_mode/application_device_mode.dart';
 import 'package:diabeatthis/common/auth/google_account.dart';
 import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family/family_providers.dart';
 import 'package:diabeatthis/common/meal_advisor/manual_meal_choice.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/accept_remote_meal_decision.dart';
+import 'package:diabeatthis/common/meal_advisor/remote/meal_decision_remote_controller.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/meal_decision_remote_request.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/scheduled_meal_decision_journal.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/start_accepted_caregiver_meal.dart';
@@ -17,8 +16,6 @@ import 'package:diabeatthis/features/dashboard/data/use_cases/meal_advisor_resul
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../foreground/tasks/meal_monitor_test.dart' show testBolusWizard;
@@ -26,17 +23,25 @@ import '../../../foreground/tasks/meal_monitor_test.dart' show testBolusWizard;
 const source = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const requestId = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const acceptanceToken = 'cccccccccccccccccccccccccccccccc';
+const mealToken = 'dddddddddddddddddddddddddddddddd';
 
 MealDecisionRemoteRequest request({
   String owner = 'child',
-  int revision = 1,
+  String token = mealToken,
+  bool legacy = false,
   String answer = 'insulinThenWait',
 }) => MealDecisionRemoteRequest({
   'id': requestId,
   'mealId': '1',
   'ownerUid': owner,
   'sourceId': source,
-  'mealRevision': revision,
+  if (legacy)
+    'mealRevision': 1
+  else ...{
+    'mealMirrorId': '1',
+    'mealChangeToken': token,
+    'mirrorConsentRevision': 1,
+  },
   'status': 'answered',
   'deadline': DateTime.now()
       .add(const Duration(minutes: 4))
@@ -65,6 +70,34 @@ class ReceiptFixture {
   );
 }
 
+class _DecisionController extends MealDecisionRemoteController {
+  _DecisionController(this.fixture);
+  final ReceiptFixture Function() fixture;
+
+  @override
+  MealDecisionRemoteInbox build() => const MealDecisionRemoteInbox();
+
+  @override
+  Future<Map<String, dynamic>> execute(
+    String action,
+    Map<String, Object?> values, {
+    bool refresh = true,
+  }) async {
+    final state = fixture();
+    state.calls.add({'action': action, ...values});
+    if (action == 'prepareAcceptance') {
+      return {'requestId': requestId, 'acceptanceToken': acceptanceToken};
+    }
+    if (action == 'acknowledge' && state.ackFails) throw StateError('offline');
+    return {};
+  }
+}
+
+Future<void> confirmMealMirror(DatabaseImpl db) => db.customStatement(
+  "UPDATE typed_family_mirror_changes SET token=?, is_synced=1 WHERE kind='meals' AND entity_id='1'",
+  [mealToken],
+);
+
 Future<ReceiptFixture> fixture({
   String uid = 'child',
   String localSource = source,
@@ -72,49 +105,20 @@ Future<ReceiptFixture> fixture({
 }) async {
   final db = DatabaseImpl(NativeDatabase.memory());
   await db.customStatement(
-    "UPDATE family_sync_identity SET owner_uid='child', source_id=? WHERE singleton=1",
+    "UPDATE family_sync_identity SET owner_uid='child', source_id=?, enabled=1, enabled_revision=1 WHERE singleton=1",
     [localSource],
   );
   await db.customStatement(
     "INSERT INTO meal(id,name,planned_at,status,purpose) VALUES(1,'Lunch',1000,'planned','meal')",
   );
   await db.customStatement(
-    "INSERT OR REPLACE INTO family_sync_outbox(kind,entity_id,revision,deleted) VALUES('meals','1',1,0)",
+    "INSERT INTO typed_family_mirror_generation(singleton,owner_uid,source_id,consent_revision) VALUES(1,'child',?,1)",
+    [localSource],
   );
+  await confirmMealMirror(db);
 
   final calls = <Map<String, dynamic>>[];
   late ReceiptFixture result;
-  final transport = AuthenticatedCallableTransport(
-    client: MockClient((req) async {
-      final data = Map<String, dynamic>.from(
-        (jsonDecode(req.body) as Map)['data'] as Map,
-      );
-      calls.add(data);
-      if (data['action'] == 'prepareAcceptance') {
-        return http.Response(
-          jsonEncode({
-            'result': {
-              'requestId': requestId,
-              'acceptanceToken': acceptanceToken,
-            },
-          }),
-          200,
-        );
-      }
-      if (data['action'] == 'acknowledge' && result.ackFails) {
-        throw StateError('offline');
-      }
-      return http.Response(
-        jsonEncode({
-          'result': data['action'] == 'fetch' ? {'requests': <Object>[]} : {},
-        }),
-        200,
-      );
-    }),
-    projectId: 'test',
-    identity: () async => CallableIdentity(uid, 'token', 'app-check'),
-    currentUid: () => uid,
-  );
   final container = ProviderContainer(
     overrides: [
       databaseProvider.overrideWithValue(db),
@@ -122,7 +126,10 @@ Future<ReceiptFixture> fixture({
         (_) => Stream.value(GoogleAccount(uid: uid)),
       ),
       applicationDeviceModeProvider.overrideWith((_) async => mode),
-      authenticatedFamilyTransportProvider.overrideWithValue(transport),
+      currentFirebaseUidProvider.overrideWithValue(() => uid),
+      mealDecisionRemoteControllerProvider.overrideWith(
+        () => _DecisionController(() => result),
+      ),
     ],
   );
   result = ReceiptFixture(db, container, calls);
@@ -170,16 +177,9 @@ void main() {
       await f.db.customStatement(
         'INSERT INTO meal_ingredients(meal_id,ingredient_id,amount,quantity_confidence) VALUES(1,1,1,1)',
       );
-      final version = await f.db
-          .customSelect(
-            "SELECT revision FROM family_sync_outbox WHERE kind='meals' AND entity_id='1'",
-          )
-          .getSingle();
+      await confirmMealMirror(f.db);
       await f.container.read(acceptRemoteMealDecisionProvider)(
-        request(
-          answer: 'insulinAndEat',
-          revision: version.read<int>('revision'),
-        ),
+        request(answer: 'insulinAndEat'),
       );
       final start = f.container.read(startAcceptedMealFromCalculatorProvider);
       final at = DateTime.now();
@@ -281,9 +281,7 @@ void main() {
       await f.db.customStatement('UPDATE meal SET planned_at=? WHERE id=1', [
         plannedAt.millisecondsSinceEpoch,
       ]);
-      await f.db.customStatement(
-        "UPDATE family_sync_outbox SET revision=1 WHERE kind='meals' AND entity_id='1'",
-      );
+      await confirmMealMirror(f.db);
       await ScheduledMealDecisionJournal(
         f.db,
       ).remember(1, plannedAt, uid: 'child', requestId: requestId);
@@ -488,14 +486,16 @@ void main() {
     },
   );
 
-  test('a changed meal revision leaves neither advice nor receipt', () async {
+  test('a changed meal token leaves neither advice nor receipt', () async {
     final f = await fixture();
     addTearDown(() async {
       f.container.dispose();
       await f.db.close();
     });
     await expectLater(
-      f.container.read(acceptRemoteMealDecisionProvider)(request(revision: 2)),
+      f.container.read(acceptRemoteMealDecisionProvider)(
+        request(token: source),
+      ),
       throwsStateError,
     );
     expect(await f.results.loadMealAdvice(1), isNull);
@@ -504,6 +504,26 @@ void main() {
           .customSelect('SELECT * FROM family_meal_decision_receipts')
           .get(),
       isEmpty,
+    );
+  });
+
+  test('acceptance rejects a request bound only to the legacy outbox', () async {
+    final f = await fixture();
+    addTearDown(() async {
+      f.container.dispose();
+      await f.db.close();
+    });
+    await f.db.customStatement(
+      "INSERT OR REPLACE INTO family_sync_outbox(kind,entity_id,revision,deleted) VALUES('meals','1',1,0)",
+    );
+    await expectLater(
+      f.container.read(acceptRemoteMealDecisionProvider)(request(legacy: true)),
+      throwsStateError,
+    );
+    expect(await f.results.loadMealAdvice(1), isNull);
+    expect(
+      f.calls.where((c) => c['action'] == 'abortAcceptance'),
+      hasLength(1),
     );
   });
 

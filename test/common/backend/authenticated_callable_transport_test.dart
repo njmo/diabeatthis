@@ -6,144 +6,34 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  test(
-    'retries meal creation against the older schema with the same ID',
-    () async {
-      final sent = <Map<String, dynamic>>[];
+  for (final status in [403, 503]) {
+    test('pairing drops private details and normalizes client errors: $status', () async {
       final transport = AuthenticatedCallableTransport(
-        client: MockClient((request) async {
-          sent.add(
-            Map<String, dynamic>.from(jsonDecode(request.body)['data'] as Map),
-          );
-          return sent.last.containsKey('advisorSuggestion')
-              ? http.Response('{"error":{"status":"INVALID_ARGUMENT"}}', 400)
-              : http.Response('{"result":{"requestId":"meal-request"}}', 200);
-        }),
+        client: MockClient(
+          (_) async => http.Response(
+            '{"error":{"status":"PERMISSION_DENIED","details":{"reason":"private-server-detail"}}}',
+            status,
+          ),
+        ),
         projectId: 'test',
         identity: () async =>
             const CallableIdentity('child', 'token', 'attestation'),
         currentUid: () => 'child',
       );
-      final data = <String, Object?>{
-        'action': 'create',
-        'requestId': 'meal-request',
-      };
-      final first = {
-        ...data,
-        'advisorSuggestion': {'type': 'insulinAndEat'},
-      };
-
-      expect(await transport.call('mealDecision', first), {
-        'requestId': 'meal-request',
-      });
-      expect(sent, [first, data]);
-    },
-  );
-
-  for (final example in [
-    (
-      function: 'sendFamilyChatMessage',
-      status: 400,
-      code: 'FAILED_PRECONDITION',
-      reason: 'chat-send-outcome-unknown',
-      expected: 'chat-send-outcome-unknown',
-    ),
-    (
-      function: 'sendFamilyChatMessage',
-      status: 401,
-      code: 'FAILED_PRECONDITION',
-      reason: 'chat-send-outcome-unknown',
-      expected: null,
-    ),
-    (
-      function: 'claimFamilyChatTreatment',
-      status: 400,
-      code: 'FAILED_PRECONDITION',
-      reason: 'chat-send-outcome-unknown',
-      expected: null,
-    ),
-    (
-      function: 'claimFamilyChatTreatment',
-      status: 401,
-      code: 'NOT_FOUND',
-      reason: 'consumption-request-expired',
-      expected: null,
-    ),
-    (
-      function: 'claimFamilyChatTreatment',
-      status: 404,
-      code: 'NOT_FOUND',
-      reason: 'consumption-request-expired',
-      expected: 'consumption-request-expired',
-    ),
-    (
-      function: 'claimFamilyChatTreatment',
-      status: 404,
-      code: 'NOT_FOUND',
-      reason: 'consumption-request-unavailable',
-      expected: 'consumption-request-unavailable',
-    ),
-    (
-      function: 'claimFamilyChatTreatment',
-      status: 500,
-      code: 'NOT_FOUND',
-      reason: 'consumption-request-expired',
-      expected: null,
-    ),
-    (
-      function: 'fetchFamilyChatMessageStates',
-      status: 404,
-      code: 'NOT_FOUND',
-      reason: 'consumption-request-expired',
-      expected: null,
-    ),
-    (
-      function: 'claimFamilyChatTreatment',
-      status: 403,
-      code: 'PERMISSION_DENIED',
-      reason: 'consumption-request-expired',
-      expected: null,
-    ),
-    (
-      function: 'claimFamilyChatTreatment',
-      status: 404,
-      code: 'NOT_FOUND',
-      reason: 'unknown-private-detail',
-      expected: null,
-    ),
-  ]) {
-    test(
-      'definitive reason is restricted to exact endpoint and status: $example',
-      () async {
-        final transport = AuthenticatedCallableTransport(
-          client: MockClient(
-            (_) async => http.Response(
-              jsonEncode({
-                'error': {
-                  'status': example.code,
-                  'details': {'reason': example.reason},
-                },
-              }),
-              example.status,
-            ),
-          ),
-          projectId: 'test',
-          identity: () async =>
-              const CallableIdentity('child', 'token', 'attestation'),
-          currentUid: () => 'child',
-        );
-        await expectLater(
-          transport.call(example.function, {}),
-          throwsA(
-            isA<CallableFailure>().having(
-              (value) => value.rejectionReason,
-              'whitelisted reason',
-              example.expected,
-            ),
-          ),
-        );
-      },
-    );
+      await expectLater(
+        transport.call('requestFamilyJoinV2', {}),
+        throwsA(
+          isA<CallableFailure>()
+              .having((error) => error.code, 'code', 'unavailable')
+              .having((error) => error.rejectionReason, 'reason', isNull)
+              .having(
+                (error) => error.rejectionCode,
+                'rejection code',
+                status == 403 ? 'permission-denied' : null,
+              ),
+        ),
+      );
+    });
   }
   test(
     'calls include Google ID token and App Check without accepting arbitrary function names',
@@ -162,9 +52,13 @@ void main() {
             const CallableIdentity('parent', 'google-token', 'attestation'),
         currentUid: () => 'parent',
       );
-      await transport.call('getFamilyStatus', {});
+      await transport.call('createFamilyInviteV2', {});
       await expectLater(
         transport.call('sendNotificationToUser', {'uid': 'victim'}),
+        throwsA(isA<CallableFailure>()),
+      );
+      await expectLater(
+        transport.call('getFamilyStatus', {}),
         throwsA(isA<CallableFailure>()),
       );
       expect(calls, 1);
@@ -186,12 +80,12 @@ void main() {
       currentUid: () => uid,
     );
     await expectLater(
-      transport.call('getFamilyStatus', {}),
+      transport.call('createFamilyInviteV2', {}),
       throwsA(isA<CallableFailure>()),
     );
   });
   test(
-    'chat registration and history use the configured HTTPS project',
+    'retired operations are rejected and pairing uses the configured HTTPS project',
     () async {
       final paths = <String>[];
       final client = MockClient((request) async {
@@ -213,12 +107,28 @@ void main() {
             const CallableIdentity('parent', 'google-token', 'attestation'),
         currentUid: () => 'parent',
       );
-      await transport.call('registerFamilyChatNotifications', {});
-      await transport.call('clearFamilyChatHistory', {});
-      expect(paths, [
-        '/registerFamilyChatNotifications',
-        '/clearFamilyChatHistory',
-      ]);
+      for (final function in [
+        'registerFamilyChatNotifications',
+        'registerMealDecisionNotifications',
+        'clearFamilyChatHistory',
+        'sendFamilyChatMessage',
+        'claimFamilyChatTreatment',
+        'fetchFamilyChatMessageStates',
+        'mealDecision',
+      ]) {
+        await expectLater(
+          transport.call(function, {}),
+          throwsA(
+            isA<CallableFailure>().having(
+              (error) => error.code,
+              'code',
+              'invalid-argument',
+            ),
+          ),
+        );
+      }
+      await transport.call('createFamilyInviteV2', {});
+      expect(paths, ['/createFamilyInviteV2']);
     },
   );
   test('missing App Check blocks the request before network access', () async {
@@ -229,7 +139,7 @@ void main() {
       currentUid: () => 'parent',
     );
     await expectLater(
-      transport.call('getFamilyStatus', {}),
+      transport.call('createFamilyInviteV2', {}),
       throwsA(isA<CallableFailure>()),
     );
   });

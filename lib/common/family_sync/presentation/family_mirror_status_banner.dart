@@ -11,9 +11,9 @@ import '../request_family_mirror_sync.dart';
 final familyMirrorStatusProvider =
     StreamProvider.autoDispose<FamilyMirrorStatus>((ref) async* {
       final db = ref.watch(databaseProvider);
-      yield await readFamilyMirrorStatus(db, DateTime.now());
+      yield await readFamilyMirrorStatus(db);
       await for (final _ in Stream.periodic(const Duration(seconds: 2))) {
-        yield await readFamilyMirrorStatus(db, DateTime.now());
+        yield await readFamilyMirrorStatus(db);
       }
     });
 

@@ -16,9 +16,8 @@ class Version44PortionDatabase extends DatabaseImpl {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
-      await customStatement('DROP TRIGGER meal_ingredients_capture_portion');
       await customStatement(
-        'DROP TRIGGER meal_ingredients_summary_set_updated_at',
+        'DROP TRIGGER IF EXISTS meal_ingredients_summary_set_updated_at',
       );
       await customStatement(
         'ALTER TABLE meal_ingredients DROP COLUMN grams_per_portion_used',

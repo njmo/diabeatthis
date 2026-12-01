@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 
 class AnalysisErrorNotice extends StatelessWidget {
   final String message;
+  final Widget? action;
 
-  const AnalysisErrorNotice({super.key, required this.message});
+  const AnalysisErrorNotice({super.key, required this.message, this.action});
 
   @override
   Widget build(BuildContext context) {
@@ -20,11 +21,21 @@ class AnalysisErrorNotice extends StatelessWidget {
           Icon(Icons.info_outline, color: colors.onErrorContainer, size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              message,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: colors.onErrorContainer),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  message,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: colors.onErrorContainer,
+                  ),
+                ),
+                if (action case final button?)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: button,
+                  ),
+              ],
             ),
           ),
         ],

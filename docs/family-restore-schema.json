@@ -1,0 +1,218 @@
+{
+  "accepted_day_ai": {
+    "review": ["day_key","accepted_at","payload"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "accepted_day_summary": {
+    "review": ["day_key","accepted_at","payload"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "accepted_meal_ai": {
+    "review": ["meal_id","accepted_at","payload"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "activity": {
+    "shared": ["id","name","percentage_pre","percentage_post","duration_minutes","created_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "activity_log": {
+    "shared": ["id","activity_id","started_at","ended_at","intensity","notes","summarized_at","summary_dismissed_at","created_at","updated_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "activity_occurrence": {
+    "shared": ["id","schedule_id","activity_id","started_at","duration_minutes","action_at","confirmation_mode","status","asked_at","target_requested_at","activity_log_id"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "activity_occurrence_reschedule": {
+    "shared": ["occurrence_id","original_started_at","notification_revision"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "activity_schedule": {
+    "shared": ["id","activity_id","weekdays","start_minute","duration_minutes","confirmation_mode","previous_day_minute","valid_from","valid_until","enabled"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "activity_schedule_exception": {
+    "restore": ["schedule_id","started_at","occurrence_id"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "bolus_wizard": {
+    "review": ["local_id","source","external_id","created_at","received_at","nightscout_id","remote_source","glucose","units","carbs","insulin","carbohydrate_component","basal_iob","bolus_iob","carbs_insulin","cob","cob_insulin","calculator_created_at","glucose_difference","glucose_insulin","glucose_trend","glucose_value","ic","calculator_id","isf","calculator_note","other_correction","percentage_correction","profile_name","superbolus_insulin","target_bg_high","target_bg_low","calculator_timestamp","trend_insulin","utc_offset","calculator_version","was_basal_iob_used","was_bolus_iob_used","was_cob_used","was_glucose_used","was_superbolus_used","was_temp_target_used","was_trend_used","were_carbs_used","notes"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "correction_bolus": {
+    "review": ["source","external_id","created_at","received_at","insulin"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "device_status": {
+    "review": ["source","external_id","created_at","received_at","bg","tick","iob","basal_iob","bolus_iob","insulin_activity","insulin_activity_at","aaps_predictions_json","suggested_at","cob","carbs_req","carbs_req_within","sensitivity_ratio","isf_mgdl_for_carbs","basal_observed_at","temp_basal_absolute_rate","temp_basal_started_at","enacted_basal_rate","enacted_basal_at","enacted_basal_duration_minutes","enacted_basal_received","base_basal_rate","temp_basal_remaining_minutes","last_bolus_amount","last_bolus_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "extended_carb": {
+    "review": ["source","external_id","created_at","received_at","carbs","duration_minutes"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "family_cloud_connection": {
+    "local": ["singleton","owner_uid","state","updated_at","is_synced","is_deleted"]
+  },
+  "family_meal_decision_receipts": {
+    "local": ["acceptance_token","is_synced","is_deleted"],
+    "review": ["request_id","owner_uid","source_id","meal_id","outcome_json","acknowledged","created_at"]
+  },
+  "family_mirror_transport_mode": {
+    "local": ["singleton","typed","is_synced","is_deleted"]
+  },
+  "family_plan_notification_cancellations": {
+    "local": ["operation_id","occurrence_id","cleared","is_synced","is_deleted"]
+  },
+  "family_plan_submissions": {
+    "local": ["owner_uid","payload","is_synced","is_deleted"]
+  },
+  "family_sync_identity": {
+    "local": ["singleton","source_id","owner_uid","enabled","enabled_revision","is_synced","is_deleted"]
+  },
+  "family_sync_outbox": {
+    "local": ["kind","entity_id","revision","acknowledged_revision","deleted","payload","is_synced","is_deleted"]
+  },
+  "family_treatment_journal": {
+    "local": ["proof","is_synced","is_deleted"],
+    "review": ["claim_id","owner_uid","family_id","message_id","installation_id","confirmed_at","meal_id","applied_at","acknowledged","ack_attempt_order","actual_quantity","authorization_epoch","account_off_generation","family_off_generation","cancelled"]
+  },
+  "family_workflow_lock": {
+    "shared": ["id","kind","entity_id","phase","active","updated_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "glucose_reading": {
+    "review": ["source","external_id","created_at","received_at","sgv","direction","type","measurement_id","notes"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "ingredient": {
+    "shared": ["id","name","icon_asset_path","carbs_per_100g","fat_per_100g","fiber_per_100g","protein_per_100g","carbs_label_mode","ig","nutrition_confidence","brand","barcode","is_reference","created_at","updated_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "ingredient_origin": {
+    "shared": ["ingredient_id","source","source_id","source_revision","english_name","display_language_code","creation_method","reference_scope","confidence_origin"],
+    "restore": ["source_snapshot_json","provenance_json","copied_from_json"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "ingredient_portions": {
+    "shared": ["ingredient_id","portion_id","grams_per_portion"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "ingredient_status_history": {
+    "shared": ["id","ingredient_id","carbs_per_100g","fat_per_100g","fiber_per_100g","protein_per_100g","nutrition_confidence","created_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "low_treatment_context": {
+    "local": ["is_synced","is_deleted"],
+    "review": ["meal_id","related_meal_id","related_activity_log_id","source","recorded_carbs","suggested_carbs","suggested_within_minutes","suggestion_at","device_status_date","reason","created_at","updated_at"]
+  },
+  "low_treatment_handoff": {
+    "review": ["meal_id","saved_at","expected_carbs","suggestion_at","matched_treat_at","matched_external_id"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "low_treatment_review": {
+    "review": ["occurred_at","external_id","meal_id","dismissed"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "low_treatment_upload": {
+    "review": ["meal_id","identifier","source_key","eaten_at","carbs","state","attempted","next_attempt_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "manual_bolus": {
+    "review": ["source","external_id","created_at","received_at","insulin"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "meal": {
+    "shared": ["id","name","category","planned_at","planned_day","summarized_at","consumption_confirmed_ended_at","purpose","status","meal_template_id","based_on_meal_id","notes","created_at","updated_at"],
+    "restore": ["add_on_bolus_context","completion_decision","treatment_surplus"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "meal_advisor_result": {
+    "restore": ["meal_id","result","initial_wait_time","final_wait_time","wait_time_ignored","extended_carbs_grams","extended_carbs_delivery_mode","extended_carbs_delay_minutes","extended_carbs_duration_minutes","decision_reason","advice_source","caregiver_uid","caregiver_request_id","version","created_at","updated_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "meal_decision_edit_lock": {
+    "local": ["request_id","meal_id","deadline","is_synced","is_deleted"]
+  },
+  "meal_ingredients": {
+    "shared": ["id","meal_id","ingredient_id","portion_id","grams_per_portion_used","amount","quantity_confidence","nutrition_confidence_override","entry_type","consumed_amount","consumed_confidence","created_at","updated_at","prep_method","notes"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "meal_snapshot": {
+    "shared": ["id","meal_id","snapshot_type","total_grams","total_carbs_g","total_fiber_g","total_net_carbs_g","total_fat_g","total_protein_g","total_calories_kcal","ingredients_count","avg_quantity_confidence","min_quantity_confidence","carb_weighted_quantity_confidence","wbt_weighted_quantity_confidence","carb_weighted_nutrition_confidence","wbt_weighted_nutrition_confidence","carb_weighted_effective_confidence","wbt_weighted_effective_confidence","calculated_at","created_at","updated_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "meal_status_history": {
+    "shared": ["id","meal_id","status","created_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "meal_template": {
+    "shared": ["id","name","notes","created_at","updated_at","is_favorite","created_from_meal_id"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "meal_template_ingredients": {
+    "shared": ["meal_template_id","ingredient_id","portion_id","default_amount","is_optional","quantity_confidence","prep_method","notes"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "meal_wizard_link": {
+    "restore": ["id","dismissed","meal_id","remote_wizard_id","remote_source","relation_type","created_at"],
+    "review": ["local_wizard_id"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "portion": {
+    "shared": ["id","name","unit_hint"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "quick_low_treatment_item": {
+    "shared": ["id","name","ingredient_id","portion_id","amount","sort_order"],
+    "restore": ["created_at","updated_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "scheduled_meal_decision": {
+    "review": ["meal_id","planned_at","owner_uid","request_id","handled","notified"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "stress_event": {
+    "restore": ["id","source","external_id","notes","ended_at","stress_level","occurred_at","recorded_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "temp_target_operation": {
+    "review": ["request_id","kind","entity_id","target_type","source","status","payload_json","created_at","updated_at","delivered_at","closed_at"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "temporary_target": {
+    "review": ["source","external_id","created_at","received_at","nightscout_id","duration_minutes","target_bottom","target_top"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "treat": {
+    "review": ["source","external_id","created_at","received_at","carbs"],
+    "local": ["is_synced","is_deleted"]
+  },
+  "typed_caregiver_ingredient_receipt": {
+    "local": ["owner_uid","source_id","consent_revision","operation_id","request","local_id","is_synced","is_deleted"]
+  },
+  "typed_caregiver_operation_rejection": {
+    "local": ["owner_uid","source_id","consent_revision","operation_id","kind","reason","is_synced","is_deleted"]
+  },
+  "typed_family_mirror_changes": {
+    "local": ["kind","entity_id","token","queue_seq","rejected_token","is_synced","is_deleted"]
+  },
+  "typed_family_mirror_destination": {
+    "local": ["singleton","family_id","is_synced","is_deleted"]
+  },
+  "typed_family_mirror_document_key": {
+    "local": ["owner_uid","source_id","kind","entity_id","mirror_id","is_synced","is_deleted"]
+  },
+  "typed_family_mirror_executor": {
+    "local": ["singleton","assignment","is_synced","is_deleted"]
+  },
+  "typed_family_mirror_export_migrations": {
+    "local": ["name","is_synced","is_deleted"]
+  },
+  "typed_family_mirror_generation": {
+    "local": ["singleton","owner_uid","source_id","consent_revision","is_synced","is_deleted"]
+  },
+  "typed_family_mirror_pending_closure": {
+    "local": ["owner_uid","source_id","consent_revision","is_synced","is_deleted"]
+  }
+}

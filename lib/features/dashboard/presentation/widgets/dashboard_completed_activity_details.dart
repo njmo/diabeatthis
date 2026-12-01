@@ -8,10 +8,10 @@ class DashboardCompletedActivityDetails extends StatelessWidget {
   const DashboardCompletedActivityDetails({
     super.key,
     required this.activity,
-    this.allowLocalActions = true,
+    this.canSummarize = true,
   });
   final ActivityLogSummaryData activity;
-  final bool allowLocalActions;
+  final bool canSummarize;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +46,7 @@ class DashboardCompletedActivityDetails extends StatelessWidget {
         ),
       ],
     );
-    if (!allowLocalActions) return heading;
+    if (!canSummarize) return heading;
     final actions = ActivitySummaryAction(
       activityLogId: activity.id,
       summarized: false,

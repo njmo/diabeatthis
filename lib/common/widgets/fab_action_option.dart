@@ -12,7 +12,6 @@ class FabActionOption extends StatelessWidget {
     this.width = 210,
     this.tile = false,
     this.horizontal = false,
-    this.compactCircle = false,
     this.accent,
     this.subtitle,
   });
@@ -24,7 +23,6 @@ class FabActionOption extends StatelessWidget {
   final double width;
   final bool tile;
   final bool horizontal;
-  final bool compactCircle;
   final Color? accent;
   final String? subtitle;
 
@@ -35,61 +33,6 @@ class FabActionOption extends StatelessWidget {
     final foregroundColor = enabled
         ? theme.colorScheme.onSurface
         : theme.colorScheme.onSurface.withValues(alpha: 0.38);
-
-    if (compactCircle) {
-      final color = enabled
-          ? accent ?? theme.colorScheme.primary
-          : foregroundColor;
-      return Semantics(
-        button: true,
-        enabled: enabled,
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: enabled ? 0.12 : 0.05),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: color.withValues(alpha: enabled ? 0.25 : 0.10),
-                      width: 1.2,
-                    ),
-                  ),
-                  child: Center(
-                    child: Icon(
-                      icon,
-                      size: 20,
-                      color: color,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: foregroundColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    height: 1.15,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
 
     if (tile && horizontal) {
       final color = enabled
@@ -179,7 +122,7 @@ class FabActionOption extends StatelessWidget {
             child: Container(
               width: double.infinity,
               constraints: const BoxConstraints(minHeight: 80),
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
               child: Column(
                 children: [
                   Icon(icon, size: 26, color: color),
@@ -187,7 +130,7 @@ class FabActionOption extends StatelessWidget {
                   Text(
                     label,
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.labelLarge?.copyWith(
+                    style: theme.textTheme.labelMedium?.copyWith(
                       color: foregroundColor,
                     ),
                   ),
@@ -198,7 +141,6 @@ class FabActionOption extends StatelessWidget {
         ),
       );
     }
-
 
     return Material(
       color: Colors.transparent,

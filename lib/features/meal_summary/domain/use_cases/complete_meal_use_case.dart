@@ -165,8 +165,10 @@ class CompleteMealUseCase {
             (stableMacroDifference(consumedCarbs, reportedCarbs)).ceilMacro(),
           ),
         );
-        await (db.update(db.meal)..where((row) => row.id.equals(meal.id)))
-            .write(MealCompanion(completionDecision: Value(decision.encode())));
+        await db.mealDao.writeMeal(
+          meal.id,
+          MealCompanion(completionDecision: Value(decision.encode())),
+        );
       }
       final remainingCarbs = math
           .max(

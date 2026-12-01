@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:diabeatthis/common/ingredient_catalog/catalog_callable_transport.dart';
 import 'package:diabeatthis/common/ingredient_catalog/catalog_ingredient.dart';
 import 'package:diabeatthis/common/ingredient_catalog/catalog_search_page.dart';
 import 'package:diabeatthis/common/ingredient_catalog/firebase_ingredient_catalog_repository.dart';
@@ -17,16 +16,6 @@ const catalogIdentity = IngredientIdentity(
   source: IngredientSource.firebase,
   sourceId: 'usda_123',
 );
-
-class CatalogFixtureTransport implements CatalogCallableTransport {
-  CatalogFixtureTransport(this.data);
-  Map<String, dynamic> data;
-  @override
-  Future<Map<String, dynamic>> call(
-    String function,
-    Map<String, Object?> data,
-  ) async => this.data;
-}
 
 Map<String, dynamic> fixture() => {
   'identity': catalogIdentity.toJson(),
@@ -79,10 +68,10 @@ void main() {
   test(
     'US carbohydrates retain fiber separately and subtract it exactly once',
     () async {
-      final repository = FirebaseIngredientCatalogRepository(
-        CatalogFixtureTransport(fixture()),
+      final item = FirebaseIngredientCatalogRepository.decodeIngredient(
+        catalogIdentity,
+        fixture(),
       );
-      final item = await repository.get(catalogIdentity, languageCode: 'pl');
       expect(item.carbsPer100g, 28);
       expect(item.fiberPer100g, 2);
       expect(item.netCarbsPer100g, 26);
@@ -91,11 +80,19 @@ void main() {
     },
   );
   test('translation does not change canonical nutrition revision', () async {
-    final transport = CatalogFixtureTransport(fixture());
-    final repository = FirebaseIngredientCatalogRepository(transport);
-    final polish = await repository.get(catalogIdentity);
-    transport.data['display'] = {'name': 'Rice, cooked', 'languageCode': 'en'};
-    expect((await repository.get(catalogIdentity)).revision, polish.revision);
+    final data = fixture();
+    final polish = FirebaseIngredientCatalogRepository.decodeIngredient(
+      catalogIdentity,
+      data,
+    );
+    data['display'] = {'name': 'Rice, cooked', 'languageCode': 'en'};
+    expect(
+      FirebaseIngredientCatalogRepository.decodeIngredient(
+        catalogIdentity,
+        data,
+      ).revision,
+      polish.revision,
+    );
   });
   test(
     'unknown fiber and wrong identity cannot become usable nutrition',
@@ -103,11 +100,11 @@ void main() {
       for (final key in ['fiberPer100g', 'sourceIngredientId']) {
         final data = fixture();
         (data['ingredient'] as Map).remove(key);
-        final repository = FirebaseIngredientCatalogRepository(
-          CatalogFixtureTransport(data),
-        );
-        await expectLater(
-          repository.get(catalogIdentity),
+        expect(
+          () => FirebaseIngredientCatalogRepository.decodeIngredient(
+            catalogIdentity,
+            data,
+          ),
           throwsA(isA<IngredientCatalogException>()),
         );
       }
@@ -120,9 +117,10 @@ void main() {
     nutrition['fiberPer100g'] = 0;
     nutrition['fatPer100g'] = 100;
     nutrition['proteinPer100g'] = 0;
-    final item = await FirebaseIngredientCatalogRepository(
-      CatalogFixtureTransport(data),
-    ).get(catalogIdentity);
+    final item = FirebaseIngredientCatalogRepository.decodeIngredient(
+      catalogIdentity,
+      data,
+    );
     expect(item.netCarbsPer100g, 0);
     expect(item.fatPer100g, 100);
   });

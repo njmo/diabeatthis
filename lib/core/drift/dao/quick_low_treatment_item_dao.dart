@@ -32,9 +32,17 @@ class QuickLowTreatmentItemDao extends DatabaseAccessor<DatabaseImpl>
     int id,
     QuickLowTreatmentItemCompanion item,
   ) async {
-    final updatedRows = await (update(
-      db.quickLowTreatmentItem,
-    )..where((tbl) => tbl.id.equals(id))).writeReturning(item);
+    final updatedRows =
+        await (update(
+          db.quickLowTreatmentItem,
+        )..where((tbl) => tbl.id.equals(id))).writeReturning(
+          item.copyWith(
+            updatedAt: Value(
+              (DateTime.now().millisecondsSinceEpoch ~/ 1000) * 1000,
+            ),
+            isSynced: const Value(false),
+          ),
+        );
     if (updatedRows.isEmpty) {
       throw StateError('Quick low treatment item $id was not found');
     }
@@ -49,7 +57,13 @@ class QuickLowTreatmentItemDao extends DatabaseAccessor<DatabaseImpl>
         await (update(
           db.quickLowTreatmentItem,
         )..where((tbl) => tbl.id.equals(id))).writeReturning(
-          QuickLowTreatmentItemCompanion(sortOrder: Value(sortOrder)),
+          QuickLowTreatmentItemCompanion(
+            sortOrder: Value(sortOrder),
+            updatedAt: Value(
+              (DateTime.now().millisecondsSinceEpoch ~/ 1000) * 1000,
+            ),
+            isSynced: const Value(false),
+          ),
         );
     if (updatedRows.isEmpty) {
       throw StateError('Quick low treatment item $id was not found');

@@ -13,12 +13,14 @@ class DashboardCompletedActivityCard extends StatelessWidget {
     super.key,
     required this.activity,
     required this.now,
-    this.allowLocalActions = true,
+    this.canSummarize = true,
+    this.canStopTarget = true,
     this.target,
   });
   final ActivityLogSummaryData activity;
   final DateTime now;
-  final bool allowLocalActions;
+  final bool canSummarize;
+  final bool canStopTarget;
   final TemporaryTarget? target;
 
   @override
@@ -29,14 +31,14 @@ class DashboardCompletedActivityCard extends StatelessWidget {
             icon: Icons.sports_score,
             child: DashboardCompletedActivityDetails(
               activity: activity,
-              allowLocalActions: allowLocalActions,
+              canSummarize: canSummarize,
             ),
           ),
           secondary: target == null
               ? null
               : StatusInfoPanel(
                   icon: Icons.track_changes_rounded,
-                  trailing: allowLocalActions
+                  trailing: canStopTarget
                       ? DashboardTargetActions(target: target!)
                       : null,
                   child: ActivityTargetPreparationDetails(

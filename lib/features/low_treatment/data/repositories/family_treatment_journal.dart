@@ -4,8 +4,8 @@ import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Variable;
 
-import '../../../../common/family_chat/domain/family_treatment_authorization.dart';
 import '../../../../core/drift/database_impl.dart';
+import '../../../family_chat/domain/family_treatment_authorization.dart';
 
 typedef FamilyTreatmentOperation = ({
   String claimId,

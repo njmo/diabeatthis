@@ -11,15 +11,18 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../helpers/localized_material_app.dart';
 
 class PendingSecureFamilyRepository implements SecureFamilyRepository {
+  PendingSecureFamilyRepository({this.email = 'parent@example.test'});
+
+  final String email;
   int decisions = 0;
   int invitations = 0;
   @override
   Stream<FamilyStatus> watchStatus() => Stream.value(
-    const FamilyStatus(
+    FamilyStatus(
       pending: FamilyJoinRequest(
         id: 'invite',
         displayName: 'Parent',
-        email: 'parent@example.test',
+        email: email,
       ),
     ),
   );
@@ -50,6 +53,31 @@ class PendingSecureFamilyRepository implements SecureFamilyRepository {
 }
 
 void main() {
+  testWidgets('panel listens to the replacement repository', (tester) async {
+    Future<void> showPanel(SecureFamilyRepository repository) async {
+      await tester.pumpWidget(
+        localizedMaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SecureFamilyPanel(
+                repository: repository,
+                mode: SetupDeviceMode.patient,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await showPanel(PendingSecureFamilyRepository());
+    expect(find.text('parent@example.test'), findsOneWidget);
+
+    await showPanel(PendingSecureFamilyRepository(email: 'new@example.test'));
+    expect(find.text('parent@example.test'), findsNothing);
+    expect(find.text('new@example.test'), findsOneWidget);
+  });
+
   testWidgets(
     'verified Google identity is visible and one explicit approval submits the decision',
     (tester) async {

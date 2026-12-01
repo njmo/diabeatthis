@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:diabeatthis/core/drift/database_impl.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
@@ -63,7 +64,7 @@ Future<File> legacyDatabase(
 void main() {
   for (final version in [50, 51]) {
     test(
-      'version $version upgrade preserves context, timestamps and triggers',
+      'version $version upgrade preserves context and timestamps, and marks DAO edits unsynced',
       () async {
         final directory = await Directory.systemTemp.createTemp(
           'family-source-migration-',
@@ -83,8 +84,9 @@ void main() {
           expect(untimed?.plannedAt, isNull);
           expect(untimed?.plannedDay, '2026-11-19');
         }
-        await db.customStatement(
-          "UPDATE low_treatment_context SET source='familyChat' WHERE meal_id=1",
+        await db.lowTreatmentContextDao.updateContext(
+          1,
+          const LowTreatmentContextCompanion(source: Value('familyChat')),
         );
         final changed = (await db.select(db.lowTreatmentContext).get()).single;
         expect(changed.source, 'familyChat');

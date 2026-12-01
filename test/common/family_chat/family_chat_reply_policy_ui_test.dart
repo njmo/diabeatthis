@@ -1,14 +1,15 @@
 import 'dart:async';
 
-import 'package:diabeatthis/common/family_chat/application/family_chat_session.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/presentation/family_chat_conversation.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
+import 'package:diabeatthis/features/family_chat/application/controllers/family_chat_session.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/presentation/family_chat_conversation.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/family_chat_test_api.dart';
+import 'support/firestore_family_chat_test_adapter.dart';
 
 /// The conversation closes an ordinary question through the shared reply
 /// policy instead of any row that happens to carry `replyTo`.
@@ -48,12 +49,18 @@ void main() {
     FamilyChatTestApi api,
     FamilyChatDatabase db, {
     required bool caregiver,
+    FamilyChatTestFirestoreStore? store,
+    String initialTarget = 'mom',
   }) async {
+    final reads = FamilyChatTestFirestoreReads(
+      api,
+      store ?? FamilyChatTestFirestoreStore(),
+    )..attach();
     final session = FamilyChatSession(
       uid: api.uid,
-      api: api,
       db: db,
       isCurrentAccount: () => true,
+      chatReader: reads,
     );
     // Same lifecycle as the conversation test fixture.
     addTearDown(() async {
@@ -71,7 +78,7 @@ void main() {
           builder: (_, _) => FamilyChatConversation(
             isCaregiver: caregiver,
             session: session,
-            initialTarget: 'mom',
+            initialTarget: initialTarget,
           ),
         ),
       ),
@@ -111,12 +118,16 @@ void main() {
         'role': 'managingCaregiver',
         'displayName': 'Tata',
       })
-      ..messages.addAll([questionRow(now), answerRow(now, 'dad')]);
+      ..messages.addAll([
+        {...questionRow(now), 'conversationId': 'family'},
+        {...answerRow(now, 'dad'), 'conversationId': 'family'},
+      ]);
     await start(
       tester,
       api,
       FamilyChatDatabase(NativeDatabase.memory()),
       caregiver: false,
+      initialTarget: 'family',
     );
     // The foreign answer stays visible verbatim, the child can still answer.
     expect(find.text('Mam'), findsWidgets);
@@ -186,7 +197,8 @@ void main() {
       );
       await db.failOperation(childScope, 'unsent_old', 'expired');
       final api = FamilyChatTestApi('child')..messages.add(questionRow(now));
-      await start(tester, api, db, caregiver: false);
+      final store = FamilyChatTestFirestoreStore();
+      await start(tester, api, db, caregiver: false, store: store);
       // The failed bubble stays visible; a conscious new choice is possible.
       expect(find.text('Kupię'), findsWidgets);
       expect(choice('Mam'), findsOneWidget);
@@ -195,62 +207,35 @@ void main() {
       await tester.tap(choice('Mam'), warnIfMissed: false);
       await tester.pump();
       await tester.pumpAndSettle();
-      expect(api.sendRequests, 1);
-      expect(api.sendPayloads.single['text'], 'Mam');
-      expect(api.sendPayloads.single['replyTo'], 'q');
-      expect(api.sendPayloads.single['answerIndex'], 0);
+      final sent = store.messageRows.single;
+      expect(sent['text'], 'Mam');
+      expect(sent['replyTo'], 'q');
+      expect(sent['answerIndex'], 0);
       expect(choice('Mam'), findsNothing);
       expect(choice('Kupię'), findsNothing);
     },
   );
 
-  // Same-widget regression for the in-flight guard. Requires the Session D
-  // projection ('operationSigned') so the unsigned failure reopens.
   testWidgets(
-    'same widget: unsigned offline answer fails, then another choice sends',
+    'same widget: Firestore rejects an answer, then another choice sends',
     (tester) async {
       final now = DateTime.now().millisecondsSinceEpoch;
       final db = FamilyChatDatabase(NativeDatabase.memory());
       final api = FamilyChatTestApi('child')..messages.add(questionRow(now));
-      final session = await start(tester, api, db, caregiver: false);
-      Future<void> sync() async {
-        try {
-          await session.synchronize();
-        } catch (_) {}
-        await tester.pump();
-      }
-
-      api.offlineConfig = true;
-      await sync();
+      final store = FamilyChatTestFirestoreStore();
+      await start(tester, api, db, caregiver: false, store: store);
+      store.nextCommitError = StateError('Write rejected');
       await tester.tap(choice('Mam'));
-      await tester.pump();
-      await tester.pump();
-      final queued = await db.outbox(childScope);
-      expect(queued, hasLength(1));
-      final payload = queued.single.read<String>('payload');
-      // Offline, so the answer was queued without a ticket (never sent).
-      expect(payload, isNot(contains('"ticket"')));
-      expect(payload, contains('"replyTo":"q"'));
-      expect(choice('Mam'), findsNothing);
-      expect(api.sendRequests, 0);
-
-      await db.failOperation(
-        childScope,
-        queued.single.read<String>('id'),
-        'expired',
-      );
-      api.offlineConfig = false;
-      await sync();
       await tester.pumpAndSettle();
-      // Known unsent failure: the question reopens in the SAME widget and
-      // the earlier tap's in-flight guard no longer swallows a new tap.
+      expect(store.commitCount, 1);
+      expect(store.messageRows, isEmpty);
       expect(choice('Kupię'), findsOneWidget);
       await tester.tap(choice('Kupię'));
       await tester.pumpAndSettle();
-      expect(api.sendRequests, 1);
-      expect(api.sendPayloads.single['text'], 'Kupię');
-      expect(api.sendPayloads.single['replyTo'], 'q');
-      expect(api.sendPayloads.single['answerIndex'], 1);
+      final sent = store.messageRows.single;
+      expect(sent['text'], 'Kupię');
+      expect(sent['replyTo'], 'q');
+      expect(sent['answerIndex'], 1);
       expect(choice('Kupię'), findsNothing);
     },
   );
@@ -273,9 +258,14 @@ void main() {
     final now = DateTime.now().millisecondsSinceEpoch;
     final db = FamilyChatDatabase(NativeDatabase.memory());
     final api = FamilyChatTestApi('child')..messages.add(questionRow(now));
+    final gate = Completer<void>();
+    final store = FamilyChatTestFirestoreStore();
     // Start unblocked; only the later in-widget send is held.
-    await start(tester, api, db, caregiver: false);
-    final gate = api.sendGate = Completer<void>();
+    await start(tester, api, db, caregiver: false, store: store);
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    store.commitGate = gate;
     await tester.tap(choice('Mam'));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
@@ -283,7 +273,7 @@ void main() {
     expect(choice('Kupię'), findsNothing);
     gate.complete();
     await tester.pumpAndSettle();
-    expect(api.sendRequests, 1);
+    expect(store.messageRows, hasLength(1));
     expect(choice('Mam'), findsNothing);
   });
 

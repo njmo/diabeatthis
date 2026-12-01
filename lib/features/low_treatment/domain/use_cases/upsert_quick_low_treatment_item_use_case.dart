@@ -5,7 +5,9 @@ import '../../../../core/domain/model/quick_low_treatment_item.dart';
 import '../../../../core/drift/providers/database_provider.dart';
 import '../../../ingredients/data/drafts/ingredient_draft.dart';
 import '../../../ingredients/data/drafts/ingredient_draft_validation.dart';
-import '../../../ingredients/data/providers/ingredient_provider.dart';
+import '../../../ingredients/data/persistence/insert_ingredient_draft.dart';
+import '../../../ingredients/data/providers/ingredient_provider.dart'
+    show insertIngredientPortionProvider;
 import '../../../meals/data/domain/use_cases/resolve_meal_ingredient_grams_use_case.dart';
 import '../../../meals/data/drafts/meal_draft.dart';
 import '../../../portions/data/drafts/portion_draft.dart';
@@ -40,8 +42,9 @@ class UpsertQuickLowTreatmentItemUseCase {
     final db = ref.read(databaseProvider);
 
     return db.transaction(() async {
-      final ingredient = await ref.read(
-        insertIngredientProvider(resolvedIngredient.ingredient).future,
+      final ingredient = await insertIngredientDraft(
+        db,
+        resolvedIngredient.ingredient,
       );
       final portion = await ref.read(
         insertPortionProvider(

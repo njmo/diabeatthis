@@ -1,38 +1,2019 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /familyMirrorSignals/{uid} {
-      allow get: if request.auth != null && request.auth.uid == uid
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
-        && request.auth.token.email_verified == true
-        && exists(/databases/$(database)/documents/familyAccounts/$(uid));
-      allow list, write: if false;
+    function chatMembershipEpoch(member) {
+      // Membership writes use URL-safe invitation IDs and integer milliseconds.
+      return hashing.sha256('["' + member.get('invitationId', '') + '",'
+        + string(member.get('joinedAt', 0)) + ']').toHexString().lower();
     }
-    match /familyMealDecisionSignals/{uid} {
+    function canReadChatShortcuts(familyId, owner, isLibrary) {
+      let uid = request.auth.uid;
+      let preferences = /databases/$(database)/documents/familyChatAccounts/$(uid);
+      let policy = /databases/$(database)/documents/families/$(familyId)/chatConfig/current;
+      return isChatMember(familyId, owner, isLibrary)
+        && (!exists(preferences) || get(preferences).data.get('enabled', true) == true)
+        && (!exists(policy) || get(policy).data.get('enabled', true) == true);
+    }
+    function isChatMember(familyId, owner, isLibrary) {
+      let uid = request.auth.uid;
+      let account = get(/databases/$(database)/documents/users/$(uid)/family/current).data;
+      let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+      let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+      let invitationId = member.get('invitationId', '');
+      let joinedAt = member.get('joinedAt', 0);
+      let epoch = chatMembershipEpoch(member);
+      let currentOwner = hashing.sha256(uid + ':' + epoch).toHexString().lower();
+      return request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && account.familyId == familyId && account.role == member.role
+        && invitationId is string && invitationId.matches('^[A-Za-z0-9_-]*$')
+        && joinedAt is int && joinedAt >= 0
+        && family.memberUids.size() <= 6 && uid in family.memberUids
+        && ((member.role == 'child' && family.childUid == uid && owner == currentOwner)
+          || (member.role == 'managingCaregiver' && uid in family.managerUids
+            && owner == (isLibrary ? 'questions' : currentOwner)));
+    }
+    function chatOwner(uid, epoch) {
+      return hashing.sha256(uid + ':' + epoch).toHexString().lower();
+    }
+    function ownChatHistoryGeneration(account, familyId, epoch) {
+      return account.get('historyFamilyId', '') == familyId
+        && account.get('historyEpoch', '') == epoch
+        ? account.get('historyGeneration', 0) : 0;
+    }
+    function chatCycleDays(retention) {
+      return retention == 'day' ? 1 : retention == 'week' ? 7 : retention == 'month' ? 30 : 0;
+    }
+    function lastChatCycleBoundary(policy, now) {
+      let days = chatCycleDays(policy.get('retention', 'week'));
+      let cycle = policy.get('cycleStartedAt', null);
+      let anchor = cycle is timestamp ? cycle.toMillis() : now;
+      let elapsed = now - anchor;
+      let width = days * 86400000;
+      return days == 0 || elapsed < width ? 0 : now - (elapsed % width);
+    }
+    function savedChatRetentionFloor(policy) {
+      let days = chatCycleDays(policy.get('retention', 'week'));
+      let anchor = policy.get('cycleStartedAt', null);
+      return days > 0 && anchor is timestamp ? anchor.toMillis() - days * 86400000 : 0;
+    }
+    match /families/{familyId}/chatConfig/current {
+      function mayConfigureCycle(initial) {
+        let uid = request.auth.uid;
+        let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        return isChatMember(familyId, chatOwner(uid, chatMembershipEpoch(member)), false)
+          && (family.managerUids.size() == 0
+            ? family.childUid == uid
+            : !initial && family.managerUids[0] == uid);
+      }
+      function validCycle(previous) {
+        let value = request.resource.data;
+        let savedFloor = savedChatRetentionFloor(previous);
+        let retired = previous.get('retiredBefore', 0);
+        let oldCutoff = retired > savedFloor ? retired : savedFloor;
+        let finalBoundary = lastChatCycleBoundary(previous, request.time.toMillis());
+        return value.diff(previous).affectedKeys().hasOnly([
+            'enabled', 'revision', 'offGeneration', 'retention', 'shortenings',
+            'cycleStartedAt', 'retiredBefore'
+          ])
+          && value.retention in ['day', 'week', 'month', 'unlimited']
+          && value.enabled == previous.get('enabled', true)
+          && value.offGeneration == previous.get('offGeneration', 0)
+          && value.shortenings == previous.get('shortenings', [])
+          && value.revision == previous.get('revision', 0) + 1
+          && value.cycleStartedAt == request.time
+          && value.retiredBefore == (oldCutoff > finalBoundary ? oldCutoff : finalBoundary);
+      }
+      allow get: if request.auth != null && isChatMember(familyId,
+        chatOwner(request.auth.uid, chatMembershipEpoch(get(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid)).data)), false);
+      allow create: if request.auth != null && mayConfigureCycle(false) && validCycle({});
+      allow update: if request.auth != null && mayConfigureCycle(false) && validCycle(resource.data);
+    }
+    match /familyChatAccounts/{uid} {
+      function ownGoogleAccount() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'google.com'
+          && request.auth.token.email_verified == true;
+      }
+      function validHistoryClear(previous) {
+        let next = request.resource.data;
+        let familyId = next.historyFamilyId;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        let epoch = chatMembershipEpoch(member);
+        return next.diff(previous).affectedKeys().hasOnly([
+            'historyFamilyId', 'historyEpoch', 'historyGeneration', 'historyClearedAt'
+          ])
+          && next.historyEpoch == epoch
+          && next.get('historyClearedAt', request.time) == request.time
+          && next.historyGeneration == ownChatHistoryGeneration(previous, familyId, epoch) + 1
+          && canReadChatShortcuts(familyId, chatOwner(uid, epoch), false);
+      }
+      function validAccountToggle(previous) {
+        let next = request.resource.data;
+        let familyId = get(/databases/$(database)/documents/users/$(uid)/family/current).data.familyId;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        return isChatMember(familyId, chatOwner(uid, chatMembershipEpoch(member)), false)
+          && next.diff(previous).affectedKeys().hasOnly(['enabled', 'revision', 'offGeneration'])
+          && next.enabled is bool
+          && getAfter(/databases/$(database)/documents/families/$(familyId)/chatProfiles/$(uid)).data.enabled == next.enabled
+          && next.revision == previous.get('revision', 0) + 1
+          && next.offGeneration == previous.get('offGeneration', 0)
+            + (previous.get('enabled', true) && !next.enabled ? 1 : 0);
+      }
+      allow get: if ownGoogleAccount();
+      allow create: if ownGoogleAccount() && (validAccountToggle({}) || validHistoryClear({}));
+      allow update: if ownGoogleAccount() && (validAccountToggle(resource.data) || validHistoryClear(resource.data));
+    }
+    match /families/{familyId}/chatOperationReceipts/{receiptId} {
+      function ownClearReceipt(epoch) {
+        let uid = request.auth.uid;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        return epoch == chatMembershipEpoch(member)
+          && canReadChatShortcuts(familyId, chatOwner(uid, epoch), false);
+      }
+      function validClearReceipt() {
+        let uid = request.auth.uid;
+        let value = request.resource.data;
+        let path = /databases/$(database)/documents/familyChatAccounts/$(uid);
+        let previous = exists(path) ? get(path).data : {};
+        let next = getAfter(path).data;
+        return value.keys().hasOnly(['uid', 'epoch', 'operationId', 'expectedGeneration', 'generation', 'deleteAfter'])
+          && value.uid == uid && value.operationId is string
+          && value.operationId.matches('^[A-Za-z0-9_-]{1,128}$')
+          && receiptId == 'clear_' + chatOwner(uid, value.operationId)
+          && ownClearReceipt(value.epoch)
+          && value.expectedGeneration == ownChatHistoryGeneration(previous, familyId, value.epoch)
+          && value.generation == value.expectedGeneration + 1
+          && ownChatHistoryGeneration(next, familyId, value.epoch) == value.generation
+          && value.deleteAfter > request.time && value.deleteAfter < request.time + duration.value(2, 'd');
+      }
+      allow get: if request.auth != null && receiptId.matches('^clear_[a-f0-9]{64}$')
+        && (resource == null
+          ? ownClearReceipt(chatMembershipEpoch(get(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid)).data))
+          : resource.data.uid == request.auth.uid && ownClearReceipt(resource.data.epoch));
+      allow create: if request.auth != null && validClearReceipt();
+    }
+    match /families/{familyId}/chatShortcuts/{owner} {
+      allow get: if request.auth != null && canReadChatShortcuts(familyId, owner, true);
+      allow create, update: if request.auth != null
+        && canReadChatShortcuts(familyId, owner, true)
+        && validShortcutLibrary(request.resource.data, resource == null ? 0 : resource.data.revision, owner == 'questions');
+    }
+    function shortcutId(value) {
+      return value is string && value.matches('^[A-Za-z0-9_-]{1,128}$');
+    }
+    function shortcutText(value, limit) {
+      return value is string && value.size() <= limit && value.matches('[\\s\\S]*[^\\s][\\s\\S]*');
+    }
+    function validShortcutAnswer(answers, i) {
+      return answers.size() <= i || shortcutText(answers[i], 80);
+    }
+    function validShortcut(items, i, questions) {
+      let row = items.size() > i ? items[i] : {};
+      return items.size() <= i || (row.keys().hasOnly(['id', 'label', 'text', 'emoji', 'answers'])
+        && shortcutId(row.id) && shortcutText(row.label, 40)
+        && shortcutText(row.text, 2000) && shortcutText(row.emoji, 32)
+        && row.answers is list && row.answers.size() <= (questions ? 6 : 0)
+        && row.answers.toSet().size() == row.answers.size()
+        && validShortcutAnswer(row.answers, 0) && validShortcutAnswer(row.answers, 1)
+        && validShortcutAnswer(row.answers, 2) && validShortcutAnswer(row.answers, 3)
+        && validShortcutAnswer(row.answers, 4) && validShortcutAnswer(row.answers, 5));
+    }
+    function shortcutLibraryId(items, i) {
+      return items.size() > i ? items[i].id : '';
+    }
+    function shortcutLibraryIds(items) {
+      return [shortcutLibraryId(items, 0), shortcutLibraryId(items, 1),
+        shortcutLibraryId(items, 2), shortcutLibraryId(items, 3),
+        shortcutLibraryId(items, 4), shortcutLibraryId(items, 5)].toSet().difference([''].toSet());
+    }
+    function validShortcutLibrary(value, revision, questions) {
+      return value.keys().hasOnly(['items', 'revision']) && value.revision == revision + 1
+        && value.items is list && value.items.size() <= 6
+        && validShortcut(value.items, 0, questions) && validShortcut(value.items, 1, questions)
+        && validShortcut(value.items, 2, questions) && validShortcut(value.items, 3, questions)
+        && validShortcut(value.items, 4, questions) && validShortcut(value.items, 5, questions)
+        && shortcutLibraryIds(value.items).size() == value.items.size();
+    }
+    match /families/{familyId}/chatInboxes/{owner} {
+      function validReceiptSignal() {
+        let uid = request.auth.uid;
+        let value = request.resource.data;
+        let path = /databases/$(database)/documents/families/$(familyId)/chat/$(value.receiptConversationId)/messages/$(value.receiptMessageId);
+        let before = get(path).data.receipts[uid];
+        let message = getAfter(path).data;
+        return value.receiptVersion == request.time
+          && owner == hashing.sha256(message.senderUid + ':' + message.participants[message.senderUid]).toHexString().lower()
+          && ((before.deliveredAt == null && message.receipts[uid].deliveredAt == request.time)
+            || (before.readAt == null && message.receipts[uid].readAt == request.time));
+      }
+      allow get: if request.auth != null && canReadChatShortcuts(familyId, owner, false);
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['receiptMessageId', 'receiptConversationId', 'receiptVersion'])
+        && validReceiptSignal();
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['receiptMessageId', 'receiptConversationId', 'receiptVersion'])
+        && validReceiptSignal();
+
+    }
+    match /families/{familyId}/chatShortcutOrders/{owner} {
+      allow get: if request.auth != null && canReadChatShortcuts(familyId, owner, false);
+      function validShortcutOrder(revision) {
+        let uid = request.auth.uid;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        let library = member.role == 'managingCaregiver' ? 'questions' : owner;
+        let path = /databases/$(database)/documents/families/$(familyId)/chatShortcuts/$(library);
+        let items = exists(path) ? get(path).data.items : [];
+        let value = request.resource.data;
+        return value.keys().hasOnly(['ids', 'revision']) && value.revision == revision + 1
+          && value.ids is list && value.ids.size() <= 6 && value.ids.toSet().size() == value.ids.size()
+          && value.ids.toSet().difference(shortcutLibraryIds(items)).size() == 0;
+      }
+      allow create, update: if request.auth != null
+        && canReadChatShortcuts(familyId, owner, false)
+        && validShortcutOrder(resource == null ? 0 : resource.data.revision);
+    }
+    match /familyNotificationEvents/{eventId} {
+      function validChatEvent() {
+        let value = request.resource.data;
+        let message = /databases/$(database)/documents/families/$(value.familyId)/chat/$(value.conversationId)/messages/$(value.messageId);
+        let created = getAfter(message).data;
+        return value.keys().hasOnly(['type', 'familyId', 'messageId', 'senderUid', 'conversationId'])
+          && value.type == 'chat' && value.familyId is string && value.messageId is string
+          && eventId == 'chat:' + value.familyId + ':' + value.messageId
+          && value.senderUid == request.auth.uid
+          && !exists(message) && created.senderUid == request.auth.uid
+          && value.conversationId == created.conversationId
+          && created.createdAt == request.time
+          && (created.get('answerIndex', null) == null || validChatAnswer(value, created));
+      }
+      function validChatAnswer(event, message) {
+        let parent = get(/databases/$(database)/documents/families/$(event.familyId)/chat/$(event.conversationId)/messages/$(message.replyTo)).data;
+        let index = message.answerIndex;
+        return message.kind == 'answer' && parent.kind == 'question'
+          && index is int && index >= 0 && index < parent.answers.size()
+          && parent.answers[index] == message.text;
+      }
+      function validDecisionResponseEvent() {
+        let event = request.resource.data;
+        let path = /databases/$(database)/documents/families/$(event.familyId)/requests/$(event.requestId);
+        let before = get(path).data;
+        let after = getAfter(path).data;
+        return event.keys().hasOnly(['type', 'familyId', 'requestId'])
+          && event.type == 'decisionResponse'
+          && eventId == 'decision-response:' + event.familyId + ':' + event.requestId
+          && before.type == 'mealDecision'
+          && after.get('claimedByUid', 'eligibleCaregiverKeys' in before ? '' : before.recipientUid) == request.auth.uid
+          && before.status == 'pending' && after.status in ['answered', 'rejected']
+          && after.resolvedAt == request.time;
+      }
+      allow create: if request.auth != null
+        && (request.resource.data.type == 'chat' ? validChatEvent() : validDecisionResponseEvent());
+    }
+    match /families/{familyId}/chat/{conversationId}/messages/{messageId} {
+      function directRecipients(value, uid, family) {
+        let recipients = value.participants.keys().toSet().difference([uid].toSet());
+        let target = value.targetUid;
+        return recipients.size() > 0 && value.participants.keys().hasOnly(family.memberUids)
+          && value.receipts.keys().toSet() == recipients
+          && value.conversationId == conversationId
+          && (target == 'family'
+            ? conversationId == 'family' && !('caregiverEpoch' in value)
+            : recipients == [target].toSet()
+              && (target == family.childUid || uid == family.childUid)
+              && conversationId != 'family' && conversationId == (uid == family.childUid ? target : uid)
+              && value.participants[target] == chatMembershipEpoch(
+                get(/databases/$(database)/documents/families/$(familyId)/members/$(target)).data)
+              && value.caregiverEpoch == value.participants[conversationId]);
+      }
+      function directAudienceMember(value, uid) {
+        let epoch = value.participants[uid];
+        return epoch is string && epoch.matches('^[a-f0-9]{64}$')
+          && chatOwner(uid, epoch) in value.audience;
+      }
+      function directAudience(value) {
+        let keys = value.participants.keys();
+        let count = keys.size();
+        return value.audience is list && value.audience.size() == count
+          && directAudienceMember(value, keys[0]) && directAudienceMember(value, keys[1])
+          && (count <= 2 || directAudienceMember(value, keys[2]))
+          && (count <= 3 || directAudienceMember(value, keys[3]))
+          && (count <= 4 || directAudienceMember(value, keys[4]))
+          && (count <= 5 || directAudienceMember(value, keys[5]));
+      }
+      function validRequestReference(value, uid) {
+        let id = value.requestId;
+        let linked = getAfter(/databases/$(database)/documents/families/$(familyId)/requests/$(id)).data;
+        return id is string && id.matches('^[A-Za-z0-9_-]{16,120}$')
+          && messageId == 'request_' + id
+          && linked.senderUid == uid && (value.targetUid == 'family' || linked.recipientUid == value.targetUid)
+          && value.participants[uid] == linked.senderEpoch
+          && value.participants[linked.recipientUid] == linked.recipientEpoch
+          && value.replyTo == null && value.get('answerIndex', null) == null
+          && value.answers == [] && value.text == '';
+      }
+      function directContent(value, family, uid) {
+        let kind = value.get('kind', 'text');
+        let answers = value.answers;
+        return kind == 'familyRequest'
+          ? validRequestReference(value, uid)
+          : !('requestId' in value)
+            && kind in ['text', 'question', 'answer']
+            && shortcutText(value.text, 2000)
+            && answers is list && answers.size() <= 6
+            && (kind == 'question'
+              ? uid != family.childUid && answers.toSet().size() == answers.size()
+                && validShortcutAnswer(answers, 0) && validShortcutAnswer(answers, 1)
+                && validShortcutAnswer(answers, 2) && validShortcutAnswer(answers, 3)
+                && validShortcutAnswer(answers, 4) && validShortcutAnswer(answers, 5)
+              : answers.size() == 0);
+      }
+      function directReply(value, uid, epoch, account, policy) {
+        let parentPath = /databases/$(database)/documents/families/$(familyId)/chat/$(conversationId)/messages/$(value.replyTo);
+        let parent = get(parentPath).data;
+        return parent.conversationId == value.conversationId
+          && (parent.get('createdAt', null) is timestamp
+            ? parent.participants.get(uid, '') == epoch
+              && (conversationId == 'family' || parent.caregiverEpoch == value.caregiverEpoch)
+              && parent.createdAt >= directHistoryFloorFor(epoch, account, policy)
+            : canReadChatMessage(parent));
+      }
+      function directSender(family, member, uid) {
+        let account = get(/databases/$(database)/documents/users/$(uid)/family/current).data;
+        return verifiedFamilyReader() && account.familyId == familyId
+          && account.role == member.role && family.memberUids.size() <= 6
+          && uid in family.memberUids
+          && (member.role == 'child' ? family.childUid == uid
+            : member.role == 'managingCaregiver' && uid in family.managerUids);
+      }
+      function hasNewRetentionRef() {
+        let collection = conversationId == 'family' ? 'chatRetentionRefs' : 'privateChatMessageRefs';
+        let path = /databases/$(database)/documents/families/$(familyId)/$(collection)/$(messageId);
+        return !exists(path) && existsAfter(path);
+      }
+      function pendingRetentionBelongsToSender() {
+        return hasPendingChatRetention(familyId, conversationId, messageId);
+      }
+      function validDirectMessage() {
+        let value = request.resource.data;
+        let uid = request.auth.uid;
+        let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        let epoch = chatMembershipEpoch(member);
+        let account = get(/databases/$(database)/documents/familyChatAccounts/$(uid));
+        let policy = get(/databases/$(database)/documents/families/$(familyId)/chatConfig/current);
+        let receipts = value.receipts.keys();
+        let eventId = 'chat:' + familyId + ':' + messageId;
+        let event = getAfter(/databases/$(database)/documents/familyNotificationEvents/$(eventId)).data;
+        return value.keys().hasOnly(['createdAt', 'senderUid', 'targetUid', 'conversationId',
+            'participants', 'audience', 'receipts', 'kind', 'text', 'answers', 'replyTo', 'answerIndex', 'requestId',
+            'accountOffGeneration', 'familyOffGeneration', 'caregiverEpoch', 'unreadAudience',
+            'senderDisplayName'])
+          && messageId.matches('^[A-Za-z0-9_-]{20,128}$')
+          && !exists(/databases/$(database)/documents/families/$(familyId)/chatOperationReceipts/$(messageId))
+          && value.createdAt == request.time && value.senderUid == uid
+          && event == {'type': 'chat', 'familyId': familyId, 'messageId': messageId,
+              'senderUid': uid, 'conversationId': conversationId}
+          && directSender(family, member, uid)
+          && value.participants[uid] == epoch
+          && (conversationId == 'family'
+            ? value.senderDisplayName == member.get('displayName', '')
+            : !('senderDisplayName' in value))
+          && (account == null || account.data.get('enabled', true))
+          && (policy == null || policy.data.get('enabled', true))
+          && value.accountOffGeneration == (account == null ? 0 : account.data.get('offGeneration', 0))
+          && value.familyOffGeneration == (policy == null ? 0 : policy.data.get('offGeneration', 0))
+          && directRecipients(value, uid, family)
+          && ((conversationId == 'family' && directAudience(value))
+            || (conversationId != 'family' && value.audience is list && value.audience.size() == 2
+              && value.audience.toSet() == [chatOwner(uid, epoch),
+                chatOwner(value.targetUid, value.participants[value.targetUid])].toSet()))
+          && directContent(value, family, uid)
+          && value.unreadAudience is list && value.unreadAudience.size() == receipts.size()
+          && value.unreadAudience.toSet() == value.audience.toSet().difference([chatOwner(uid, epoch)].toSet())
+          && hasNewRetentionRef()
+          && value.receipts.values().hasOnly([{'deliveredAt': null, 'readAt': null}])
+          && (value.replyTo == null
+            ? value.get('kind', 'text') != 'answer' && value.get('answerIndex', null) == null
+            : shortcutId(value.replyTo) && directReply(value, uid, epoch,
+              account == null ? {} : account.data, policy == null ? {} : policy.data));
+      }
+      function canReadChatMessage(row) {
+        let uid = request.auth.uid;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        let epoch = chatMembershipEpoch(member);
+        let owner = hashing.sha256(uid + ':' + epoch).toHexString().lower();
+        return uid in row.participants && row.participants[uid] == epoch
+          && canReadChatShortcuts(familyId, owner, false)
+          && canReadChatThread(row)
+          && (row.get('createdAt', null) is timestamp ? visibleDirectMessage(row, epoch) : canReadMessageBody(familyId, {
+            'epoch': epoch,
+            'historyGeneration': row.get('historyGenerations', {}).get(uid, 0),
+            'expiresAt': row.expiresAt,
+            'sentAt': row.sentAt,
+            'policyRevision': row.policyRevision
+          }));
+      }
+      function visibleDirectMessage(row, epoch) {
+        return row.createdAt >= directHistoryFloor(epoch);
+      }
+      function directHistoryFloor(epoch) {
+        let uid = request.auth.uid;
+        let path = /databases/$(database)/documents/familyChatAccounts/$(uid);
+        let account = exists(path) ? get(path).data : {};
+        let policyPath = /databases/$(database)/documents/families/$(familyId)/chatConfig/current;
+        let policy = exists(policyPath) ? get(policyPath).data : {};
+        return directHistoryFloorFor(epoch, account, policy);
+      }
+      function directHistoryFloorFor(epoch, account, policy) {
+        let clearedAt = account.get('historyClearedAt', null);
+        let retention = timestamp.value(directRetentionFloor(policy));
+        let clear = account.get('historyFamilyId', '') == familyId
+          && account.get('historyEpoch', '') == epoch && clearedAt is timestamp
+          ? clearedAt : timestamp.value(0);
+        return retention > clear ? retention : clear;
+      }
+      function directRetentionFloor(policy) {
+        let days = chatCycleDays(policy.get('retention', 'week'));
+        let previous = policy.get('retiredBefore', 0);
+        let savedAnchor = policy.get('cycleStartedAt', null);
+        let now = request.time.toMillis();
+        let anchor = savedAnchor is timestamp ? savedAnchor.toMillis() : now;
+        let elapsed = now - anchor;
+        let width = days * 86400000;
+        let cycle = days == 0 || elapsed < width ? 0 : now - (elapsed % width);
+        let retention = days == 0 ? 0 : anchor - width + (savedAnchor is timestamp ? 0 : 1);
+        let base = previous > cycle ? previous : cycle;
+        return base > retention ? base : retention;
+      }
+      function canListDirectMessage() {
+        let uid = request.auth.uid;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        let epoch = chatMembershipEpoch(member);
+        let owner = chatOwner(uid, epoch);
+        return canReadChatShortcuts(familyId, owner, false)
+          && canReadChatThread(resource.data)
+          && (owner in resource.data.audience || owner in resource.data.unreadAudience)
+          && resource.data.createdAt >= directHistoryFloor(epoch);
+      }
+      function canReadChatThread(row) {
+        return conversationId == 'family' || currentPrivateEpoch(row);
+      }
+      function currentPrivateEpoch(row) {
+        let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+        let caregiver = get(/databases/$(database)/documents/families/$(familyId)/members/$(conversationId)).data;
+        return (request.auth.uid == family.childUid || request.auth.uid == conversationId)
+          && conversationId in family.memberUids && caregiver.role != 'child'
+          && row.caregiverEpoch == chatMembershipEpoch(caregiver);
+      }
+      function validReceiptUpdate() {
+        let uid = request.auth.uid;
+        let before = resource.data.receipts[uid];
+        let after = request.resource.data.receipts[uid];
+        let owner = hashing.sha256(uid + ':' + resource.data.participants[uid]).toHexString().lower();
+        let index = /databases/$(database)/documents/families/$(familyId)/chatInboxes/$(owner)/chatMessageIndex/$(messageId);
+        let affected = request.resource.data.diff(resource.data).affectedKeys();
+        let direct = resource.data.get('createdAt', null) is timestamp;
+        let unread = resource.data.get('unreadAudience', []);
+        let nextUnread = request.resource.data.get('unreadAudience', []);
+        return affected.hasOnly(['receipts', 'unreadAudience'])
+          && request.resource.data.receipts.diff(resource.data.receipts).affectedKeys().hasOnly([uid])
+          && after.keys().hasOnly(['deliveredAt', 'readAt'])
+          && after.deliveredAt == (before.deliveredAt == null ? request.time : before.deliveredAt)
+          && ((after.readAt == before.readAt && !affected.hasAny(['unreadAudience']))
+            || (before.readAt == null && after.readAt == request.time
+              && (direct
+                ? nextUnread is list && nextUnread.size() == unread.size() - 1
+                  && nextUnread.toSet() == unread.toSet().difference([owner].toSet())
+                : !affected.hasAny(['unreadAudience']) && getAfter(index).data.unread == false)));
+      }
+      allow get: if request.auth != null && (resource == null
+        ? pendingRetentionBelongsToSender() : canReadChatMessage(resource.data));
+      allow list: if request.auth != null && request.query.limit <= 50 && canListDirectMessage();
+      allow create: if request.auth != null && validDirectMessage();
+      allow delete: if request.auth != null && conversationId != 'family' && (resource != null
+        ? resource.data.targetUid != 'family' && canCleanPrivateChat(familyId, resource.data)
+        : canCleanMissingPrivateMessage());
+      allow delete: if request.auth != null && isFamilyChatRetentionManager(familyId)
+        && (resource == null
+          ? chatRetentionExpired(familyId, retentionReferenceForMissingMessage())
+          : chatRetentionExpired(familyId, resource.data));
+      allow delete: if request.auth != null && pendingRetentionBelongsToSender()
+        && (resource == null || (resource.data.senderUid == request.auth.uid
+          && chatRetentionExpired(familyId, resource.data)));
+      function retentionReferenceForMissingMessage() {
+        let collection = conversationId == 'family' ? 'chatRetentionRefs' : 'privateChatMessageRefs';
+        let reference = get(/databases/$(database)/documents/families/$(familyId)/$(collection)/$(messageId)).data;
+        return reference.get('conversationId', 'family') == conversationId ? reference : {};
+      }
+      function canCleanMissingPrivateMessage() {
+        let row = get(/databases/$(database)/documents/families/$(familyId)/privateChatMessageRefs/$(messageId)).data;
+        return row.conversationId == conversationId && canCleanPrivateChat(familyId, row);
+      }
+      allow update: if request.auth != null && request.auth.uid in resource.data.receipts
+        && canReadChatMessage(resource.data) && validReceiptUpdate();
+      allow update: if request.auth != null && isFamilyChatRetentionManager(familyId)
+        && validChatRetentionTtl(familyId, resource.data, request.resource.data);
+      function initializesRetention() {
+        let collection = conversationId == 'family' ? 'chatRetentionRefs' : 'privateChatMessageRefs';
+        let reference = getAfter(/databases/$(database)/documents/families/$(familyId)/$(collection)/$(messageId)).data;
+        return reference.retentionDeleteAfter == request.resource.data.retentionDeleteAfter;
+      }
+      allow update: if request.auth != null && resource.data.senderUid == request.auth.uid
+        && canReadChatMessage(resource.data)
+        && resource.data.get('retentionDeleteAfter', null) == null
+        && request.resource.data.retentionDeleteAfter is timestamp
+        && validChatRetentionTtl(familyId, resource.data, request.resource.data)
+        && initializesRetention();
+    }
+    function isPrivateChatCleaner(familyId) {
+      let uid = request.auth.uid;
+      let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+      let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+      let account = get(/databases/$(database)/documents/users/$(uid)/family/current).data;
+      return verifiedFamilyReader() && family.childUid == uid && uid in family.memberUids
+        && member.role == 'child' && account.familyId == familyId && account.role == 'child';
+    }
+    function canCleanPrivateChat(familyId, row) {
+      let child = request.auth.uid;
+      let participants = row.participants.keys();
+      let caregiver = participants[0] == child ? participants[1] : participants[0];
+      let epoch = row.participants[caregiver];
+      let owner = chatOwner(caregiver, epoch);
+      let job = get(/databases/$(database)/documents/families/$(familyId)/privateChatCleanup/$(owner)).data;
+      return canCleanRetiredInbox(familyId, owner) && participants.size() == 2
+        && child in row.participants && row.conversationId != 'family'
+        && job.caregiverUid == caregiver && job.epoch == epoch
+        && job.conversationId == row.conversationId;
+    }
+    function canCleanPrivateChatCopy(familyId, owner, messageId) {
+      let row = get(/databases/$(database)/documents/families/$(familyId)/privateChatMessageRefs/$(messageId)).data;
+      return canCleanPrivateChat(familyId, row) && owner in row.audience;
+    }
+    function canCleanRetiredInbox(familyId, owner) {
+      let job = get(/databases/$(database)/documents/families/$(familyId)/privateChatCleanup/$(owner)).data;
+      let member = /databases/$(database)/documents/families/$(familyId)/members/$(job.caregiverUid);
+      return isPrivateChatCleaner(familyId)
+        && owner == chatOwner(job.caregiverUid, job.epoch)
+        && (!exists(member) || chatMembershipEpoch(get(member).data) != job.epoch);
+    }
+    match /families/{familyId}/privateChatCleanup/{owner} {
+      allow list: if request.auth != null && request.query.limit <= 30
+        && isPrivateChatCleaner(familyId);
+      allow delete: if request.auth != null && isPrivateChatCleaner(familyId);
+    }
+    function isFamilyChatRetentionManager(familyId) {
+      let uid = request.auth.uid;
+      let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+      let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+      return verifiedFamilyReader()
+        && (family.managerUids.size() == 0 ? family.childUid == uid : family.managerUids[0] == uid)
+        && isChatMember(familyId, chatOwner(uid, chatMembershipEpoch(member)), false);
+    }
+    match /families/{familyId}/chatRetentionQueue/{uid}/pending/{messageId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid && verifiedFamilyReader();
+      }
+      function matchesNewMessage() {
+        let value = request.resource.data;
+        let path = /databases/$(database)/documents/families/$(familyId)/chat/$(value.conversationId)/messages/$(messageId);
+        let message = getAfter(path).data;
+        return value.keys().hasOnly(['conversationId']) && !exists(path)
+          && message.senderUid == uid && message.createdAt == request.time;
+      }
+      function retentionHandled() {
+        let conversation = resource.data.conversationId;
+        let path = /databases/$(database)/documents/families/$(familyId)/chat/$(conversation)/messages/$(messageId);
+        let policyPath = /databases/$(database)/documents/families/$(familyId)/chatConfig/current;
+        return !existsAfter(path)
+          || getAfter(path).data.get('retentionDeleteAfter', null) is timestamp
+          || (exists(policyPath) && get(policyPath).data.retention == 'unlimited');
+      }
+      function cleansRetiredPrivateMessage() {
+        let reference = get(/databases/$(database)/documents/families/$(familyId)/privateChatMessageRefs/$(messageId)).data;
+        return uid in reference.participants
+          && (resource == null || resource.data.conversationId == reference.conversationId)
+          && canCleanPrivateChat(familyId, reference)
+          && canDeleteChatRetentionReference(familyId, reference.conversationId, messageId);
+      }
+      allow get: if isOwner();
+      allow list: if isOwner() && request.query.limit <= 20;
+      allow create: if isOwner() && matchesNewMessage();
+      allow delete: if isOwner() && retentionHandled();
+      allow delete: if request.auth != null && cleansRetiredPrivateMessage();
+    }
+    match /families/{familyId}/chatRetentionProgress/current {
+      allow get: if request.auth != null && isFamilyChatRetentionManager(familyId);
+      allow create, update: if request.auth != null
+        && isFamilyChatRetentionManager(familyId) && validProgress();
+      function validProgress() {
+        let value = request.resource.data;
+        let policy = getAfter(/databases/$(database)/documents/families/$(familyId)/chatConfig/current).data;
+        return value.keys().hasOnly(['revision', 'phase', 'cursor', 'cursorCreatedAt'])
+          && value.revision == policy.revision
+          && value.phase in ['deleteFamily', 'deletePrivate', 'updateFamily', 'updatePrivate', 'done']
+          && (value.cursor == null ? value.cursorCreatedAt == null
+            : value.cursor is string && value.cursor.size() > 0 && value.cursor.size() <= 1500
+              && value.cursorCreatedAt is timestamp)
+          && (value.phase != 'done' || value.cursor == null);
+      }
+    }
+    function validChatRetentionTtl(familyId, before, after) {
+      let document = get(/databases/$(database)/documents/families/$(familyId)/chatConfig/current);
+      let policy = document == null ? {} : document.data;
+      let created = before.createdAt.toMillis();
+      let deadline = chatRetentionDeadline(policy, created);
+      return after.diff(before).affectedKeys().hasOnly(['retentionDeleteAfter'])
+        && created >= policy.get('retiredBefore', 0)
+        && (deadline == null ? after.get('retentionDeleteAfter', null) == null
+          : deadline > request.time.toMillis()
+            && after.retentionDeleteAfter.toMillis() == deadline);
+    }
+    function chatRetentionExpired(familyId, message) {
+      let document = get(/databases/$(database)/documents/families/$(familyId)/chatConfig/current);
+      let policy = document == null ? {} : document.data;
+      let created = message.createdAt.toMillis();
+      let deadline = chatRetentionDeadline(policy, created);
+      return created < policy.get('retiredBefore', 0)
+        || (deadline != null && deadline <= request.time.toMillis());
+    }
+    function chatRetentionDeadline(policy, created) {
+      let days = chatCycleDays(policy.get('retention', 'week'));
+      let width = days * 86400000;
+      let savedAnchor = policy.get('cycleStartedAt', null);
+      let anchor = savedAnchor is timestamp ? savedAnchor.toMillis() : created;
+      let elapsed = created < anchor ? 0 : created - anchor;
+      let cycleEnd = days == 0 ? 0 : anchor + elapsed - elapsed % width + width;
+      let rollingEnd = created + width;
+      return days == 0 ? null : (cycleEnd < rollingEnd ? cycleEnd : rollingEnd);
+    }
+    function validChatRetentionReferenceUpdate(familyId, conversationId, messageId) {
+      let path = /databases/$(database)/documents/families/$(familyId)/chat/$(conversationId)/messages/$(messageId);
+      let message = getAfter(path).data;
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['retentionDeleteAfter'])
+        && request.resource.data.get('retentionDeleteAfter', null) == message.get('retentionDeleteAfter', null)
+        && validChatRetentionTtl(familyId, message, message);
+    }
+    function validInitialChatRetentionReference(familyId, conversationId, messageId) {
+      let path = /databases/$(database)/documents/families/$(familyId)/chat/$(conversationId)/messages/$(messageId);
+      return resource.data.get('retentionDeleteAfter', null) == null
+        && request.resource.data.retentionDeleteAfter is timestamp
+        && get(path).data.senderUid == request.auth.uid
+        && get(path).data.get('retentionDeleteAfter', null) == null
+        && validChatRetentionReferenceUpdate(familyId, conversationId, messageId);
+    }
+    function canDeleteChatRetentionReference(familyId, conversationId, messageId) {
+      let path = /databases/$(database)/documents/families/$(familyId)/chat/$(conversationId)/messages/$(messageId);
+      return !existsAfter(path);
+    }
+    function hasPendingChatRetention(familyId, conversationId, messageId) {
+      let uid = request.auth.uid;
+      let pending = get(/databases/$(database)/documents/families/$(familyId)/chatRetentionQueue/$(uid)/pending/$(messageId));
+      return verifiedFamilyReader() && pending != null
+        && pending.data.conversationId == conversationId;
+    }
+    function hasNewChatRetentionJob(familyId, messageId) {
+      let uid = request.auth.uid;
+      let path = /databases/$(database)/documents/families/$(familyId)/chatRetentionQueue/$(uid)/pending/$(messageId);
+      return !exists(path) && existsAfter(path);
+    }
+    match /families/{familyId}/chatRetentionRefs/{messageId} {
+      function matchesNewMessage() {
+        let value = request.resource.data;
+        let path = /databases/$(database)/documents/families/$(familyId)/chat/family/messages/$(messageId);
+        let message = getAfter(path).data;
+        return value.keys().hasOnly(['createdAt'])
+          && !exists(path) && message.senderUid == request.auth.uid
+          && hasNewChatRetentionJob(familyId, messageId)
+          && message.conversationId == 'family'
+          && message.createdAt == request.time && value.createdAt == message.createdAt;
+      }
+      allow create: if request.auth != null && matchesNewMessage();
+      allow list: if request.auth != null && request.query.limit <= 40
+        && isFamilyChatRetentionManager(familyId);
+      allow update: if request.auth != null && isFamilyChatRetentionManager(familyId)
+        && validChatRetentionReferenceUpdate(familyId, 'family', messageId);
+      allow update: if request.auth != null
+        && validInitialChatRetentionReference(familyId, 'family', messageId);
+      allow delete: if request.auth != null && isFamilyChatRetentionManager(familyId)
+        && canDeleteChatRetentionReference(familyId, 'family', messageId);
+      allow delete: if request.auth != null && hasPendingChatRetention(familyId, 'family', messageId)
+        && canDeleteChatRetentionReference(familyId, 'family', messageId);
+    }
+    match /families/{familyId}/privateChatMessageRefs/{messageId} {
+      function matchesNewPrivateMessage() {
+        let reference = request.resource.data;
+        let path = /databases/$(database)/documents/families/$(familyId)/chat/$(reference.conversationId)/messages/$(messageId);
+        let message = getAfter(path).data;
+        return !exists(path) && message.senderUid == request.auth.uid
+          && hasNewChatRetentionJob(familyId, messageId)
+          && message.targetUid != 'family' && message.createdAt == request.time
+          && reference.keys().hasOnly(['conversationId', 'audience', 'participants', 'createdAt'])
+          && reference.createdAt == message.createdAt
+          && reference.conversationId == message.conversationId
+          && reference.audience == message.audience
+          && reference.participants == message.participants;
+      }
+      allow create: if request.auth != null && matchesNewPrivateMessage();
+      allow list: if request.auth != null && request.query.limit <= 40
+        && (isPrivateChatCleaner(familyId) || isFamilyChatRetentionManager(familyId));
+      allow update: if request.auth != null && isFamilyChatRetentionManager(familyId)
+        && validChatRetentionReferenceUpdate(familyId, resource.data.conversationId, messageId);
+      allow update: if request.auth != null
+        && validInitialChatRetentionReference(familyId, resource.data.conversationId, messageId);
+      allow delete: if request.auth != null && isFamilyChatRetentionManager(familyId)
+        && canDeleteChatRetentionReference(familyId, resource.data.conversationId, messageId);
+      allow delete: if request.auth != null && hasPendingChatRetention(familyId, resource.data.conversationId, messageId)
+        && canDeleteChatRetentionReference(familyId, resource.data.conversationId, messageId);
+      allow delete: if request.auth != null && canCleanPrivateChat(familyId, resource.data)
+        && !existsAfter(/databases/$(database)/documents/families/$(familyId)/chat/$(resource.data.conversationId)/messages/$(messageId));
+    }
+    match /families/{familyId}/chatInboxes/{owner}/chatMessageIndex/{messageId} {
+      allow list: if request.query.limit <= 40 && canCleanRetiredInbox(familyId, owner);
+      allow delete: if canCleanRetiredInbox(familyId, owner);
+      allow delete: if request.auth != null && canCleanPrivateChatCopy(familyId, owner, messageId);
+      function currentHistoryGeneration() {
+        let uid = request.auth.uid;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        let path = /databases/$(database)/documents/familyChatAccounts/$(uid);
+        let preference = exists(path) ? get(path).data : {};
+        return preference.get('historyFamilyId', '') == familyId
+          && preference.get('historyEpoch', '') == chatMembershipEpoch(member)
+          ? preference.get('historyGeneration', 0) : 0;
+      }
+      function validReadIndex() {
+        let uid = request.auth.uid;
+        let path = /databases/$(database)/documents/families/$(familyId)/chat/$(resource.data.conversationId)/messages/$(messageId);
+        let message = get(path).data;
+        return canReadChatShortcuts(familyId, owner, false)
+          && owner == hashing.sha256(uid + ':' + message.participants[uid]).toHexString().lower()
+          && resource.data.unread == true && request.resource.data.unread == false
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unread'])
+          && message.receipts[uid].readAt == null
+          && getAfter(path).data.receipts[uid].readAt == request.time;
+      }
+      allow update: if request.auth != null && validReadIndex();
+      allow list: if request.auth != null && request.query.limit <= 50
+        && canReadChatShortcuts(familyId, owner, false)
+        && resource.data.ownHistoryGeneration == currentHistoryGeneration()
+        && resource.data.originalExpiresAt > request.time.toMillis();
+    }
+    match /families/{familyId}/chatInboxes/{owner}/threads/{threadId} {
+      allow list: if request.query.limit <= 30 && canCleanRetiredInbox(familyId, owner);
+      allow delete: if canCleanRetiredInbox(familyId, owner);
+      allow list: if request.auth != null && request.query.limit <= 30
+        && canReadChatShortcuts(familyId, owner, false);
+    }
+      function beforeShortening(row, changes, index) {
+        return changes.size() <= index
+          || row.policyRevision >= changes[index].revision
+          || request.time.toMillis() < row.sentAt + changes[index].days * 86400000;
+      }
+      function canReadMessageBody(familyId, row) {
+        let uid = request.auth.uid;
+        let prefsPath = /databases/$(database)/documents/familyChatAccounts/$(uid);
+        let policyPath = /databases/$(database)/documents/families/$(familyId)/chatConfig/current;
+        let prefs = exists(prefsPath) ? get(prefsPath).data : {};
+        let policy = exists(policyPath) ? get(policyPath).data : {};
+        let changes = policy.get('shortenings', []);
+        let history = prefs.get('historyFamilyId', '') == familyId
+          && prefs.get('historyEpoch', '') == row.epoch ? prefs.get('historyGeneration', 0) : 0;
+        return row.historyGeneration == history
+          && row.sentAt >= policy.get('retiredBefore', 0)
+          && row.sentAt >= savedChatRetentionFloor(policy)
+          && row.sentAt >= lastChatCycleBoundary(policy, request.time.toMillis())
+          && (row.expiresAt == null || request.time.toMillis() < row.expiresAt)
+          && changes.size() <= 3
+          && beforeShortening(row, changes, 0)
+          && beforeShortening(row, changes, 1)
+          && beforeShortening(row, changes, 2);
+      }
+    match /families/{familyId}/chatInboxes/{owner}/messageBodies/{messageId} {
+      allow delete: if canCleanRetiredInbox(familyId, owner);
+      allow delete: if request.auth != null && canCleanPrivateChatCopy(familyId, owner, messageId);
+      allow get: if request.auth != null && resource != null
+        && canReadChatShortcuts(familyId, owner, false)
+        && canReadMessageBody(familyId, resource.data)
+        && exists(/databases/$(database)/documents/families/$(familyId)/chat/$(resource.data.conversationId)/messages/$(messageId));
+    }
+    match /familyChatSettingsViews/{uid} {
+      function matchesCurrentChatSettings(view) {
+        let familyId = view.familyId;
+        let account = get(/databases/$(database)/documents/users/$(uid)/family/current).data;
+        let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        let prefsPath = /databases/$(database)/documents/familyChatAccounts/$(uid);
+        let policyPath = /databases/$(database)/documents/families/$(familyId)/chatConfig/current;
+        let prefs = exists(prefsPath) ? get(prefsPath).data : {};
+        let policy = exists(policyPath) ? get(policyPath).data : {};
+        let history = prefs.get('historyFamilyId', '') == familyId
+          && prefs.get('historyEpoch', '') == view.epoch ? prefs.get('historyGeneration', 0) : 0;
+        return account.familyId == familyId && account.role == member.role && view.role == member.role
+          && family.memberUids.size() <= 6 && uid in family.memberUids
+          && ((member.role == 'child' && family.childUid == uid && view.canManage == (family.managerUids.size() == 0))
+            || (member.role == 'managingCaregiver' && uid in family.managerUids && view.canManage == (family.managerUids[0] == uid)))
+          && member.get('invitationId', '').matches('^[A-Za-z0-9_-]*$')
+          && member.get('joinedAt', 0) is int && view.epoch == chatMembershipEpoch(member)
+          && view.historyGeneration == history
+          && view.account.enabled == prefs.get('enabled', true)
+          && view.account.revision == prefs.get('revision', 0)
+          && view.account.offGeneration == prefs.get('offGeneration', 0)
+          && view.policyConfigured == exists(policyPath)
+          && view.policy.enabled == policy.get('enabled', true)
+          && view.policy.retention == policy.get('retention', 'week')
+          && view.policy.revision == policy.get('revision', 0)
+          && view.policy.offGeneration == policy.get('offGeneration', 0);
+      }
       allow get: if request.auth != null && request.auth.uid == uid
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true
+        && (resource == null || matchesCurrentChatSettings(resource.data));
+    }
+    function isRestoreOwner(familyId, uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && get(/databases/$(database)/documents/users/$(uid)/family/current).data.familyId == familyId
+        && get(/databases/$(database)/documents/users/$(uid)/family/current).data.role == 'child'
+        && get(/databases/$(database)/documents/families/$(familyId)).data.childUid == uid
+        && uid in get(/databases/$(database)/documents/families/$(familyId)).data.memberUids
+        && get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data.role == 'child';
+    }
+    function isCurrentMirrorSource(familyId, sourceId) {
+      return sourceId is string
+        && get(/databases/$(database)/documents/families/$(familyId)/mirror/source).data.sourceId == sourceId;
+    }
+    match /families/{familyId}/childMealRestores/{uid}/generations/{generationId} {
+      allow get, list: if isRestoreOwner(familyId, uid);
+      allow create: if isRestoreOwner(familyId, uid)
+        && isCurrentMirrorSource(familyId, request.resource.data.sourceId)
+        && request.resource.data.keys().hasOnly([
+          'formatVersion', 'schemaVersion', 'sourceId', 'generationId',
+          'rowCounts', 'digest', 'omittedLocalWizardLinks', 'digestScopedRows'
+        ])
+        && request.resource.data.formatVersion == 1
+        && request.resource.data.schemaVersion is int
+        && request.resource.data.schemaVersion > 0
+        && request.resource.data.generationId == generationId
+        && request.resource.data.rowCounts is map
+        && request.resource.data.digest is string
+        && request.resource.data.digest.matches('^[a-f0-9]{64}$')
+        && (!('digestScopedRows' in request.resource.data)
+          || request.resource.data.digestScopedRows == true)
+        && request.resource.data.omittedLocalWizardLinks is int
+        && request.resource.data.omittedLocalWizardLinks >= 0;
+      allow update: if isRestoreOwner(familyId, uid)
+        && isCurrentMirrorSource(familyId, resource.data.sourceId)
+        && request.resource.data == resource.data;
+
+      match /rows/{rowId} {
+        function hasManifest() {
+          return exists(/databases/$(database)/documents/families/$(familyId)/childMealRestores/$(uid)/generations/$(generationId));
+        }
+        allow get, list: if isRestoreOwner(familyId, uid) && hasManifest();
+        allow create: if isRestoreOwner(familyId, uid)
+          && !hasManifest()
+          && isCurrentMirrorSource(familyId, request.resource.data.sourceId)
+          && request.resource.data.keys().hasOnly(['sourceId', 'table', 'row'])
+          && request.resource.data.table is string
+          && request.resource.data.row is map;
+        allow update: if isRestoreOwner(familyId, uid)
+          && isCurrentMirrorSource(familyId, resource.data.sourceId)
+          && request.resource.data == resource.data;
+      }
+    }
+    match /families/{familyId}/mirror/source {
+      allow get: if request.auth != null
+        && (isRestoreOwner(familyId, activeEntryChild(familyId))
+          || canReadManagedChildMirror(activeEntryChild(familyId)));
+      allow create: if request.auth != null && isRestoreOwner(familyId, request.auth.uid)
+        && get(/databases/$(database)/documents/families/$(familyId)).data.managerUids.size() > 0
+        && request.resource.data == {'ownerUid': request.auth.uid,
+          'sourceId': request.resource.data.sourceId, 'sequence': 0}
+        && validInitialPublicationGrant(request.resource.data.sourceId,
+          getAfter(/databases/$(database)/documents/families/$(familyId)/typedMirrorControls/$(request.resource.data.sourceId)).data);
+    }
+    match /familyMealDecisionPreferences/{uid} {
+      function binding() {
+        return get(/databases/$(database)/documents/users/$(uid)/family/current).data;
+      }
+      allow get: if request.auth != null && binding().role == 'managingCaregiver'
+        && canReadChatFamilyMetadata(binding().familyId);
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && binding().role == 'managingCaregiver' && canReadChatFamilyMetadata(binding().familyId)
+        && request.resource.data.keys().hasOnly(['enabled'])
+        && request.resource.data.enabled is bool;
+    }
+    // Older mobile builds still listen to these signals during cutover.
+    match /familyMirrorSignals/{uid} {
+      allow get: if verifiedFamilyReader() && request.auth.uid == uid
         && exists(/databases/$(database)/documents/familyAccounts/$(uid));
-      allow list, write: if false;
     }
     match /familyPlanSignals/{uid} {
+      allow get: if verifiedFamilyReader() && request.auth.uid == uid
+        && exists(/databases/$(database)/documents/familyAccounts/$(uid));
+    }
+    match /familyMealDecisionSignals/{uid} {
+      allow get: if verifiedFamilyReader() && request.auth.uid == uid
+        && !exists(/databases/$(database)/documents/users/$(uid)/family/current)
+        && exists(/databases/$(database)/documents/familyAccounts/$(uid));
       allow get: if request.auth != null && request.auth.uid == uid
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true
-        && exists(/databases/$(database)/documents/familyAccounts/$(uid));
+        && exists(/databases/$(database)/documents/users/$(uid)/family/current)
+        && (resource == null
+          || !('familyId' in resource.data)
+          || resource.data.familyId
+            == get(/databases/$(database)/documents/users/$(uid)/family/current).data.familyId);
       allow list, write: if false;
     }
-    match /userMirrors/{document=**} { allow read, write: if false; }
-    // Family data is accessible only through authenticated, authorized callables.
-    // No wildcard read/write permission may be added around these namespaces.
+    function canReadManagedChildMirror(childUid) {
+      let uid = request.auth.uid;
+      let account = get(/databases/$(database)/documents/users/$(uid)/family/current).data;
+      let familyId = account.familyId;
+      let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+      return request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && account.role == 'managingCaregiver'
+        && family.childUid == childUid && uid in family.memberUids
+        && childUid in family.memberUids && uid in family.managerUids
+        && get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data.role == account.role
+        && get(/databases/$(database)/documents/users/$(childUid)/family/current).data.familyId == familyId
+        && get(/databases/$(database)/documents/users/$(childUid)/family/current).data.role == 'child'
+        && get(/databases/$(database)/documents/families/$(familyId)/members/$(childUid)).data.role == 'child';
+    }
+    function canReadOwnChildMirror(childUid) {
+      return request.auth != null && request.auth.uid == childUid
+        && isRestoreOwner(get(/databases/$(database)/documents/users/$(childUid)/family/current).data.familyId, childUid);
+    }
+    function typedMirrorScalar(value) {
+      return value is number
+        ? value >= -9007199254740991 && value <= 9007199254740991
+        : value == null || value is string && value.size() <= 32000;
+    }
+
+    function typedMirrorQuickLowTreatmentItems(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'name', 'ingredient_id', 'portion_id', 'amount', 'sort_order'
+        ]) && payload.size() == 6
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.name)
+        && typedMirrorScalar(payload.ingredient_id)
+        && typedMirrorScalar(payload.portion_id)
+        && typedMirrorScalar(payload.amount)
+        && typedMirrorScalar(payload.sort_order);
+    }
+
+    function typedMirrorIngredients(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'name', 'icon_asset_path', 'carbs_per_100g', 'fat_per_100g',
+          'fiber_per_100g', 'protein_per_100g', 'carbs_label_mode', 'ig',
+          'nutrition_confidence', 'brand', 'barcode', 'is_reference', 'created_at',
+          'updated_at'
+        ]) && payload.size() == 15
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.name)
+        && typedMirrorScalar(payload.icon_asset_path)
+        && typedMirrorScalar(payload.carbs_per_100g)
+        && typedMirrorScalar(payload.fat_per_100g)
+        && typedMirrorScalar(payload.fiber_per_100g)
+        && typedMirrorScalar(payload.protein_per_100g)
+        && typedMirrorScalar(payload.carbs_label_mode)
+        && typedMirrorScalar(payload.ig)
+        && typedMirrorScalar(payload.nutrition_confidence)
+        && typedMirrorScalar(payload.brand)
+        && typedMirrorScalar(payload.barcode)
+        && typedMirrorScalar(payload.is_reference)
+        && typedMirrorScalar(payload.created_at)
+        && typedMirrorScalar(payload.updated_at);
+    }
+
+    function typedMirrorPortions(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'name', 'unit_hint'
+        ]) && payload.size() == 3
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.name)
+        && typedMirrorScalar(payload.unit_hint);
+    }
+
+    function typedMirrorIngredientPortions(id, payload) {
+      return payload.keys().hasOnly([
+          'ingredient_id', 'portion_id', 'grams_per_portion'
+        ]) && payload.size() == 3
+        && payload.ingredient_id is int && payload.portion_id is int
+        && id == string(payload.ingredient_id) + '_' + string(payload.portion_id)
+        && typedMirrorScalar(payload.grams_per_portion);
+    }
+
+    function typedMirrorIngredientOrigins(id, payload) {
+      return payload.keys().hasOnly([
+          'ingredient_id', 'source', 'source_id', 'source_revision', 'english_name',
+          'display_language_code', 'creation_method', 'reference_scope',
+          'confidence_origin'
+        ]) && payload.size() == 9
+        && payload.ingredient_id is int
+        && id == string(payload.ingredient_id)
+        && typedMirrorScalar(payload.source)
+        && typedMirrorScalar(payload.source_id)
+        && typedMirrorScalar(payload.source_revision)
+        && typedMirrorScalar(payload.english_name)
+        && typedMirrorScalar(payload.display_language_code)
+        && typedMirrorScalar(payload.creation_method)
+        && typedMirrorScalar(payload.reference_scope)
+        && typedMirrorScalar(payload.confidence_origin);
+    }
+
+    function typedMirrorMeals(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'name', 'category', 'planned_at', 'summarized_at',
+          'consumption_confirmed_ended_at', 'purpose', 'status', 'meal_template_id',
+          'based_on_meal_id', 'notes', 'created_at', 'updated_at', 'planned_day',
+          'add_on_progress', 'treatment_surplus'
+        ])
+        && payload.keys().hasAll([
+          'id', 'name', 'category', 'planned_at', 'summarized_at',
+          'consumption_confirmed_ended_at', 'purpose', 'status', 'meal_template_id',
+          'based_on_meal_id', 'notes', 'created_at', 'updated_at'
+        ])
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.get('planned_day', null))
+        && (!('treatment_surplus' in payload) || payload.treatment_surplus == 1)
+        && (!('add_on_progress' in payload)
+          || payload.status in ['eating-extra', 'waiting-for-bolus']
+            && payload.add_on_progress is string
+            && payload.add_on_progress.matches(
+              '^{"originalStatus":"[a-z-]{1,32}","awaitingBolus":[01],"additionalServing":(null|[01]),"bolusBeforeExtra":[01]}$'))
+        && typedMirrorScalar(payload.name)
+        && typedMirrorScalar(payload.category)
+        && typedMirrorScalar(payload.planned_at)
+        && typedMirrorScalar(payload.summarized_at)
+        && typedMirrorScalar(payload.consumption_confirmed_ended_at)
+        && typedMirrorScalar(payload.purpose)
+        && typedMirrorScalar(payload.status)
+        && typedMirrorScalar(payload.meal_template_id)
+        && typedMirrorScalar(payload.based_on_meal_id)
+        && typedMirrorScalar(payload.notes)
+        && typedMirrorScalar(payload.created_at)
+        && typedMirrorScalar(payload.updated_at);
+    }
+
+    function typedMirrorMealIngredients(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'meal_id', 'ingredient_id', 'portion_id', 'grams_per_portion_used',
+          'amount', 'quantity_confidence', 'nutrition_confidence_override', 'entry_type',
+          'consumed_amount', 'consumed_confidence', 'created_at', 'updated_at',
+          'prep_method', 'notes'
+        ]) && payload.size() == 15
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.meal_id)
+        && typedMirrorScalar(payload.ingredient_id)
+        && typedMirrorScalar(payload.portion_id)
+        && typedMirrorScalar(payload.grams_per_portion_used)
+        && typedMirrorScalar(payload.amount)
+        && typedMirrorScalar(payload.quantity_confidence)
+        && typedMirrorScalar(payload.nutrition_confidence_override)
+        && typedMirrorScalar(payload.entry_type)
+        && typedMirrorScalar(payload.consumed_amount)
+        && typedMirrorScalar(payload.consumed_confidence)
+        && typedMirrorScalar(payload.created_at)
+        && typedMirrorScalar(payload.updated_at)
+        && typedMirrorScalar(payload.prep_method)
+        && typedMirrorScalar(payload.notes);
+    }
+
+    function typedMirrorMealHistory(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'meal_id', 'status', 'created_at'
+        ]) && payload.size() == 4
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.meal_id)
+        && typedMirrorScalar(payload.status)
+        && typedMirrorScalar(payload.created_at);
+    }
+
+    function typedMirrorMealSnapshots(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'meal_id', 'snapshot_type', 'total_grams', 'total_carbs_g',
+          'total_fiber_g', 'total_net_carbs_g', 'total_fat_g', 'total_protein_g',
+          'total_calories_kcal', 'ingredients_count', 'avg_quantity_confidence',
+          'min_quantity_confidence', 'carb_weighted_quantity_confidence',
+          'wbt_weighted_quantity_confidence', 'carb_weighted_nutrition_confidence',
+          'wbt_weighted_nutrition_confidence', 'carb_weighted_effective_confidence',
+          'wbt_weighted_effective_confidence', 'calculated_at', 'created_at', 'updated_at'
+        ]) && payload.size() == 22
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.meal_id)
+        && typedMirrorScalar(payload.snapshot_type)
+        && typedMirrorScalar(payload.total_grams)
+        && typedMirrorScalar(payload.total_carbs_g)
+        && typedMirrorScalar(payload.total_fiber_g)
+        && typedMirrorScalar(payload.total_net_carbs_g)
+        && typedMirrorScalar(payload.total_fat_g)
+        && typedMirrorScalar(payload.total_protein_g)
+        && typedMirrorScalar(payload.total_calories_kcal)
+        && typedMirrorScalar(payload.ingredients_count)
+        && typedMirrorScalar(payload.avg_quantity_confidence)
+        && typedMirrorScalar(payload.min_quantity_confidence)
+        && typedMirrorScalar(payload.carb_weighted_quantity_confidence)
+        && typedMirrorScalar(payload.wbt_weighted_quantity_confidence)
+        && typedMirrorScalar(payload.carb_weighted_nutrition_confidence)
+        && typedMirrorScalar(payload.wbt_weighted_nutrition_confidence)
+        && typedMirrorScalar(payload.carb_weighted_effective_confidence)
+        && typedMirrorScalar(payload.wbt_weighted_effective_confidence)
+        && typedMirrorScalar(payload.calculated_at)
+        && typedMirrorScalar(payload.created_at)
+        && typedMirrorScalar(payload.updated_at);
+    }
+
+    function typedMirrorActivities(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'name', 'percentage_pre', 'percentage_post', 'duration_minutes',
+          'created_at'
+        ]) && payload.size() == 6
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.name)
+        && typedMirrorScalar(payload.percentage_pre)
+        && typedMirrorScalar(payload.percentage_post)
+        && typedMirrorScalar(payload.duration_minutes)
+        && typedMirrorScalar(payload.created_at);
+    }
+
+    function typedMirrorActivitySchedules(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'activity_id', 'weekdays', 'start_minute', 'duration_minutes',
+          'confirmation_mode', 'previous_day_minute', 'valid_from', 'valid_until',
+          'enabled'
+        ]) && payload.size() == 10
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.activity_id)
+        && typedMirrorScalar(payload.weekdays)
+        && typedMirrorScalar(payload.start_minute)
+        && typedMirrorScalar(payload.duration_minutes)
+        && typedMirrorScalar(payload.confirmation_mode)
+        && typedMirrorScalar(payload.previous_day_minute)
+        && typedMirrorScalar(payload.valid_from)
+        && typedMirrorScalar(payload.valid_until)
+        && typedMirrorScalar(payload.enabled);
+    }
+
+    function typedMirrorActivityOccurrences(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'schedule_id', 'activity_id', 'started_at', 'duration_minutes',
+          'action_at', 'confirmation_mode', 'status', 'asked_at', 'target_requested_at',
+          'activity_log_id'
+        ]) && payload.size() == 11
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.schedule_id)
+        && typedMirrorScalar(payload.activity_id)
+        && typedMirrorScalar(payload.started_at)
+        && typedMirrorScalar(payload.duration_minutes)
+        && typedMirrorScalar(payload.action_at)
+        && typedMirrorScalar(payload.confirmation_mode)
+        && typedMirrorScalar(payload.status)
+        && typedMirrorScalar(payload.asked_at)
+        && typedMirrorScalar(payload.target_requested_at)
+        && typedMirrorScalar(payload.activity_log_id);
+    }
+
+    function typedMirrorActivityLogs(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'activity_id', 'started_at', 'ended_at', 'intensity', 'notes',
+          'summarized_at', 'summary_dismissed_at', 'created_at', 'updated_at'
+        ]) && payload.size() == 10
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.activity_id)
+        && typedMirrorScalar(payload.started_at)
+        && typedMirrorScalar(payload.ended_at)
+        && typedMirrorScalar(payload.intensity)
+        && typedMirrorScalar(payload.notes)
+        && typedMirrorScalar(payload.summarized_at)
+        && typedMirrorScalar(payload.summary_dismissed_at)
+        && typedMirrorScalar(payload.created_at)
+        && typedMirrorScalar(payload.updated_at);
+    }
+
+    function typedMirrorMealTemplates(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'name', 'notes', 'created_at', 'updated_at', 'is_favorite',
+          'created_from_meal_id'
+        ]) && payload.size() == 7
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.name)
+        && typedMirrorScalar(payload.notes)
+        && typedMirrorScalar(payload.created_at)
+        && typedMirrorScalar(payload.updated_at)
+        && typedMirrorScalar(payload.is_favorite)
+        && typedMirrorScalar(payload.created_from_meal_id);
+    }
+
+    function typedMirrorMealTemplateIngredients(id, payload) {
+      return payload.keys().hasOnly([
+          'meal_template_id', 'ingredient_id', 'portion_id', 'default_amount',
+          'is_optional', 'quantity_confidence', 'prep_method', 'notes'
+        ]) && payload.size() == 8
+        && payload.meal_template_id is int && payload.ingredient_id is int
+        && id == string(payload.meal_template_id) + '_' + string(payload.ingredient_id)
+        && typedMirrorScalar(payload.portion_id)
+        && typedMirrorScalar(payload.default_amount)
+        && typedMirrorScalar(payload.is_optional)
+        && typedMirrorScalar(payload.quantity_confidence)
+        && typedMirrorScalar(payload.prep_method)
+        && typedMirrorScalar(payload.notes);
+    }
+
+    function typedMirrorIngredientHistory(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'ingredient_id', 'carbs_per_100g', 'fat_per_100g', 'fiber_per_100g',
+          'protein_per_100g', 'nutrition_confidence', 'created_at'
+        ]) && payload.size() == 8
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.ingredient_id)
+        && typedMirrorScalar(payload.carbs_per_100g)
+        && typedMirrorScalar(payload.fat_per_100g)
+        && typedMirrorScalar(payload.fiber_per_100g)
+        && typedMirrorScalar(payload.protein_per_100g)
+        && typedMirrorScalar(payload.nutrition_confidence)
+        && typedMirrorScalar(payload.created_at);
+    }
+
+    function typedMirrorWorkflowLocks(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'kind', 'entity_id', 'phase', 'active', 'updated_at'
+        ]) && payload.size() == 6
+        && payload.id is int
+        && id == string(payload.id)
+        && typedMirrorScalar(payload.kind)
+        && typedMirrorScalar(payload.entity_id)
+        && typedMirrorScalar(payload.phase)
+        && typedMirrorScalar(payload.active)
+        && typedMirrorScalar(payload.updated_at);
+    }
+
+    function typedMirrorActivityOccurrenceReschedules(id, payload) {
+      return payload.keys().hasOnly([
+          'occurrence_id', 'original_started_at', 'notification_revision'
+        ]) && payload.size() == 3
+        && payload.occurrence_id is int
+        && id == string(payload.occurrence_id)
+        && typedMirrorScalar(payload.original_started_at)
+        && typedMirrorScalar(payload.notification_revision);
+    }
+
+    function validTypedMirrorPayload(data) {
+      return data.payload is map && (
+           data.kind == 'quickLowTreatmentItems' && typedMirrorQuickLowTreatmentItems(data.id, data.payload)
+        || data.kind == 'ingredients' && typedMirrorIngredients(data.id, data.payload)
+        || data.kind == 'portions' && typedMirrorPortions(data.id, data.payload)
+        || data.kind == 'ingredientPortions' && typedMirrorIngredientPortions(data.id, data.payload)
+        || data.kind == 'ingredientOrigins' && typedMirrorIngredientOrigins(data.id, data.payload)
+        || data.kind == 'meals' && typedMirrorMeals(data.id, data.payload)
+        || data.kind == 'mealIngredients' && typedMirrorMealIngredients(data.id, data.payload)
+        || data.kind == 'mealHistory' && typedMirrorMealHistory(data.id, data.payload)
+        || data.kind == 'mealSnapshots' && typedMirrorMealSnapshots(data.id, data.payload)
+        || data.kind == 'activities' && typedMirrorActivities(data.id, data.payload)
+        || data.kind == 'activitySchedules' && typedMirrorActivitySchedules(data.id, data.payload)
+        || data.kind == 'activityOccurrences' && typedMirrorActivityOccurrences(data.id, data.payload)
+        || data.kind == 'activityLogs' && typedMirrorActivityLogs(data.id, data.payload)
+        || data.kind == 'mealTemplates' && typedMirrorMealTemplates(data.id, data.payload)
+        || data.kind == 'mealTemplateIngredients' && typedMirrorMealTemplateIngredients(data.id, data.payload)
+        || data.kind == 'ingredientHistory' && typedMirrorIngredientHistory(data.id, data.payload)
+        || data.kind == 'workflowLocks' && typedMirrorWorkflowLocks(data.id, data.payload)
+        || data.kind == 'activityOccurrenceReschedules' && typedMirrorActivityOccurrenceReschedules(data.id, data.payload)
+      );
+    }
+    function typedRecordKind(kind) {
+      return kind in [
+          'quickLowTreatmentItems', 'ingredients', 'portions', 'ingredientPortions',
+          'ingredientOrigins', 'meals', 'mealIngredients', 'mealHistory', 'mealSnapshots',
+          'activities', 'activitySchedules', 'activityOccurrences', 'activityLogs',
+          'mealTemplates', 'mealTemplateIngredients', 'ingredientHistory',
+          'workflowLocks', 'activityOccurrenceReschedules'
+        ];
+    }
+    function isCurrentManagerOf(childUid, authorUid) {
+      let account = get(/databases/$(database)/documents/users/$(authorUid)/family/current).data;
+      let family = get(/databases/$(database)/documents/families/$(account.familyId)).data;
+      return authorUid is string
+        && account.role == 'managingCaregiver'
+        && family.childUid == childUid
+        && authorUid in family.memberUids
+        && authorUid in family.managerUids
+        && get(/databases/$(database)/documents/families/$(account.familyId)/members/$(authorUid)).data.role == account.role;
+    }
+    function caregiverDraftOptionalText(data, field, min, max) {
+      return !(field in data) || data[field] == null
+        || data[field] is string && data[field].size() >= min && data[field].size() <= max;
+    }
+    function caregiverDraftMacro(value) {
+      return (value is int || value is float) && value >= 0 && value <= 100;
+    }
+    // Shape only; the child repeats the creator's full validation in Drift.
+    function validCaregiverMeal(payload) {
+      return payload.keys().hasAll(['name', 'category', 'notes', 'ingredients'])
+        && payload.keys().hasOnly(['name', 'category', 'notes', 'ingredients', 'plannedAt', 'plannedDay', 'futureCalendarDay', 'edit'])
+        && payload.name is string && payload.name.size() > 0 && payload.name.size() <= 120
+        && payload.category is string && payload.category.size() <= 30
+        && payload.notes is string && payload.notes.size() <= 2000
+        && payload.ingredients is list && payload.ingredients.size() > 0 && payload.ingredients.size() <= 30
+        && (payload.get('plannedAt', null) is int || payload.get('plannedDay', null) is string);
+    }
+    function validCaregiverIngredient(payload) {
+      return payload.keys().hasAll([
+          'name', 'carbsPer100g', 'fatPer100g', 'proteinPer100g', 'fiberPer100g', 'nutritionConfidence'
+        ])
+        && payload.keys().hasOnly([
+          'name', 'brand', 'barcode', 'isReference', 'carbsLabelMode', 'carbsPer100g', 'fatPer100g',
+          'proteinPer100g', 'fiberPer100g', 'nutritionConfidence', 'iconAssetPath'
+        ])
+        && payload.name is string && payload.name.size() >= 2 && payload.name.size() <= 120
+        && caregiverDraftOptionalText(payload, 'brand', 2, 30)
+        && caregiverDraftOptionalText(payload, 'barcode', 8, 14)
+        && caregiverDraftOptionalText(payload, 'carbsLabelMode', 1, 16)
+        && caregiverDraftOptionalText(payload, 'iconAssetPath', 1, 200)
+        && (!('isReference' in payload) || payload.isReference is bool)
+        && caregiverDraftMacro(payload.carbsPer100g) && caregiverDraftMacro(payload.fatPer100g)
+        && caregiverDraftMacro(payload.proteinPer100g) && caregiverDraftMacro(payload.fiberPer100g)
+        && (payload.nutritionConfidence is int || payload.nutritionConfidence is float)
+        && payload.nutritionConfidence >= 0 && payload.nutritionConfidence <= 1;
+    }
+    function familyPublicationGrant(familyId, sourceId) {
+      return get(/databases/$(database)/documents/families/$(familyId)/typedMirrorControls/$(sourceId)).data;
+    }
+    function matchesFamilyPublicationGrant(familyId, sourceId, value) {
+      let grant = getAfter(/databases/$(database)/documents/families/$(familyId)/typedMirrorControls/$(sourceId)).data;
+      return grant.enabled == true && grant.consentRevision == value.consentRevision
+        && grant.publisherEpoch == value.publisherEpoch
+        && grant.get('executorAssignment', 0) == value.get('executorAssignment', 0);
+    }
+    function validInitialPublicationGrant(sourceId, grant) {
+      return sourceId is string && sourceId.matches('^[a-f0-9]{32}$')
+        && grant.keys().hasOnly(['sourceId', 'consentRevision', 'publisherEpoch', 'enabled'])
+        && grant.sourceId == sourceId && grant.enabled == true
+        && grant.consentRevision is int && grant.consentRevision >= 1
+        && grant.consentRevision <= 9007199254740991
+        && grant.publisherEpoch is string && grant.publisherEpoch.matches('^[a-f0-9]{32}$');
+    }
+    match /families/{familyId}/typedMirrorControls/{sourceId} {
+      function sourcePath() {
+        return /databases/$(database)/documents/families/$(familyId)/mirror/source;
+      }
+      allow get: if request.auth != null
+        && (isRestoreOwner(familyId, request.auth.uid)
+              && (!exists(sourcePath()) || isCurrentMirrorSource(familyId, sourceId))
+          || isCurrentMirrorSource(familyId, sourceId)
+              && canReadManagedChildMirror(activeEntryChild(familyId)));
+      allow create: if request.auth != null && isRestoreOwner(familyId, request.auth.uid)
+        && !exists(sourcePath())
+        && getAfter(sourcePath()).data.sourceId == sourceId
+        && validInitialPublicationGrant(sourceId, request.resource.data);
+      allow update: if isRestoreOwner(familyId, activeEntryChild(familyId))
+        && isCurrentMirrorSource(familyId, sourceId)
+        && (request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['enabled', 'consentRevision'])
+            && request.resource.data.enabled is bool
+            && request.resource.data.consentRevision is int
+            && request.resource.data.consentRevision > resource.data.consentRevision
+            && request.resource.data.consentRevision <= 9007199254740991
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['executorAssignment'])
+            && resource.data.enabled == true
+            && request.resource.data.executorAssignment is int
+            && request.resource.data.executorAssignment > resource.data.get('executorAssignment', 0)
+            && request.resource.data.executorAssignment <= 9007199254740991);
+    }
+    function familyPublicationDeleteProofPath(familyId, sourceId) {
+      return /databases/$(database)/documents/families/$(familyId)/typedMirrorDeleteProofs/$(sourceId);
+    }
+    function validFamilyPublicationDeleteProof(familyId, sourceId, proof) {
+      return proof.keys().hasOnly(['kind', 'recordId', 'consentRevision', 'publisherEpoch', 'committedAt', 'executorAssignment'])
+        && typedRecordKind(proof.kind) && proof.recordId.size() <= 100
+        && proof.recordId.matches('^([1-9][0-9]*(_[1-9][0-9]*)?|draft_[A-Za-z0-9]{20})$')
+        && proof.committedAt == request.time
+        && matchesFamilyPublicationGrant(familyId, sourceId, proof);
+    }
+    function hasFamilyPublicationDeleteProof(familyId, sourceId, kind, recordId) {
+      let path = familyPublicationDeleteProofPath(familyId, sourceId);
+      let proof = getAfter(path).data;
+      return proof.kind == kind && proof.recordId == recordId
+        && validFamilyPublicationDeleteProof(familyId, sourceId, proof)
+        && (!exists(path) || get(path).data.committedAt != proof.committedAt);
+    }
+    match /families/{familyId}/typedMirrorDeleteProofs/{sourceId} {
+      allow create, update: if isRestoreOwner(familyId, activeEntryChild(familyId))
+        && isCurrentMirrorSource(familyId, sourceId)
+        && validFamilyPublicationDeleteProof(familyId, sourceId, request.resource.data)
+        && publicationTargetAbsent(familyId, request.resource.data);
+    }
+    function publicationTargetAbsent(familyId, record) {
+      return !existsAfter(/databases/$(database)/documents/families/$(familyId)/entries/data/$(record.kind)/$(record.recordId));
+    }
+    function canCreateCaregiverDraft(kind) {
+      return kind in ['activities', 'activitySchedules', 'activityOccurrences', 'activityLogs', 'ingredients', 'meals'];
+    }
+    function activeEntryChild(familyId) {
+      let child = get(/databases/$(database)/documents/families/$(familyId)).data.childUid;
+      return get(/databases/$(database)/documents/users/$(child)/family/current).data.familyId == familyId ? child : '';
+    }
+    match /families/{familyId}/entries/data/{kind}/{recordId} {
+      function entryChild() {
+        return activeEntryChild(familyId);
+      }
+      function typedPublication(value) {
+        return value.keys().hasAll([
+            'kind', 'id', 'sourceId', 'consentRevision', 'publisherEpoch', 'deleted', 'payload'
+          ])
+          && value.keys().hasOnly([
+            'kind', 'id', 'sourceId', 'consentRevision', 'publisherEpoch', 'deleted', 'payload', 'sortKey',
+            'ingredientSearchPrefixes', 'executorAssignment', 'changeToken'
+          ])
+          && (!('changeToken' in value) || kind in [
+            'meals', 'activities', 'activitySchedules',
+            'activityOccurrences', 'activityOccurrenceReschedules'
+          ]
+            && value.changeToken is string && value.changeToken.matches('^[a-f0-9]{32}$'))
+          && (!('sortKey' in value) || kind == 'meals'
+            && value.sortKey is string && value.sortKey.matches('^[0-9]{17}:[0-9]{16,42}$'))
+          && (!('ingredientSearchPrefixes' in value) || kind == 'ingredients'
+            && value.ingredientSearchPrefixes is list && value.ingredientSearchPrefixes.size() <= 1240)
+          && value.kind == kind && typedRecordKind(kind)
+          && value.id is string && value.id.size() <= 42
+          && (kind in ['ingredientPortions', 'mealTemplateIngredients']
+            ? value.id.matches('^[1-9][0-9]*_[1-9][0-9]*$')
+            : value.id.matches('^[1-9][0-9]*$'))
+          && value.deleted == false
+          && validTypedMirrorPayload(value);
+      }
+      function canPublish(value) {
+        let child = entryChild();
+        return request.auth != null && request.auth.uid == child
+          && value.sourceId is string && isCurrentMirrorSource(familyId, value.sourceId)
+          && matchesFamilyPublicationGrant(familyId, value.sourceId, value)
+          && isRestoreOwner(familyId, child)
+          && typedPublication(value);
+      }
+      function canReadPublishedRecord() {
+        let sourceId = get(/databases/$(database)/documents/families/$(familyId)/mirror/source).data.sourceId;
+        let grant = familyPublicationGrant(familyId, sourceId);
+        return typedRecordKind(kind) && resource.data.kind == kind
+          && resource.data.deleted == false && resource.data.sourceId == sourceId
+          && grant.enabled == true && resource.data.consentRevision == grant.consentRevision
+          && (canReadOwnChildMirror(entryChild()) || canReadManagedChildMirror(entryChild()));
+      }
+      function validPublishedRecordKey(value) {
+        return recordId == value.id
+          || canCreateCaregiverDraft(kind)
+            && recordId.matches('^draft_[A-Za-z0-9]{20}$');
+      }
+      function canInspectOwnPublication() {
+        let source = get(/databases/$(database)/documents/families/$(familyId)/mirror/source).data.sourceId;
+        return canReadOwnChildMirror(entryChild()) && typedRecordKind(kind)
+          && familyPublicationGrant(familyId, source).enabled == true
+          && (resource == null || resource.data.sourceId == source);
+      }
+      allow create: if canPublish(request.resource.data)
+        && validPublishedRecordKey(request.resource.data);
+      allow update: if resource.data.sourceId == request.resource.data.sourceId
+        && resource.data.kind == kind && string(resource.data.id) == request.resource.data.id
+        && validPublishedRecordKey(request.resource.data)
+        && canPublish(request.resource.data);
+      allow delete: if canReadOwnChildMirror(entryChild())
+        && typedRecordKind(kind)
+        && (resource == null || resource.data.kind == kind)
+        && hasFamilyPublicationDeleteProof(familyId,
+          get(/databases/$(database)/documents/families/$(familyId)/mirror/source).data.sourceId,
+          kind, recordId);
+      allow get: if resource != null && canReadPublishedRecord();
+      allow get: if canInspectOwnPublication();
+      allow list: if request.query.limit <= 201 && canReadPublishedRecord();
+    }
+    match /families/{familyId}/entries/data/{kind}/{draftId} {
+      function entryChild() {
+        return activeEntryChild(familyId);
+      }
+      function validDraftPath() {
+        return canCreateCaregiverDraft(kind) && draftId.matches('^draft_[A-Za-z0-9]{20}$');
+      }
+      function currentDraft(value) {
+        let grant = familyPublicationGrant(familyId, value.sourceId);
+        return isCurrentMirrorSource(familyId, value.sourceId)
+          && grant.enabled == true && value.consentRevision == grant.consentRevision;
+      }
+      function validDraftPayload(value) {
+        return value.keys().hasOnly(['id', 'authorUid', 'sourceId', 'consentRevision', 'kind', 'payload'])
+          && value.id == null && value.kind == kind && value.authorUid == request.auth.uid
+          && currentDraft(value) && value.payload is map
+          && (kind == 'ingredients' ? validCaregiverIngredient(value.payload)
+            : kind == 'meals' ? validCaregiverMeal(value.payload)
+              && (!('edit' in value.payload) || validCaregiverEditTarget(value.payload.edit, value))
+            : validCaregiverActivityDraft(value));
+      }
+      function validCaregiverActivityEdit(edit, value) {
+        let target = get(/databases/$(database)/documents/families/$(familyId)/entries/data/$(kind)/$(edit.mirrorId)).data;
+        return target.kind == kind && target.deleted == false
+          && (kind != 'meals' || target.payload.status == 'planned' && target.payload.purpose == 'meal')
+          && target.id == string(edit.id) && target.sourceId == value.sourceId
+          && target.consentRevision == value.consentRevision
+          && target.changeToken == edit.changeToken;
+      }
+      function validCaregiverEditTarget(edit, value) {
+        return edit is map && edit.keys().hasOnly(['id', 'mirrorId', 'changeToken'])
+          && edit.id is int && edit.id > 0 && edit.mirrorId is string
+          && (edit.mirrorId == string(edit.id) || edit.mirrorId.matches('^draft_[A-Za-z0-9]{20}$'))
+          && edit.changeToken is string && edit.changeToken.matches('^[a-f0-9]{32}$')
+          && validCaregiverActivityEdit(edit, value);
+      }
+      function validCaregiverActivityDraft(value) {
+        let payload = value.payload;
+        let activityId = payload.get('activityId', null);
+        let activity = payload.get('activity', null);
+        let schedule = payload.get('schedule', null);
+        let edit = payload.get('edit', null);
+        return (schedule == null || validCaregiverActivitySchedule(schedule))
+          && (kind == 'activities'
+            ? payload.keys().hasOnly(['activity', 'schedule', 'edit'])
+              && validCaregiverActivityDefinition(activity)
+              && (!('edit' in payload) || validCaregiverEditTarget(edit, value))
+            : kind == 'activitySchedules'
+              ? ('edit' in payload
+                ? payload.effectiveFrom is int && payload.effectiveFrom > 0
+                  && (schedule == null
+                    ? payload.keys().hasOnly(['edit', 'enabled', 'effectiveFrom']) && payload.enabled is bool
+                    : payload.keys().hasOnly(['edit', 'schedule', 'effectiveFrom']))
+                  && validCaregiverEditTarget(edit, value)
+                : payload.keys().hasOnly(['activityId', 'schedule'])
+                  && activityId is int && activityId > 0 && schedule != null)
+            : kind == 'activityOccurrences' && 'edit' in payload
+              ? (payload.action == 'moveActivity'
+                ? payload.keys().hasOnly(['edit', 'action', 'startedAt'])
+                  && payload.startedAt is int && payload.startedAt > 0
+                : payload.keys().hasOnly(['edit', 'action'])
+                  && payload.action in ['confirmActivity', 'skipActivity'])
+                && validCaregiverEditTarget(edit, value)
+            : validCaregiverActivitySession(payload)
+              && (activityId == null
+                ? validCaregiverActivityDefinition(activity)
+                : activity == null && activityId is int && activityId > 0));
+      }
+      function validCaregiverActivityDefinition(activity) {
+        return activity is map
+          && activity.keys().hasOnly(['name', 'percentagePre', 'percentagePost', 'durationMinutes'])
+          && activity.name is string && activity.name.trim().size() >= 2 && activity.name.size() <= 30
+          && activity.percentagePre is int && activity.percentagePre >= 1 && activity.percentagePre <= 99
+          && activity.percentagePost is int && activity.percentagePost >= 1 && activity.percentagePost <= 99
+          && (activity.durationMinutes == null || activity.durationMinutes is int
+            && activity.durationMinutes >= 1 && activity.durationMinutes <= 1440);
+      }
+      function validCaregiverActivitySession(payload) {
+        return payload.startedAt is int && payload.startedAt > 0
+          && (kind == 'activityOccurrences'
+            ? payload.keys().hasOnly(['activityId', 'activity', 'schedule', 'startedAt', 'durationMinutes'])
+              && payload.durationMinutes is int && payload.durationMinutes >= 1 && payload.durationMinutes <= 1440
+            : payload.keys().hasOnly(['activityId', 'activity', 'schedule', 'startedAt', 'endedAt'])
+              && payload.endedAt is int && payload.endedAt > payload.startedAt
+              && payload.endedAt - payload.startedAt <= 86400000);
+      }
+      function validCaregiverActivitySchedule(schedule) {
+        return schedule is map
+          && schedule.keys().hasOnly(['weekdays', 'startMinute', 'durationMinutes',
+            'confirmationMode', 'previousDayMinute', 'validFrom', 'validUntil'])
+          && schedule.weekdays is list && schedule.weekdays.size() >= 1
+          && schedule.weekdays.size() <= 7 && schedule.weekdays.hasOnly([1, 2, 3, 4, 5, 6, 7])
+          && schedule.confirmationMode in ['before', 'previous_day', 'automatic']
+          && schedule.startMinute is int && schedule.startMinute >= 0 && schedule.startMinute < 1440
+          && schedule.previousDayMinute is int && schedule.previousDayMinute >= 0 && schedule.previousDayMinute < 1440
+          && schedule.validFrom is int && schedule.validFrom > 0
+          && (schedule.validUntil == null || schedule.validUntil is int && schedule.validUntil >= schedule.validFrom)
+          && (schedule.durationMinutes == null || schedule.durationMinutes is int
+            && schedule.durationMinutes >= 1 && schedule.durationMinutes <= 1440);
+      }
+      allow get: if validDraftPath()
+        && (canReadManagedChildMirror(entryChild())
+            && (resource == null || resource.data.authorUid == request.auth.uid)
+          || canReadOwnChildMirror(entryChild()) && resource != null
+            && currentDraft(resource.data) && isCurrentManagerOf(entryChild(), resource.data.authorUid));
+      allow list: if canCreateCaregiverDraft(kind) && request.query.limit <= 50
+        && canReadOwnChildMirror(entryChild()) && resource.data.id == null && currentDraft(resource.data);
+      allow create: if validDraftPath() && canReadManagedChildMirror(entryChild())
+        && validDraftPayload(request.resource.data);
+      allow update: if validDraftPath() && resource.data.id == null
+        && canReadOwnChildMirror(entryChild()) && currentDraft(resource.data)
+        && isCurrentManagerOf(entryChild(), resource.data.authorUid)
+        && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['id'])
+            && request.resource.data.get('id', null) is int && request.resource.data.id > 0
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['id', 'rejected'])
+            && !('id' in request.resource.data) && request.resource.data.rejected == true);
+    }
+
+    // Family paths are closed except for explicit rules above.
     match /families/{document=**} { allow read, write: if false; }
-    match /familyJoinRequests/{document=**} { allow read, write: if false; }
-    match /familyAccounts/{document=**} { allow read, write: if false; }
+    function verifiedFamilyReader() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+    }
+    match /familyJoinRequests/{uid} {
+      allow get: if verifiedFamilyReader() && request.auth.uid == uid;
+    }
+    match /familyInvitationStatus/{inviteId} {
+      allow get: if verifiedFamilyReader() && resource != null
+        && canReadChatFamilyMetadata(resource.data.familyId)
+        && get(/databases/$(database)/documents/families/$(resource.data.familyId)).data.activeInviteId == inviteId;
+    }
+    function mayApproveFamilyJoin(familyId, inviteId) {
+      let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+      return family.activeInviteId == inviteId
+        && (family.managerUids.size() == 0
+          ? family.childUid == request.auth.uid
+          : request.auth.uid in family.managerUids);
+    }
+    function canReadChatFamilyMetadata(familyId) {
+      let uid = request.auth.uid;
+      let memberPath = /databases/$(database)/documents/families/$(familyId)/members/$(uid);
+      return exists(memberPath)
+        && isChatMember(familyId, chatOwner(uid, chatMembershipEpoch(get(memberPath).data)), false);
+    }
+    match /families/{familyId} {
+      allow get: if request.auth != null && canReadChatFamilyMetadata(familyId);
+      match /treatmentSettings/quickItems {
+        function validItem(items, index) {
+          return index >= items.size() || validQuickItem(items[index]);
+        }
+        function validQuickItem(item) {
+          return item is map && item.keys().hasOnly(['id', 'ingredientId', 'portionId', 'name', 'amount'])
+            && (item.id == null || item.id is int && item.id > 0)
+            && item.ingredientId is int && item.ingredientId > 0
+            && (item.portionId == null || item.portionId is int && item.portionId > 0)
+            && item.name is string && item.name.size() > 0 && item.name.size() <= 160
+            && item.amount is number && item.amount > 0 && item.amount <= 10000;
+        }
+        function validQuickSettings() {
+          let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+          let data = request.resource.data;
+          let items = data.items;
+          let previous = resource != null && resource.data.sourceId == data.sourceId
+            ? resource.data.revision : 0;
+          return request.auth.uid in family.managerUids && canReadManagedChildMirror(family.childUid)
+            && isCurrentMirrorSource(familyId, data.sourceId)
+            && data.keys().hasOnly(['sourceId', 'revision', 'items', 'updatedAt'])
+            && data.updatedAt == request.time && data.revision == previous + 1
+            && items is list && items.size() <= 6
+            && validItem(items, 0) && validItem(items, 1) && validItem(items, 2)
+            && validItem(items, 3) && validItem(items, 4) && validItem(items, 5);
+        }
+        allow get: if request.auth != null && canReadChatFamilyMetadata(familyId);
+        allow create, update: if request.auth != null && validQuickSettings();
+      }
+      match /requests/{requestId} {
+        function member(uid) {
+          return get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        }
+        function addressedToCaller(value) {
+          let uid = request.auth.uid;
+          let epoch = chatMembershipEpoch(member(uid));
+          return (value.senderUid == uid && value.senderEpoch == epoch)
+            || (value.recipientUid == uid && value.recipientEpoch == epoch)
+            || (value.type == 'mealDecision' && uid + ':' + epoch in value.eligibleCaregiverKeys);
+        }
+        function canReadFamilyRequestCard() {
+          let uid = request.auth.uid;
+          let epoch = chatMembershipEpoch(member(uid));
+          let path = /databases/$(database)/documents/families/$(familyId)/chat/family/messages/$('request_' + requestId);
+          let message = get(path).data;
+          return message.conversationId == 'family'
+            && message.kind == 'familyRequest' && message.requestId == requestId
+            && message.participants.get(uid, '') == epoch
+            && (message.get('retentionDeleteAfter', null) == null || message.retentionDeleteAfter > request.time)
+            && canReadChatShortcuts(familyId, chatOwner(uid, epoch), false);
+        }
+        function validTreatment(details) {
+          return details.keys().hasAll(['foodName', 'quantity', 'unit', 'carbohydrates'])
+            && details.keys().hasOnly(['foodName', 'quantity', 'unit', 'carbohydrates', 'ingredientMirrorId', 'gramsPerUnit', 'carbsPerUnit'])
+            && details.foodName is string && details.foodName.size() > 0 && details.foodName.size() <= 160
+            && details.unit is string && details.unit.size() > 0 && details.unit.size() <= 32
+            && details.quantity is number && details.quantity > 0 && details.quantity <= 10000
+            && details.carbohydrates is number && details.carbohydrates >= 0.5 && details.carbohydrates <= 10000
+            && (!('carbsPerUnit' in details) ||
+              (details.carbsPerUnit is number && details.carbsPerUnit > 0 && details.carbsPerUnit <= 10000))
+            && (!('gramsPerUnit' in details) ||
+              (details.gramsPerUnit is number && details.gramsPerUnit > 0 && details.gramsPerUnit <= 10000))
+            && (!('ingredientMirrorId' in details) || shortcutId(details.ingredientMirrorId));
+        }
+        function currentDecisionMeal(details) {
+          let mirror = get(/databases/$(database)/documents/families/$(familyId)/mirror/source).data;
+          let grant = familyPublicationGrant(familyId, details.sourceId);
+          let meal = get(/databases/$(database)/documents/families/$(familyId)/entries/data/meals/$(details.mealMirrorId)).data;
+          return details.mealId is int && details.mealId > 0
+            && details.sourceId == mirror.sourceId
+            && details.mirrorConsentRevision is int
+            && details.mealChangeToken is string && details.mealChangeToken.matches('^[a-f0-9]{32}$')
+            && (details.mealMirrorId == string(details.mealId) || details.mealMirrorId.matches('^draft_[A-Za-z0-9]{20}$'))
+            && grant.enabled == true && grant.consentRevision == details.mirrorConsentRevision
+            && meal.sourceId == details.sourceId && meal.consentRevision == details.mirrorConsentRevision
+            && meal.publisherEpoch == grant.publisherEpoch && meal.changeToken == details.mealChangeToken
+            && meal.kind == 'meals' && meal.id == string(details.mealId) && meal.deleted == false
+            && meal.payload.purpose == 'meal' && meal.payload.status == 'planned';
+        }
+        function enabledDecisionCaregiver(uid, epoch) {
+          let profile = member(uid);
+          let binding = get(/databases/$(database)/documents/users/$(uid)/family/current).data;
+          let prefs = get(/databases/$(database)/documents/familyMealDecisionPreferences/$(uid)).data;
+          let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+          return uid in family.managerUids && profile.role == 'managingCaregiver'
+            && binding.familyId == familyId && binding.role == profile.role
+            && chatMembershipEpoch(profile) == epoch && prefs.enabled == true;
+        }
+        function decisionCaregiver(value) {
+          return enabledDecisionCaregiver(value.recipientUid, value.recipientEpoch);
+        }
+        function activeDecisionCaregiver(value) {
+          return 'eligibleCaregiverKeys' in value
+            ? enabledDecisionCaregiver(value.claimedByUid, value.claimedByEpoch)
+            : decisionCaregiver(value);
+        }
+        function assignDecision(before, after) {
+          let actor = request.auth.uid;
+          let key = after.claimedByUid + ':' + after.claimedByEpoch;
+          return 'eligibleCaregiverKeys' in before
+            && before.status == 'pending' && before.expiresAt > request.time
+            && after.diff(before).affectedKeys().hasOnly(['claimedByUid', 'claimedByEpoch', 'handoverFromUid'])
+            && key in before.eligibleCaregiverKeys && activeDecisionCaregiver(after)
+            && (!('claimedByUid' in before) && after.claimedByUid == actor
+                && !('handoverFromUid' in after)
+              || before.claimedByUid == actor && activeDecisionCaregiver(before)
+                && after.claimedByUid != actor && after.handoverFromUid == actor);
+        }
+        function decisionSuggestion(value) {
+          return value is map && (
+            value.keys().hasOnly(['type']) && value.type in ['insulinAndEat', 'eatThenInsulin']
+            || value.keys().hasOnly(['type', 'minutes']) && value.type == 'insulinThenWait'
+              && value.minutes is int && value.minutes >= 1 && value.minutes <= 180
+          );
+        }
+        function validDecisionRequest(value, family) {
+          let details = value.details;
+          return value.senderUid == family.childUid && decisionCaregiver(value)
+            && (!('eligibleCaregiverKeys' in value)
+              || value.eligibleCaregiverKeys is list && value.eligibleCaregiverKeys.size() <= 10
+                && value.recipientUid + ':' + value.recipientEpoch in value.eligibleCaregiverKeys)
+            && value.expiresAt <= request.time + duration.value(5, 'm')
+            && details.keys().hasOnly(['mealMirrorId', 'mealId', 'mealName', 'sourceId', 'mealChangeToken', 'mirrorConsentRevision',
+              'timeoutFallback', 'allowManualDecision', 'advisorSuggestion'])
+            && details.get('timeoutFallback', 'app') in ['app', 'manual']
+            && details.get('allowManualDecision', true) is bool
+            && (details.get('timeoutFallback', 'app') != 'manual' || details.get('allowManualDecision', true))
+            && (!('advisorSuggestion' in details) || decisionSuggestion(details.advisorSuggestion))
+            && details.mealName is string && details.mealName.size() <= 120
+            && currentDecisionMeal(details);
+        }
+        function validNewRequest() {
+          let value = request.resource.data;
+          let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+          let target = member(value.recipientUid);
+          return requestId.matches('^[A-Za-z0-9_-]{16,120}$')
+            && value.keys().hasOnly(['type', 'senderUid', 'senderEpoch', 'recipientUid',
+              'recipientEpoch', 'createdAt', 'expiresAt', 'status', 'details', 'eligibleCaregiverKeys'])
+            && value.senderUid == request.auth.uid && value.senderEpoch == chatMembershipEpoch(member(value.senderUid))
+            && value.recipientEpoch == chatMembershipEpoch(target)
+            && value.createdAt == request.time && value.expiresAt is timestamp
+            && value.expiresAt > request.time && value.expiresAt <= request.time + duration.value(1, 'd')
+            && value.status == 'pending'
+            && (value.type == 'treatment' && !('eligibleCaregiverKeys' in value)
+              && value.recipientUid == family.childUid && target.role == 'child'
+              && value.senderUid in family.managerUids && validTreatment(value.details)
+              || value.type == 'mealDecision' && validDecisionRequest(value, family));
+        }
+        function reserveTreatment(before, after) {
+          let accountPath = /databases/$(database)/documents/familyChatAccounts/$(request.auth.uid);
+          let policyPath = /databases/$(database)/documents/families/$(familyId)/chatConfig/current;
+          let prefs = exists(accountPath) ? get(accountPath).data : {};
+          let policy = exists(policyPath) ? get(policyPath).data : {};
+          let sender = member(before.senderUid);
+          return before.expiresAt > request.time && after.status == 'processing'
+            && sender.role == 'managingCaregiver' && chatMembershipEpoch(sender) == before.senderEpoch
+            && prefs.get('enabled', true) && policy.get('enabled', true)
+            && after.accountOffGeneration == prefs.get('offGeneration', 0)
+            && after.familyOffGeneration == policy.get('offGeneration', 0)
+            && after.processingId.matches('^[a-f0-9]{64}$')
+            && after.processingQuantity is number && after.processingQuantity > 0 && after.processingQuantity <= 10000
+            && after.processingAt == request.time
+            && after.diff(before).affectedKeys().hasOnly(['status', 'processingId', 'processingQuantity',
+              'processingAt', 'accountOffGeneration', 'familyOffGeneration'])
+            && (before.status == 'pending' || (
+              before.status == 'processing' && before.processingId == after.processingId
+                && before.processingQuantity == after.processingQuantity
+                && before.accountOffGeneration == after.accountOffGeneration
+                && before.familyOffGeneration == after.familyOffGeneration));
+        }
+        function finishTreatment(before, after) {
+          return before.status == 'processing' && after.status == 'confirmed'
+            && after.resolvedAt == request.time
+            && after.result == {'quantity': before.processingQuantity}
+            && after.diff(before).affectedKeys().hasOnly(['status', 'resolvedAt', 'result']);
+        }
+        allow update: if request.auth != null && canReadChatFamilyMetadata(familyId)
+          && resource.data.type == 'treatment' && request.auth.uid == resource.data.recipientUid
+          && chatMembershipEpoch(member(request.auth.uid)) == resource.data.recipientEpoch
+          && (reserveTreatment(resource.data, request.resource.data)
+            || finishTreatment(resource.data, request.resource.data)
+            || (resource.data.status == 'pending'
+              && resource.data.expiresAt > request.time
+              && request.resource.data.status == 'rejected'
+              && request.resource.data.resolvedAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['status', 'resolvedAt']))
+            || (resource.data.status == 'pending'
+              && resource.data.expiresAt <= request.time
+              && request.resource.data.status == 'expired'
+              && request.resource.data.resolvedAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['status', 'resolvedAt'])));
+        function validDecisionResult(value) {
+          return value.keys().hasOnly(['answer', 'message', 'minutes'])
+            && value.answer in ['insulinThenWait', 'insulinAndEat', 'eatThenInsulin', 'deferMeal']
+            && value.message is string && value.message.size() <= 240
+            && (value.answer in ['insulinThenWait', 'deferMeal']
+              ? value.minutes is int && value.minutes >= 1 && value.minutes <= 180
+              : value.minutes == null);
+        }
+        function answerDecision(before, after) {
+          let eventId = 'decision-response:' + familyId + ':' + requestId;
+          let event = getAfter(/databases/$(database)/documents/familyNotificationEvents/$(eventId)).data;
+          let assignOnRejection = after.status == 'rejected'
+            && !('claimedByUid' in before)
+            && before.get('eligibleCaregiverKeys', []).size() == 1
+            && after.claimedByUid == before.recipientUid
+            && after.claimedByEpoch == before.recipientEpoch;
+          return event == {'type': 'decisionResponse', 'familyId': familyId, 'requestId': requestId}
+            && request.auth.uid == after.get('claimedByUid', 'eligibleCaregiverKeys' in before ? '' : before.recipientUid)
+            && activeDecisionCaregiver(after)
+            && before.status == 'pending' && before.expiresAt > request.time
+            && after.resolvedAt == request.time
+            && (assignOnRejection
+              ? after.diff(before).affectedKeys().hasOnly(['status', 'resolvedAt', 'claimedByUid', 'claimedByEpoch'])
+              : after.diff(before).affectedKeys().hasOnly(['status', 'resolvedAt', 'result']))
+            && (after.status == 'rejected' && !('result' in after)
+              || after.status == 'answered' && validDecisionResult(after.result)
+                && chatMembershipEpoch(member(before.senderUid)) == before.senderEpoch
+                && currentDecisionMeal(before.details));
+        }
+        function acceptDecision(before, after) {
+          return request.auth.uid == before.senderUid
+            && chatMembershipEpoch(member(request.auth.uid)) == before.senderEpoch
+            && ((before.status == 'answered'
+                  || (before.status == 'processing' && before.processingId == after.processingId))
+                && before.expiresAt > request.time && after.status == 'processing'
+                && activeDecisionCaregiver(before) && currentDecisionMeal(before.details)
+                && after.processingId is string && after.processingId.matches('^[a-f0-9]{32,64}$')
+                && after.processingAt == request.time
+                && after.diff(before).affectedKeys().hasOnly(['status', 'processingId', 'processingAt'])
+              || before.status == 'processing' && after.status == 'accepted'
+                && after.resolvedAt == request.time
+                && after.diff(before).affectedKeys().hasOnly(['status', 'resolvedAt']));
+        }
+        function endDecision(before, after) {
+          return request.auth.uid == before.senderUid
+            && chatMembershipEpoch(member(request.auth.uid)) == before.senderEpoch
+            && after.status == 'expired' && after.resolvedAt == request.time
+            && after.diff(before).affectedKeys().hasOnly(['status', 'resolvedAt'])
+            && (before.status == 'processing' ||
+              (before.status in ['pending', 'answered'] && before.expiresAt <= request.time));
+        }
+        allow update: if request.auth != null && canReadChatFamilyMetadata(familyId)
+          && resource.data.type == 'mealDecision'
+          && (request.resource.data.status == resource.data.status && resource.data.status == 'pending'
+            ? assignDecision(resource.data, request.resource.data)
+            : request.resource.data.status in ['answered', 'rejected']
+              ? answerDecision(resource.data, request.resource.data)
+              : request.resource.data.status == 'expired'
+                ? endDecision(resource.data, request.resource.data)
+                : acceptDecision(resource.data, request.resource.data));
+        allow list: if request.auth != null && canReadChatFamilyMetadata(familyId)
+          && request.query.limit <= 50 && resource.data.type == 'mealDecision'
+          && addressedToCaller(resource.data);
+        allow get: if request.auth != null && canReadChatFamilyMetadata(familyId)
+          && (resource == null || addressedToCaller(resource.data) || canReadFamilyRequestCard());
+        allow create: if request.auth != null && canReadChatFamilyMetadata(familyId) && validNewRequest();
+      }
+      match /chatProfiles/{uid} {
+        function validProfile() {
+          let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+          let preferences = getAfter(/databases/$(database)/documents/familyChatAccounts/$(uid)).data;
+          return request.resource.data == {
+            'displayName': member.get('displayName', ''),
+            'photoUrl': member.get('photoUrl', null),
+            'epoch': chatMembershipEpoch(member),
+            'role': member.role,
+            'enabled': preferences.get('enabled', true)
+          };
+        }
+        allow get: if request.auth != null && canReadChatFamilyMetadata(familyId)
+          && uid in get(/databases/$(database)/documents/families/$(familyId)).data.memberUids;
+        allow create, update: if request.auth != null && request.auth.uid == uid
+          && canReadChatFamilyMetadata(familyId) && validProfile();
+      }
+      match /joinApprovals/{inviteId} {
+        allow get: if verifiedFamilyReader() && canReadChatFamilyMetadata(familyId)
+          && mayApproveFamilyJoin(familyId, inviteId);
+      }
+      match /members/{uid} {
+        allow get: if verifiedFamilyReader() && request.auth.uid == uid
+          && canReadChatFamilyMetadata(familyId);
+      }
+    }
+    match /familyChatServerTime/{uid} {
+      function ownGoogleAccount() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'google.com'
+          && request.auth.token.email_verified == true;
+      }
+      allow get: if ownGoogleAccount();
+      allow create, update: if ownGoogleAccount() && request.resource.data == {'at': request.time};
+    }
+    match /users/{uid}/family/current {
+      allow get: if request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+      allow get: if resource.data.keys().hasOnly(['familyId', 'role'])
+        && resource.data.role == 'child'
+        && resource.data.familyId is string
+        && isRestoreOwner(resource.data.familyId, uid);
+    }
     match /pairingCodeIndex/{document=**} { allow read, write: if false; }
     match /pairingInvites/{document=**} { allow read, write: if false; }
     match /familyRateLimits/{document=**} { allow read, write: if false; }
     match /familyDevices/{document=**} { allow read, write: if false; }
+    match /familyPushDevices/{uid}/slots/{slot} {
+      function ownsSlot() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'google.com'
+          && request.auth.token.email_verified == true
+          && slot.matches('^[0-9]$');
+      }
+      function binding(value) {
+        return value.keys().hasOnly([
+          'familyId', 'epoch', 'token', 'installationId', 'counter', 'updatedAt',
+          'conversationPush', 'messageReferencePush', 'decisionPush', 'chatPush',
+          'chatCounter', 'decisionCounter', 'tokenCounter'
+        ]) && value.familyId is string && value.familyId.matches('^[A-Za-z0-9_-]{1,128}$')
+          && value.epoch is string && value.epoch.matches('^[0-9a-f]{64}$')
+          && value.token is string && value.token.size() >= 20 && value.token.size() <= 4096
+          && value.installationId is string && value.installationId.matches('^[A-Za-z0-9_-]{43}$')
+          && value.counter is int && value.counter > 0
+          && value.get('chatCounter', 0) is int && value.get('chatCounter', 0) >= 0
+          && value.get('decisionCounter', 0) is int && value.get('decisionCounter', 0) >= 0
+          && value.get('tokenCounter', 0) is int && value.get('tokenCounter', 0) >= 0
+          && value.updatedAt == request.time
+          && value.conversationPush is bool && value.messageReferencePush is bool
+          && value.get('decisionPush', false) is bool
+          && value.get('chatPush', true) is bool
+          && (value.get('chatPush', true)
+            ? canReadChatShortcuts(value.familyId, chatOwner(uid, value.epoch), false)
+            : isChatMember(value.familyId, chatOwner(uid, value.epoch), false));
+      }
+      allow get, delete: if ownsSlot();
+      allow create: if ownsSlot() && binding(request.resource.data);
+      allow update: if ownsSlot() && binding(request.resource.data)
+        && (resource.data.installationId != request.resource.data.installationId
+          || request.resource.data.counter > resource.data.counter);
+    }
     match /familyNotificationJobs/{document=**} { allow read, write: if false; }
+    // The published food catalog is shared by standalone and signed-in users.
+    // App Check enforcement for Firestore is configured at the project level.
+    match /common/ingredient_search {
+      allow get: if true;
+      match /releases/{releaseId} {
+        function isActiveCatalogRelease() {
+          return releaseId.matches('^[a-z0-9-]{8,80}$')
+            && get(/databases/$(database)/documents/common/ingredient_search).data.activeRelease
+              == releaseId;
+        }
+        allow get: if isActiveCatalogRelease();
+        match /chunks/{chunkId} {
+          allow list: if isActiveCatalogRelease() && request.query.limit <= 100;
+        }
+      }
+    }
+    match /common/ingredients/items/{ingredientId} {
+      allow get: if ingredientId.matches('^usda_[1-9][0-9]*$');
+      match /translations/{language} {
+        allow get: if ingredientId.matches('^usda_[1-9][0-9]*$')
+          && language in ['en', 'pl'];
+      }
+    }
     // Other application data also stays closed in this standalone ruleset.
     match /{document=**} { allow read, write: if false; }
   }

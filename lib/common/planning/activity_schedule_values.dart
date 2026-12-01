@@ -1,5 +1,8 @@
 import '../../features/activity/data/drafts/activity_schedule_draft.dart';
 
+const activityCloudStartHorizon = Duration(days: 366);
+const activityCloudEndHorizon = Duration(days: 732);
+
 Map<String, dynamic> activityScheduleValues(
   ActivityScheduleDraft draft,
   int? duration,
@@ -53,9 +56,9 @@ bool activityScheduleIsValid(
           !draft.validUntil!.isBefore(draft.validFrom)) &&
       (!cloud ||
           draft.validFrom.millisecondsSinceEpoch > 0 &&
-              !draft.validFrom.isAfter(now.add(const Duration(days: 366))) &&
+              !draft.validFrom.isAfter(now.add(activityCloudStartHorizon)) &&
               (draft.validUntil == null ||
                   !draft.validUntil!.isAfter(
-                    now.add(const Duration(days: 732)),
+                    now.add(activityCloudEndHorizon),
                   )));
 }

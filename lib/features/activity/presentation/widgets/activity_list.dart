@@ -5,35 +5,37 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../app/router/app_router.dart' as routes;
 import '../../../../common/presentation/collections/controllers/activities_controller.dart';
-import '../../../../common/presentation/collections/models/collection_state.dart';
 import '../../../../common/presentation/collections/views/activities_view.dart';
-import '../../data/providers/activity_provider.dart';
+import '../../data/providers/activity_provider.dart' show activityListPageSize;
 
 class ActivityList extends HookConsumerWidget {
-  const ActivityList({super.key});
+  const ActivityList({super.key, this.catalog, this.header = const []});
+
+  final ActivitiesController? catalog;
+  final List<Widget> header;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final limit = useState(activityListPageSize);
-    final source = ref.watch(activityListStreamProvider);
-    final all = source.value ?? const [];
+    final local = catalog == null
+        ? ref.watch(activityCatalogProvider(limit.value))
+        : null;
     return SafeArea(
       bottom: false,
       top: false,
       child: ActivitiesView(
-        controller: PatientActivitiesController(
-          state: CollectionState(
-            items: all.take(limit.value).toList(),
-            loading: source.isLoading,
-            failed: source.hasError,
-            hasMore: all.length > limit.value,
-          ),
-          open: (item) =>
-              context.router.push(routes.ActivityRoute(activityId: item.id)),
-          onLoadMore: () {
-            if (all.length > limit.value) limit.value += activityListPageSize;
-          },
-          onRetry: () => ref.invalidate(activityListStreamProvider),
-        ),
+        header: header,
+        controller:
+            catalog ??
+            ActivitiesController(
+              state: local!.state,
+              open: (item) => context.router.push(
+                routes.ActivityRoute(activityId: item.id),
+              ),
+              onLoadMore: () {
+                if (local.state.hasMore) limit.value += activityListPageSize;
+              },
+              onRetry: local.retry,
+            ),
       ),
     );
   }

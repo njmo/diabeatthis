@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
+import 'package:diabeatthis/core/drift/family_sync/install_family_mirror_schema.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/core/notifications/domain/models/notification_event.dart';
 import 'package:diabeatthis/core/notifications/providers/notifications_controller_provider.dart';
@@ -13,6 +14,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../utils/fake_notifications_controller.dart';
+import '../../helpers/legacy_apply_family_plan.dart'
+    show installLegacyPlanJournal;
 
 class PausedActivityNotifications extends FakeNotificationsController {
   final entered = Completer<void>();
@@ -197,23 +200,26 @@ void main() {
         validFrom: DateTime(2026, 11, 11),
       );
       final row = (await db.select(db.activityOccurrence).get()).first;
+      await installLegacyPlanJournal(db);
       await db.customStatement(
         "INSERT INTO family_plan_journal(operation_id,claim_token,owner_uid,source_id,outcome,required_revisions,cancel_occurrence_id) VALUES('move','claim','child','source','applied','[]',?)",
         [row.id],
       );
+      await installFamilyMirrorSchema(db);
       scheduler.startTask(
         const ActivityScheduleTask(),
         scheduler.createContext(container),
       );
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(notifications.cancelledIds, hasLength(1));
+      await installFamilyMirrorSchema(db);
       expect(
         (await db
                 .customSelect(
-                  "SELECT notification_cleared FROM family_plan_journal WHERE operation_id='move'",
+                  "SELECT cleared FROM family_plan_notification_cancellations WHERE operation_id='move'",
                 )
                 .getSingle())
-            .read<int>('notification_cleared'),
+            .read<int>('cleared'),
         1,
       );
       expect(notifications.shownEvents, hasLength(1));

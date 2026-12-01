@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/features/activity/data/models/activity_log_summary_data.dart';
@@ -15,7 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../helpers/localized_material_app.dart';
 
 void main() {
-  for (final outcome in ['cancel', 'delete', 'failure']) {
+  for (final outcome in ['cancel', 'delete', 'failure', 'caregiver']) {
     testWidgets('left swipe $outcome keeps history consistent', (tester) async {
       final now = DateTime(2026, 11, 3, 8);
       final entries = [
@@ -29,6 +30,11 @@ void main() {
       final deletedIds = <int>[];
       await tester.pumpWidget(ProviderScope(
         overrides: [
+          permissionsProvider.overrideWithValue(
+            outcome == 'caregiver'
+                ? ApplicationPermissions.caregiver
+                : ApplicationPermissions.child,
+          ),
           activityLogListStreamProvider(activityId: null).overrideWith((_) async* {
             yield entries.toList();
             yield* changes.stream;
@@ -45,6 +51,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.drag(find.text('Błędny wpis'), const Offset(-650, 0));
       await tester.pumpAndSettle();
+      if (outcome == 'caregiver') {
+        expect(find.text('Usunąć wpis aktywności?'), findsNothing);
+        expect(find.text('Błędny wpis'), findsOneWidget);
+        expect(deletedIds, isEmpty);
+        return;
+      }
       expect(find.text('Usunąć wpis aktywności?'), findsOneWidget);
       expect(deletedIds, isEmpty);
       await tester.tap(find.text(outcome == 'cancel' ? 'Anuluj' : 'Usuń'));

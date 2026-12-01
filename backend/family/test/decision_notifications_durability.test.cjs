@@ -3,18 +3,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {MemoryStore} = require('./memory_store.cjs');
 const {createDecisionNotifications} = require('../common/decision_notifications.cjs');
+const {requestPath, epoch, decisionRequest, useFirestoreTimestamps} = require('./support/decision_request_fixture.cjs');
 
 function fixture(send) {
   const store = new MemoryStore();
+  useFirestoreTimestamps(store);
   let time = 1000;
   const service = createDecisionNotifications({store, now: () => time, messaging: {sendEachForMulticast: send}});
-  store.values.set('userMirrors/child/mealDecisions/request', {familyId:'family', status:'open', deadline:500000, declinedUids:[]});
+  store.values.set(requestPath, decisionRequest({deadline:500000}));
   store.values.set('families/family', {childUid:'child', memberUids:['child','carer'], managerUids:['carer']});
-  store.values.set('familyAccounts/carer', {familyId:'family',role:'managingCaregiver'});
+  store.values.set('users/carer/family/current', {familyId:'family',role:'managingCaregiver'});
   store.values.set('families/family/members/carer', {role:'managingCaregiver'});
-  store.values.set('familyMealDecisionPreferences/carer', {enabled:true});
-  store.values.set('familyMealDecisionPreferences/carer/devices/a', {token:'token'});
-  return {store, service, advance: ms => {time += ms;}, job: {childUid:'child',recipientUid:'carer',requestId:'request'}};
+  store.values.set('familyPushDevices/carer/slots/0', {familyId:'family',epoch,decisionPush:true,token:'token'});
+  return {store, service, advance: ms => {time += ms;}, job: {familyId:'family',childUid:'child',recipientUid:'carer',requestId:'request'}};
 }
 
 test('active lease retries; abandoned lease can be claimed and completed', async () => {
@@ -27,8 +28,13 @@ test('active lease retries; abandoned lease can be claimed and completed', async
   await service.dispatch('job',job);
   assert.equal(sent,1);
   assert.equal(store.values.get('familyMealDecisionDispatches/job').status,'sent');
+  assert.equal(store.values.get('familyMealDecisionDispatches/job').deleteAfter.getTime(), 500000 + 86400000);
   await service.dispatch('job',job);
   assert.equal(sent,1);
+  advance(500000 + 86400000);
+  store.values.delete('familyMealDecisionDispatches/job');
+  await service.dispatch('job', job);
+  assert.equal(sent, 1);
 });
 
 test('transient delivery failure clears own lease so a retry can send', async () => {

@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+
+import '../../core/data_sources/firestore/firestore_family_meal_history.dart';
 
 import '../activity/activity_definition_edit_guard.dart';
 import '../activity/activity_occurrence_preparation.dart';
-import '../backend/authenticated_callable_transport.dart';
 import 'family_plan_record_kind.dart';
 import 'family_plan_scope.dart';
 import 'family_plan_submission_store.dart';
@@ -25,23 +27,62 @@ bool familyPlannedMealIsOnDay(Map payload, DateTime day) {
 
 class FamilyPlanningController extends ChangeNotifier {
   FamilyPlanningController(
-    this.transport,
     this.currentUid,
     this.submissions, {
     this.view,
     this.mealHistory = false,
+    this.activityHistory = false,
+    this.usesTypedRecords = false,
+    this.readMealHistory,
+    this.readMirror,
+    this.readPlanStatuses,
+    this.submitSdkPlan,
   });
-  final AuthenticatedCallableTransport transport;
   final FamilyPlanSubmissionStore submissions;
   final String? Function() currentUid;
   final Map<String, Object?> Function()? view;
   final bool mealHistory;
-  bool _historyEndpointMissing = false;
-  bool get pagedMealHistory => mealHistory && !_historyEndpointMissing;
+  final bool activityHistory;
+  final bool usesTypedRecords;
+  final Future<Map<String, dynamic>?> Function({
+    required String account,
+    required String query,
+    required String? category,
+    required String? cursor,
+  })?
+  readMealHistory;
+  final Future<Map<String, dynamic>?> Function({
+    required String account,
+    required Map<String, Object?>? view,
+    required int after,
+    required String? previousOwner,
+    required String? previousSource,
+  })?
+  readMirror;
+  final Future<Map<String, dynamic>?> Function({
+    required String account,
+    required String? owner,
+    required String? source,
+  })?
+  readPlanStatuses;
+
+  Future<Map<String, dynamic>> _readPlans(String account) async {
+    if (usesTypedRecords || owner == null || source == null) {
+      return {'ownerUid': owner, 'sourceId': source, 'plans': <Object>[]};
+    }
+    final response = await readPlanStatuses?.call(
+      account: account,
+      owner: owner,
+      source: source,
+    );
+    if (response == null) throw StateError('Family plan statuses unavailable');
+    return response;
+  }
+
+  bool get pagedMealHistory => mealHistory;
   String _historyQuery = '';
   String? _historyCategory;
   String? _historyNext;
-  int? _historyRevision;
   bool historyLoadingMore = false;
   bool historyMoreFailed = false;
   bool historyReady = false;
@@ -88,11 +129,15 @@ class FamilyPlanningController extends ChangeNotifier {
     final category = _historyCategory;
     for (var scanned = 0; scanned < scanPages; scanned++) {
       if (!_isCurrentHistory(account, version)) return null;
-      final response = await transport.call('fetchFamilyMealHeaders', {
-        'query': query,
-        'category': category,
-        'cursor': after,
-      }, expectedUid: account);
+      final reader = readMealHistory;
+      if (reader == null) throw StateError('Family meal history unavailable');
+      final response = await reader(
+        account: account,
+        query: query,
+        category: category,
+        cursor: after,
+      );
+      if (response == null) return null;
       if (!_isCurrentHistory(account, version)) return null;
       final items = response['records'] as List;
       final last = after;
@@ -100,7 +145,7 @@ class FamilyPlanningController extends ChangeNotifier {
       if (items.isNotEmpty || after == null || scanned + 1 == scanPages) {
         return response;
       }
-      if (after == last && response['initialHeadersComplete'] != false) {
+      if (after == last) {
         throw const FormatException('Invalid history cursor');
       }
     }
@@ -119,12 +164,11 @@ class FamilyPlanningController extends ChangeNotifier {
       rows['meals/${row['id']}'] = row;
     }
     cursor = page['sequence'] as int;
-    _historyRevision = page['mealHeadersRevision'] as int?;
     _historyNext = page['nextCursor'] as String?;
-    historyReady = page['initialHeadersComplete'] == true;
+    historyReady = page['historyReady'] == true;
   }
 
-  void _prefetchMealHeaders(String account, int version) {
+  void _prefetchMealHistory(String account, int version) {
     final after = _historyNext;
     if (after == null || !_isCurrentHistory(account, version)) return;
     // A failed speculative read is retried only once the user reaches it.
@@ -136,7 +180,7 @@ class FamilyPlanningController extends ChangeNotifier {
     ).catchError((Object _) => null);
   }
 
-  Future<void> loadMoreMealHeaders() async {
+  Future<void> loadMoreMealHistory() async {
     final account = uid;
     final after = _historyNext;
     if (!pagedMealHistory ||
@@ -164,15 +208,12 @@ class FamilyPlanningController extends ChangeNotifier {
         return;
       }
       _applyMealHeaderPage(page, append: true);
-      _prefetchMealHeaders(account, version);
-    } on CallableFailure catch (error) {
+      _prefetchMealHistory(account, version);
+    } on FamilyMealHistoryScopeChanged {
+      if (_isCurrentHistory(account, version)) unawaited(refresh());
+    } on FirebaseException catch (error) {
       if (!_isCurrentHistory(account, version)) return;
-      if (error.rejectionCode == 'failed-precondition') {
-        unawaited(refresh());
-      } else if (const {
-        'permission-denied',
-        'unauthenticated',
-      }.contains(error.rejectionCode ?? error.code)) {
+      if (const {'permission-denied', 'unauthenticated'}.contains(error.code)) {
         markUnavailable();
       } else {
         historyMoreFailed = true;
@@ -187,10 +228,17 @@ class FamilyPlanningController extends ChangeNotifier {
     }
   }
 
+  final Future<Map<String, dynamic>?> Function(
+    String account,
+    String? owner,
+    Map<String, dynamic> plan,
+  )?
+  submitSdkPlan;
+
   late final _submitPlan = SubmitFamilyPlanUseCase(
-    transport,
     submissions,
     (uid) => !disposed && currentUid() == uid,
+    sendSdk: (account, plan) async => submitSdkPlan?.call(account, owner, plan),
   );
 
   final rows = <String, Map<String, dynamic>>{};
@@ -202,8 +250,6 @@ class FamilyPlanningController extends ChangeNotifier {
   bool busy = false;
   bool failed = false;
   bool complete = false;
-  DateTime? _retryScopedViewAfter;
-  bool _usingScopedMirror = false;
   bool disposed = false;
   final disposal = StreamController<void>.broadcast();
   Stream<void> get whenDisposed => disposal.stream;
@@ -222,7 +268,7 @@ class FamilyPlanningController extends ChangeNotifier {
           plans.any(
             (p) =>
                 p['status'] == 'pending' &&
-                p['type'] == 'setActivityScheduleEnabled' &&
+                familyPlanChangesActivitySchedule(p['type']) &&
                 p['targetId'] ==
                     (rows['activityOccurrences/$id']?['payload']
                         as Map?)?['schedule_id'],
@@ -336,19 +382,20 @@ class FamilyPlanningController extends ChangeNotifier {
     }
   }
 
-  bool hasMirrorSequence(Map<String, dynamic>? signal) =>
-      !failed &&
-      owner != null &&
-      source != null &&
-      signal?['ownerUid'] == owner &&
-      signal?['sourceId'] == source &&
-      (pagedMealHistory &&
-              historyReady &&
-              _historyRevision != null &&
-              signal?['mealHeadersRevision'] == _historyRevision ||
-          signal?['sequence'] is int && (signal!['sequence'] as int) <= cursor);
+  bool hasMirrorSequence(Map<String, dynamic>? signal) {
+    if (failed ||
+        owner == null ||
+        source == null ||
+        signal == null ||
+        signal['ownerUid'] != owner ||
+        signal['sourceId'] != source) {
+      return false;
+    }
+    final sequence = signal['sequence'];
+    return sequence is int && sequence <= cursor;
+  }
 
-  Future<void> _refreshMealHeaders(String account, int version) async {
+  Future<void> _refreshMealHistory(String account, int version) async {
     final page = await _readMealHeaderPage(account, version, null);
     if (page == null) return;
     _applyMealHeaderPage(page, append: false);
@@ -356,7 +403,7 @@ class FamilyPlanningController extends ChangeNotifier {
     busy = false;
     failed = false;
     notifyListeners();
-    _prefetchMealHeaders(account, version);
+    _prefetchMealHistory(account, version);
     if (source == null) {
       plans = [];
       return;
@@ -413,11 +460,7 @@ class FamilyPlanningController extends ChangeNotifier {
 
   Future<void> _fetchHistoryPlans(String account, int version) async {
     try {
-      final response = await transport.call(
-        'fetchFamilyPlans',
-        {},
-        expectedUid: account,
-      );
+      final response = await _readPlans(account);
       if (!_isCurrentHistory(account, version)) return;
       if (response['ownerUid'] != owner || response['sourceId'] != source) {
         markUnavailable();
@@ -427,14 +470,8 @@ class FamilyPlanningController extends ChangeNotifier {
         for (final row in response['plans'] as List)
           Map<String, dynamic>.from(row as Map),
       ];
-    } on CallableFailure catch (error) {
-      if (_isCurrentHistory(account, version) &&
-          const {
-            'permission-denied',
-            'unauthenticated',
-          }.contains(error.rejectionCode ?? error.code)) {
-        markUnavailable();
-      }
+    } catch (_) {
+      if (_isCurrentHistory(account, version)) markUnavailable();
     }
   }
 
@@ -477,104 +514,59 @@ class FamilyPlanningController extends ChangeNotifier {
     final clock = timing == null ? null : (Stopwatch()..start());
     try {
       if (pagedMealHistory) {
-        try {
-          await _refreshMealHeaders(account, version);
-          return;
-        } on CallableFailure catch (error) {
-          if (error.code != 'endpoint-not-deployed') rethrow;
-          if (!_isCurrentHistory(account, version)) return;
-          _historyEndpointMissing = true;
-        }
+        await _refreshMealHistory(account, version);
+        return;
       }
       complete = false;
-      final scopedView = mealHistory ? null : view?.call();
-      final progressView = scopedView?['view'] == 'mealProgress';
-      final mealView = scopedView?['view'] == 'meal' || progressView;
-      final pending = mirrorOnly || mealView
+      final scopedView = view?.call();
+      final mealView = const {
+        'ingredient',
+        'ingredientCatalog',
+        'meal',
+        'mealPlanning',
+        'mealProgress',
+      }.contains(scopedView?['view']);
+      final pending = usesTypedRecords || mirrorOnly || mealView
           ? null
           : await submissions.pending(account);
       if (pending != null) await sendReserved(account, pending);
       timing?.call('pending.done', clock!.elapsedMilliseconds);
       clock?.reset();
+      final reader = readMirror;
+      if (reader == null) throw StateError('Family mirror unavailable');
+
       var pages = 0;
-      Map<String, dynamic>? scopedResponse;
-      final retryScopedViewAfter = _retryScopedViewAfter;
-      if (progressView && scopedView != null) {
-        try {
-          scopedResponse = await transport.call('fetchFamilyMealProgress', {
-            'mealId': scopedView['mealId'],
-          }, expectedUid: account);
-        } on CallableFailure catch (error) {
-          if (error.code != 'endpoint-not-deployed') rethrow;
-          scopedResponse = await transport.call('fetchFamilyMirrorView', {
-            ...scopedView,
-            'view': 'meal',
-          }, expectedUid: account);
-        }
-      } else if (scopedView != null &&
-          (retryScopedViewAfter == null ||
-              DateTime.now().isAfter(retryScopedViewAfter))) {
-        try {
-          scopedResponse = await transport.call(
-            'fetchFamilyMirrorView',
-            scopedView,
-            expectedUid: account,
-          );
-        } on CallableFailure catch (error) {
-          if (error.code != 'endpoint-not-deployed') rethrow;
-          _retryScopedViewAfter = DateTime.now().add(
-            const Duration(minutes: 5),
-          );
-        }
-      }
-      if (disposed || currentUid() != account || version != generation) return;
-      if (scopedResponse case final response?) {
-        if (disposed || currentUid() != account || version != generation) {
-          return;
-        }
-        final records = <String, Map<String, dynamic>>{};
-        for (final raw in response['records'] as List) {
-          final row = Map<String, dynamic>.from(raw as Map);
-          records['${row['kind']}/${row['id']}'] = row;
-        }
-        owner = response['ownerUid'] as String?;
-        source = response['sourceId'] as String?;
-        rows
-          ..clear()
-          ..addAll(records);
-        cursor = response['sequence'] as int;
-        complete = true;
-        _usingScopedMirror = true;
-        pages = 1;
-      } else if (_usingScopedMirror) {
-        rows.clear();
-        cursor = 0;
-        _usingScopedMirror = false;
-      }
-      for (var page = 0; scopedResponse == null && page < 200; page++) {
+      for (var page = 0; page < 200; page++) {
         pages++;
-        final response = await transport.call('fetchFamilyMirror', {
-          'after': cursor,
-        }, expectedUid: account);
+        final responseFuture = reader(
+          account: account,
+          view: scopedView,
+          after: scopedView == null ? cursor : 0,
+          previousOwner: owner,
+          previousSource: source,
+        );
+        final response = await (scopedView?['view'] == 'home'
+            ? responseFuture.timeout(const Duration(seconds: 12))
+            : responseFuture);
         if (disposed || currentUid() != account || version != generation) {
           return;
         }
-        if (owner != response['ownerUid'] || source != response['sourceId']) {
+        final nextOwner = response?['ownerUid'] as String?;
+        final nextSource = response?['sourceId'] as String?;
+        if (scopedView != null || owner != nextOwner || source != nextSource) {
           rows.clear();
-          owner = response['ownerUid'] as String?;
-          source = response['sourceId'] as String?;
-          if (cursor != 0) {
-            cursor = 0;
-            continue;
-          }
+          owner = nextOwner;
+          source = nextSource;
         }
-        for (final raw in response['records'] as List) {
+        for (final raw in response?['records'] as List? ?? const []) {
           final row = Map<String, dynamic>.from(raw as Map);
           rows['${row['kind']}/${row['id']}'] = row;
         }
-        cursor = response['cursor'] as int;
-        if (response['hasMore'] != true) {
-          complete = true;
+        cursor =
+            (response?[scopedView == null ? 'cursor' : 'sequence'] as int?) ??
+            0;
+        if (scopedView != null || response?['hasMore'] != true) {
+          complete = owner != null && source != null;
           break;
         }
       }
@@ -588,11 +580,7 @@ class FamilyPlanningController extends ChangeNotifier {
         return;
       }
       clock?.reset();
-      final response = await transport.call(
-        'fetchFamilyPlans',
-        {},
-        expectedUid: account,
-      );
+      final response = await _readPlans(account);
       if (disposed || currentUid() != account || version != generation) return;
       timing?.call('plans.done', clock!.elapsedMilliseconds);
       if (response['ownerUid'] != owner || response['sourceId'] != source) {
@@ -603,8 +591,14 @@ class FamilyPlanningController extends ChangeNotifier {
           Map<String, dynamic>.from(row as Map),
       ];
       failed = false;
-    } catch (_) {
+    } catch (error) {
       if (version == generation) {
+        if (kDebugMode) {
+          final code = error is FirebaseException
+              ? error.code
+              : error.runtimeType;
+          debugPrint('FamilyMirror: view refresh failed ($code)');
+        }
         clear();
         failed = true;
       }
@@ -622,11 +616,9 @@ class FamilyPlanningController extends ChangeNotifier {
     rows.clear();
     plans = [];
     cursor = 0;
-    _historyRevision = null;
     owner = null;
     source = null;
     complete = false;
-    _usingScopedMirror = false;
   }
 
   void markUnavailable() {
@@ -644,6 +636,7 @@ class FamilyPlanningController extends ChangeNotifier {
     required String expectedUid,
   }) async {
     if (disposed) throw StateError('Family controller is closed');
+    if (usesTypedRecords) throw StateError('This family uses typed records');
     if (pagedMealHistory ||
         currentUid() != expectedUid ||
         uid != expectedUid ||
@@ -683,7 +676,10 @@ class FamilyPlanningController extends ChangeNotifier {
   Future<Map<String, dynamic>> sendReserved(
     String account,
     Map<String, dynamic> plan,
-  ) => _submitPlan.sendReserved(account, plan);
+  ) async {
+    if (usesTypedRecords) throw StateError('This family uses typed records');
+    return _submitPlan.sendReserved(account, plan);
+  }
 
   @override
   void dispose() {

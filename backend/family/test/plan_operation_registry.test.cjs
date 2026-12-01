@@ -1,8 +1,8 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {operations,operationFor,requiredProtocol,supportsPlan,primaryLock,resultLock,canonicalReferences,validateProtocol}=require('../common/plan_operations.cjs');
-const {validatePlan}=require('../common/plan_contract.cjs');
-const {scopeRows,loadRows}=require('../common/plan_scope.cjs');
+const {operations,operationFor,requiredProtocol,supportsPlan,primaryLock,resultLock,canonicalReferences,validateProtocol}=require('./support/plan_operations.cjs');
+const {validatePlan}=require('./support/plan_contract.cjs');
+const {scopeRows,loadRows}=require('./support/plan_scope.cjs');
 const now=Date.now(),future=now+3600000;
 const activity={name:'Training',percentagePre:20,percentagePost:30,durationMinutes:43};
 const schedule={weekdays:[1],startMinute:1020,durationMinutes:43,confirmationMode:'before',previousDayMinute:1140,validFrom:now,validUntil:null};
@@ -50,7 +50,7 @@ test('registry is complete, immutable and denies unknown/prototype operations',(
  assert.deepEqual(Object.keys(operations).sort(),Object.keys(cases).sort());
  for(const op of Object.values(operations))assert.equal(Object.isFrozen(op),true);
  for(const type of ['constructor','toString','__proto__','unexpected'])assert.throws(()=>operationFor(type));
- for(const version of [-1,0,7,'4',null])assert.throws(()=>validateProtocol({activityCommandsVersion:version}));
+ for(const version of [-1,0,9,'4',null])assert.throws(()=>validateProtocol({activityCommandsVersion:version}));
  assert.doesNotThrow(()=>validateProtocol({}));
 });
 test('inline definition and recurrence consistently increase protocol in every reader',()=>{
@@ -70,18 +70,19 @@ test('scope graph excludes old sessions and rejects missing/deleted dependencies
 });
 
 test('a meal plan can carry a calendar day without a time', () => {
-  const plannedDay = new Date().toISOString().slice(0, 10);
+  const plannedDay = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
   const plan = {
     id: 'a'.repeat(32),
     sourceId: 'b'.repeat(32),
     type: 'createMeal',
     targetId: null,
     expected: [],
-    values: {...meal, plannedAt: null, plannedDay},
+    values: {...meal, plannedAt: null, plannedDay, futureCalendarDay:true},
   };
   assert.doesNotThrow(() => validatePlan(plan));
   assert.equal(supportsPlan(plan, 4), false);
-  assert.equal(supportsPlan(plan, 5), true);
+  assert.equal(supportsPlan(plan, 5), false);
+  assert.equal(supportsPlan(plan, 7), true);
   for (const values of [
     {...plan.values, plannedAt: future},
     {...plan.values, plannedDay: '2026-02-31'},

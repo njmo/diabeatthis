@@ -1,4 +1,19 @@
-String normalizeIngredientSearch(String input) {
+import 'package:unorm_dart/unorm_dart.dart' as unorm;
+
+String normalizeIngredientSearch(String input) =>
+    _foldIngredientSearch(input).replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+
+List<String> ingredientSearchWords(String input) =>
+    RegExp(r'[\p{L}\p{N}]+', unicode: true)
+        .allMatches(
+          unorm
+              .nfkd(input.toLowerCase().replaceAll('ł', 'l'))
+              .replaceAll(RegExp(r'\p{M}', unicode: true), ''),
+        )
+        .map((match) => match.group(0)!)
+        .toList();
+
+String _foldIngredientSearch(String input) {
   const replacements = <String, String>{
     'ą': 'a',
     'ć': 'c',
@@ -38,5 +53,5 @@ String normalizeIngredientSearch(String input) {
   replacements.forEach((from, to) {
     value = value.replaceAll(from, to);
   });
-  return value.replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  return value.replaceAll(RegExp(r'\p{M}', unicode: true), '');
 }

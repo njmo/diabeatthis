@@ -1,10 +1,30 @@
 import 'package:diabeatthis/common/drift/mirrored_statement_table.dart';
 import 'package:diabeatthis/common/family_sync/family_workflow_guard.dart';
+import 'package:diabeatthis/common/family_sync/request_family_mirror_sync.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'manual retry wakes the publisher through the shared database event',
+    () async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.customStatement(
+        'INSERT OR REPLACE INTO family_mirror_transport_mode(singleton, typed) VALUES (1, 1)',
+      );
+      final wake = db.tableUpdates().firstWhere(
+        (updates) =>
+            updates.any((update) => update.table == 'family_sync_identity'),
+      );
+
+      await requestFamilyMirrorSync(db);
+
+      await wake.timeout(const Duration(seconds: 2));
+    },
+  );
+
   test(
     'raw writes and workflow locks emit shared database events after transaction',
     () async {
@@ -31,7 +51,9 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(calls, greaterThan(before));
       final prior = calls;
-      await db.customStatement('UPDATE family_sync_runtime SET requested=1');
+      await db.customStatement(
+        'UPDATE family_sync_outbox SET acknowledged_revision=revision',
+      );
       await Future<void>.delayed(Duration.zero);
       expect(calls, prior);
     },

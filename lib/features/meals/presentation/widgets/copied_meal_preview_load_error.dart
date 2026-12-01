@@ -12,12 +12,14 @@ class CopiedMealPreviewLoadError extends HookWidget {
     required this.error,
     required this.stackTrace,
     required this.mealId,
+    required this.canRepair,
     required this.onRetry,
   });
 
   final Object error;
   final StackTrace stackTrace;
   final int? mealId;
+  final bool canRepair;
   final VoidCallback onRetry;
 
   @override
@@ -40,9 +42,15 @@ class CopiedMealPreviewLoadError extends HookWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (missingConversion) ...[
-            Text(context.lang.copiedMealMissingConversion),
-            const SizedBox(height: 12),
-            MealConversionRepairButton(mealId: mealId!, onRepaired: onRetry),
+            Text(
+              canRepair
+                  ? context.lang.copiedMealMissingConversion
+                  : context.lang.copiedMealMissingConversionCaregiver,
+            ),
+            if (canRepair) ...[
+              const SizedBox(height: 12),
+              MealConversionRepairButton(mealId: mealId!, onRepaired: onRetry),
+            ],
           ],
           if (!missingConversion)
             TextButton(

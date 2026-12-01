@@ -136,6 +136,9 @@ class ActivityDefinitionSheet extends HookConsumerWidget {
                 const SizedBox(height: 12),
                 ActivityScheduleSetup(
                   value: schedule.value,
+                  cloud:
+                      draftOnly ||
+                      ref.watch(activityCatalogMaximumDurationProvider) != null,
                   onChanged: (value) {
                     schedule.value = value;
                   },

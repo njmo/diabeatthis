@@ -1,3 +1,4 @@
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/common/nutrition/confidence_level.dart';
 import 'package:diabeatthis/common/widgets/value_change_row.dart';
@@ -29,26 +30,27 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         final db = DatabaseImpl(NativeDatabase.memory());
         final container = ProviderContainer(
-          overrides: [databaseProvider.overrideWithValue(db)],
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            permissionsProvider.overrideWithValue(ApplicationPermissions.child),
+          ],
         );
         addTearDown(() async {
           container.dispose();
           await db.close();
         });
         final id = (await tester.runAsync(() async {
-          final id = await db
-              .into(db.ingredient)
-              .insert(
-                IngredientCompanion.insert(
-                  name: reference ? 'Gołąbki bez zawijania' : 'Jogurt',
-                  carbsPer100g: 20,
-                  fatPer100g: 4,
-                  fiberPer100g: 0,
-                  proteinPer100g: 5,
-                  nutritionConfidence: 0.5,
-                  isReference: Value(reference ? 1 : 0),
-                ),
-              );
+          final id = (await db.ingredientDao.add(
+            IngredientCompanion.insert(
+              name: reference ? 'Gołąbki bez zawijania' : 'Jogurt',
+              carbsPer100g: 20,
+              fatPer100g: 4,
+              fiberPer100g: 0,
+              proteinPer100g: 5,
+              nutritionConfidence: 0.5,
+              isReference: Value(reference ? 1 : 0),
+            ),
+          ))!.id;
           container.listen(ingredientDetailsControllerProvider(id), (_, _) {});
           await container.read(ingredientDetailsControllerProvider(id).future);
           return id;

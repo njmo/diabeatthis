@@ -1,10 +1,51 @@
+import 'package:diabeatthis/common/family_sync/family_meal_history_reader.dart';
 import 'package:diabeatthis/common/family_sync/presentation/family_planned_meal_card.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
+import 'package:diabeatthis/core/domain/model/meal.dart';
 import 'package:diabeatthis/core/domain/model/meal_status_flow.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('planning filters dated and untimed meals in the local day', () {
+    final day = DateTime(2026, 11, 27);
+    Map<String, dynamic> row(
+      int id, {
+      DateTime? plannedAt,
+      String? plannedDay,
+      bool deleted = false,
+    }) => {
+      'kind': 'meals',
+      'deleted': deleted,
+      'payload': {
+        'id': id,
+        'name': 'Meal $id',
+        'status': 'planned',
+        'planned_at': plannedAt?.millisecondsSinceEpoch,
+        'planned_day': plannedDay,
+      },
+    };
+    final rows = [
+      row(1, plannedAt: day.add(const Duration(hours: 10))),
+      row(2, plannedDay: '2026-11-27'),
+      row(3, plannedAt: day.add(const Duration(days: 1))),
+      row(4, plannedDay: '2026-11-27', deleted: true),
+      row(5, plannedAt: day.add(const Duration(hours: 8))),
+    ];
+    expect(
+      familyPlanningMeals(
+        rows,
+        dashboardDay: day,
+        newestFirst: false,
+      ).map((meal) => meal.id),
+      [2, 5, 1],
+    );
+    expect(
+      familyPlanningMeals(rows, newestFirst: true).map((meal) => meal.id),
+      [3, 1, 5, 2],
+    );
+  });
+
   testWidgets(
     'compact caregiver summary keeps pending state, monitoring and retry action',
     (tester) async {
@@ -20,15 +61,14 @@ void main() {
               width: 320,
               child: FamilyPlannedMealCard(
                 compact: true,
-                payload: {
-                  'id': 1,
-                  'name': 'Lunch',
-                  'status': 'eaten',
-                  'planned_at': DateTime.now().millisecondsSinceEpoch,
-                  'carbs': 23,
-                  'insulin': 2,
-                },
-                history: const [],
+                meal: Meal(
+                  id: 1,
+                  name: 'Lunch',
+                  status: 'eaten',
+                  plannedAt: DateTime.now(),
+                  carbs: 23,
+                  insulin: 2,
+                ),
                 locked: true,
                 monitoring: true,
                 requestStatusLabel: 'Pending change',
@@ -77,12 +117,12 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
               body: FamilyPlannedMealCard(
-                payload: {
-                  'name': 'Lunch',
-                  'status': 'planned',
-                  'planned_at': DateTime.now().millisecondsSinceEpoch,
-                },
-                history: const [],
+                meal: Meal(
+                  id: 1,
+                  name: 'Lunch',
+                  status: 'planned',
+                  plannedAt: DateTime.now(),
+                ),
                 locked: monitoring,
                 monitoring: monitoring,
                 onOpen: () => opened++,

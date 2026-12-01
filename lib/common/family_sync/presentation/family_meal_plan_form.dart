@@ -28,8 +28,10 @@ class FamilyMealPlanForm extends ConsumerStatefulWidget {
     required this.rows,
     required this.onSubmit,
     this.initial,
+    this.supportsIngredientDraftWrites = false,
   });
   final List<Map<String, dynamic>> rows;
+  final bool supportsIngredientDraftWrites;
   final Map<String, dynamic>? initial;
   final Future<void> Function(Map<String, dynamic>) onSubmit;
   @override
@@ -41,6 +43,7 @@ class FamilyMealPlanFormState extends ConsumerState<FamilyMealPlanForm> {
   CaregiverMealFormActions get actions =>
       initializedActions ??= CaregiverMealFormActions(
         rows: widget.rows,
+        supportsIngredientDraftWrites: widget.supportsIngredientDraftWrites,
         catalog: ref.read(catalogRepositoryProvider),
       );
   late final draft = familyMealDraft(widget.rows, widget.initial);

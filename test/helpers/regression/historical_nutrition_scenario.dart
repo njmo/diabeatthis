@@ -57,20 +57,18 @@ class HistoricalNutritionScenario {
             createdAt: Value(at),
           ),
         );
-    await db
-        .into(db.mealIngredients)
-        .insert(
-          MealIngredientsCompanion.insert(
-            mealId: id,
-            ingredientId: ingredientId,
-            amount: const Value(200),
-            consumedAmount: Value(zeroConsumed ? 0 : 150),
-            quantityConfidence: .8,
-            consumedConfidence: const Value(.8),
-            createdAt: Value(at),
-            updatedAt: Value(at),
-          ),
-        );
+    await db.mealIngredientsDao.add(
+      MealIngredientsCompanion.insert(
+        mealId: id,
+        ingredientId: ingredientId,
+        amount: const Value(200),
+        consumedAmount: Value(zeroConsumed ? 0 : 150),
+        quantityConfidence: .8,
+        consumedConfidence: const Value(.8),
+        createdAt: Value(at),
+        updatedAt: Value(at),
+      ),
+    );
     if (snapshots) {
       await db.into(db.mealSnapshot).insert(snapshot(id, consumed: false));
       if (consumed) {
@@ -138,9 +136,8 @@ class HistoricalNutritionScenario {
     required double fat,
     required double confidence,
   }) async {
-    await (db.update(
-      db.ingredient,
-    )..where((row) => row.id.equals(ingredientId))).write(
+    await db.ingredientDao.writeIngredient(
+      ingredientId,
       IngredientCompanion(
         carbsPer100g: Value(carbs),
         fatPer100g: Value(fat),
@@ -148,7 +145,7 @@ class HistoricalNutritionScenario {
         updatedAt: Value(at.millisecondsSinceEpoch),
       ),
     );
-    // The trigger supplies OLD facts. Control only its clock for this scenario.
+    // The DAO records the previous values. Set the historical time for this scenario.
     final history =
         await (db.select(db.ingredientStatusHistory)
               ..where((row) => row.ingredientId.equals(ingredientId))

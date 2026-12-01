@@ -1,5 +1,5 @@
-import 'package:diabeatthis/common/family_chat/presentation/shortcut_emoji_picker.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
+import 'package:diabeatthis/features/family_chat/presentation/shortcut_emoji_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

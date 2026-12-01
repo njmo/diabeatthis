@@ -1,6 +1,7 @@
 import 'package:diabeatthis/common/family_sync/presentation/family_planned_meal_card.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/common/widgets/meal_start/meal_start_header.dart';
+import 'package:diabeatthis/core/domain/model/meal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -19,13 +20,12 @@ void main() {
     await tester.pumpWidget(
       host(
         FamilyPlannedMealCard(
-          payload: {
-            'name': 'Lunch',
-            'status': 'planned',
-            'purpose': 'meal',
-            'planned_at': DateTime(2026, 11, 8, 12).millisecondsSinceEpoch,
-          },
-          history: const [],
+          meal: Meal(
+            id: 1,
+            name: 'Lunch',
+            status: 'planned',
+            plannedAt: DateTime(2026, 11, 8, 12),
+          ),
           locked: true,
           monitoring: true,
           onOpen: () => opened = true,

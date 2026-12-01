@@ -18,14 +18,14 @@ class DeviceStatusDashboard extends ConsumerWidget {
   const DeviceStatusDashboard({
     super.key,
     required this.deviceStatus,
-    this.allowLocalActions = true,
+    this.showLocalLowTreatmentSuggestion = true,
     this.readingIsOld,
     this.readings,
     this.glucose,
     this.useDeviceGlucose = true,
     this.showDeviceCards = true,
   });
-  final bool allowLocalActions;
+  final bool showLocalLowTreatmentSuggestion;
   final Glucose? glucose;
   final bool useDeviceGlucose;
   final bool? readingIsOld;
@@ -80,7 +80,7 @@ class DeviceStatusDashboard extends ConsumerWidget {
               pumpType: detectedPump,
               showDeviceCards: showCards,
             ),
-          if (allowLocalActions &&
+          if (showLocalLowTreatmentSuggestion &&
               deviceStatus.carbsReq > 0 &&
               ref
                       .watch(

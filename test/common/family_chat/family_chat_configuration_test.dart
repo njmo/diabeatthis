@@ -2,14 +2,14 @@ import 'dart:async';
 
 import 'package:diabeatthis/common/auth/google_account.dart';
 import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_preferences_provider.dart';
-import 'package:diabeatthis/common/family_chat/domain/family_chat_preferences.dart';
-import 'package:diabeatthis/common/family_chat/presentation/family_chat_configuration.dart';
 import 'package:diabeatthis/common/l10n/application_language.dart';
 import 'package:diabeatthis/core/data/provider/initial_configuration_provider.dart';
 import 'package:diabeatthis/core/data/provider/shared_prefs_provider.dart';
 import 'package:diabeatthis/core/data_sources/config/data_source_config.dart';
 import 'package:diabeatthis/core/data_sources/config/data_source_option_availability.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_preferences_provider.dart';
+import 'package:diabeatthis/features/family_chat/domain/family_chat_preferences.dart';
+import 'package:diabeatthis/features/family_chat/presentation/family_chat_configuration.dart';
 import 'package:diabeatthis/features/settings/presentation/setup/setup_wizard.dart';
 import 'package:diabeatthis/features/settings/presentation/setup/setup_wizard_state.dart';
 import 'package:flutter/material.dart';
@@ -354,4 +354,24 @@ void main() {
       expect(value.retention, ChatRetention.day);
     },
   );
+  testWidgets('hidden retention editor leaves the account switch available', (
+    tester,
+  ) async {
+    FamilyChatPreferences? changed;
+    await tester.pumpWidget(
+      localizedMaterialApp(
+        home: Scaffold(
+          body: FamilyChatConfiguration(
+            value: const FamilyChatPreferences(),
+            showRetention: false,
+            showRetentionWhenDisabled: true,
+            onChanged: (value) => changed = value,
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(DropdownButtonFormField<ChatRetention>), findsNothing);
+    await tester.tap(find.byType(SwitchListTile));
+    expect(changed?.enabled, isFalse);
+  });
 }

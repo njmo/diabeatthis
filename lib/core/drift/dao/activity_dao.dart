@@ -28,13 +28,18 @@ class ActivityDao extends DatabaseAccessor<DatabaseImpl>
   }
 
   Future<ActivityData> updateActivity(ActivityCompanion activity) async {
-    await update(db.activity).replace(activity);
+    await update(
+      db.activity,
+    ).replace(activity.copyWith(isSynced: const Value(false)));
     return getActivityById(activity.id.value);
   }
 
   Stream<List<ActivityData>> watchActivities({int? limit}) {
     final query = select(db.activity)
-      ..orderBy([(activity) => OrderingTerm.asc(activity.name)]);
+      ..orderBy([
+        (activity) => OrderingTerm.asc(activity.name),
+        (activity) => OrderingTerm.asc(activity.id),
+      ]);
     if (limit != null) {
       query.limit(limit);
     }
@@ -123,19 +128,26 @@ class ActivityDao extends DatabaseAccessor<DatabaseImpl>
     DateTime endedAt,
   ) async {
     if (!endedAt.isAfter(expectedStart)) return false;
-    final count =
-        await (update(db.activityLog)..where(
-              (row) =>
-                  row.id.equals(id) &
-                  row.startedAt.equals(expectedStart.millisecondsSinceEpoch) &
-                  row.endedAt.isNull(),
-            ))
-            .write(
-              ActivityLogCompanion(
-                endedAt: Value(endedAt.millisecondsSinceEpoch),
-              ),
-            );
-    return count == 1;
+    return transaction(() async {
+      final count =
+          await (update(db.activityLog)..where(
+                (row) =>
+                    row.id.equals(id) &
+                    row.startedAt.equals(expectedStart.millisecondsSinceEpoch) &
+                    row.endedAt.isNull(),
+              ))
+              .write(
+                ActivityLogCompanion(
+                  isSynced: const Value(false),
+                  updatedAt: Value(_activityUpdateTimestamp()),
+                  endedAt: Value(endedAt.millisecondsSinceEpoch),
+                ),
+              );
+      if (count == 1) {
+        await _closeActivityTargets(id, endedAt.millisecondsSinceEpoch);
+      }
+      return count == 1;
+    });
   }
 
   Future<bool> updateCompletedActivityLogTimes({
@@ -146,20 +158,27 @@ class ActivityDao extends DatabaseAccessor<DatabaseImpl>
     required DateTime endedAt,
   }) async {
     if (!endedAt.isAfter(startedAt)) return false;
-    final count =
-        await (update(db.activityLog)..where(
-              (row) =>
-                  row.id.equals(id) &
-                  row.startedAt.equals(expectedStart.millisecondsSinceEpoch) &
-                  row.endedAt.equals(expectedEnd.millisecondsSinceEpoch),
-            ))
-            .write(
-              ActivityLogCompanion(
-                startedAt: Value(startedAt.millisecondsSinceEpoch),
-                endedAt: Value(endedAt.millisecondsSinceEpoch),
-              ),
-            );
-    return count == 1;
+    return transaction(() async {
+      final count =
+          await (update(db.activityLog)..where(
+                (row) =>
+                    row.id.equals(id) &
+                    row.startedAt.equals(expectedStart.millisecondsSinceEpoch) &
+                    row.endedAt.equals(expectedEnd.millisecondsSinceEpoch),
+              ))
+              .write(
+                ActivityLogCompanion(
+                  startedAt: Value(startedAt.millisecondsSinceEpoch),
+                  isSynced: const Value(false),
+                  updatedAt: Value(_activityUpdateTimestamp()),
+                  endedAt: Value(endedAt.millisecondsSinceEpoch),
+                ),
+              );
+      if (count == 1) {
+        await _closeActivityTargets(id, endedAt.millisecondsSinceEpoch);
+      }
+      return count == 1;
+    });
   }
 
   Future<bool> updateCompletedActivitySummary({
@@ -174,6 +193,8 @@ class ActivityDao extends DatabaseAccessor<DatabaseImpl>
           ActivityLogCompanion(
             intensity: Value(intensity),
             notes: Value(notes),
+            isSynced: const Value(false),
+            updatedAt: Value(_activityUpdateTimestamp()),
             summarizedAt: Value(DateTime.now().millisecondsSinceEpoch),
           ),
         );
@@ -210,6 +231,8 @@ class ActivityDao extends DatabaseAccessor<DatabaseImpl>
             ))
             .write(
               ActivityLogCompanion(
+                isSynced: const Value(false),
+                updatedAt: Value(_activityUpdateTimestamp()),
                 summaryDismissedAt: Value(
                   DateTime.now().millisecondsSinceEpoch,
                 ),
@@ -335,25 +358,74 @@ class ActivityDao extends DatabaseAccessor<DatabaseImpl>
     )..where((tbl) => tbl.id.equals(id))).watchSingleOrNull();
   }
 
-  Future<void> updateActivityLog(ActivityLogCompanion activityLog) async {
-    await into(db.activityLog).insertOnConflictUpdate(activityLog);
-  }
+  int _activityUpdateTimestamp() =>
+      (clock.now().millisecondsSinceEpoch ~/ 1000) * 1000;
 
-  Future<void> removeActivityLog(ActivityLogCompanion companion) async {
+  Future<void> updateActivityLog(ActivityLogCompanion activityLog) =>
+      transaction(() async {
+        final existing = activityLog.id.present
+            ? await getActivityLogByIdOrNull(activityLog.id.value)
+            : null;
+        final changes = existing == null
+            ? activityLog
+            : activityLog.copyWith(
+                isSynced: const Value(false),
+                updatedAt: Value(_activityUpdateTimestamp()),
+              );
+        await into(db.activityLog).insertOnConflictUpdate(changes);
+        if (existing != null &&
+            changes.endedAt.present &&
+            changes.endedAt.value != null) {
+          await _closeActivityTargets(existing.id, changes.endedAt.value!);
+        }
+      });
+
+  Future<int> _closeActivityTargets(int id, int closedAt) =>
+      (update(db.tempTargetOperation)..where(
+            (row) =>
+                row.kind.equals('start') &
+                row.targetType.equals('activity') &
+                row.entityId.equals(id) &
+                row.closedAt.isNull(),
+          ))
+          .write(TempTargetOperationCompanion(closedAt: Value(closedAt)));
+
+  Future<void> deleteActivity(int id) => transaction(() async {
+    final logs = await (select(
+      db.activityLog,
+    )..where((row) => row.activityId.equals(id))).get();
+    for (final row in logs) {
+      await _deleteActivityLog(row);
+    }
+    await (delete(db.activity)..where((row) => row.id.equals(id))).go();
+  });
+
+  Future<void> _deleteActivityLog(ActivityLogData row) async {
+    await _closeActivityTargets(
+      row.id,
+      row.endedAt ?? _activityUpdateTimestamp(),
+    );
+    await db.lowTreatmentContextDao.unlinkRelatedActivity(row.id);
     await (delete(
       db.activityLog,
-    )..where((tbl) => tbl.id.equals(companion.id.value))).go();
+    )..where((entry) => entry.id.equals(row.id))).go();
   }
 
-  Future<bool> removeActivityLogIfOpen(int id, DateTime expectedStart) async {
-    final removed =
-        await (delete(db.activityLog)..where(
-              (row) =>
-                  row.id.equals(id) &
-                  row.startedAt.equals(expectedStart.millisecondsSinceEpoch) &
-                  row.endedAt.isNull(),
-            ))
-            .go();
-    return removed == 1;
-  }
+  Future<void> removeActivityLog(ActivityLogCompanion companion) =>
+      transaction(() async {
+        final row = await getActivityLogByIdOrNull(companion.id.value);
+        if (row != null) await _deleteActivityLog(row);
+      });
+
+  Future<bool> removeActivityLogIfOpen(int id, DateTime expectedStart) =>
+      transaction(() async {
+        final row = await getActivityLogByIdOrNull(id);
+        if (row == null ||
+            row.endedAt != null ||
+            row.startedAt != expectedStart.millisecondsSinceEpoch) {
+          return false;
+        }
+        await _deleteActivityLog(row);
+        return true;
+      });
 }

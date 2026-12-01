@@ -1,118 +1,247 @@
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family_sync/child_ingredient_search_repository.dart';
-import 'package:diabeatthis/common/family_sync/edit_family_quick_treatment_use_case.dart';
+import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart' show CallableFailure;
 import 'package:diabeatthis/common/family_sync/family_plan_submission_store.dart';
 import 'package:diabeatthis/common/family_sync/family_planning_controller.dart';
 import 'package:diabeatthis/common/family_sync/submit_family_plan_use_case.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 
 void main() {
+  test('typed meal history does not compare consent with legacy headers', () {
+    final db = DatabaseImpl(NativeDatabase.memory());
+    addTearDown(db.close);
+    final history =
+        FamilyPlanningController(
+            () => 'parent',
+            FamilyPlanSubmissionStore(db),
+            mealHistory: true,
+            usesTypedRecords: true,
+          )
+          ..owner = 'child'
+          ..source = 'source'
+          ..cursor = 7;
+    addTearDown(history.dispose);
+    final signal = {
+      'ownerUid': 'child',
+      'sourceId': 'source',
+      'sequence': 7,
+    };
+    expect(history.hasMirrorSequence(signal), isTrue);
+    expect(history.hasMirrorSequence({...signal, 'sequence': 8}), isFalse);
+    expect(
+      history.hasMirrorSequence({...signal, 'sourceId': 'other'}),
+      isFalse,
+    );
+  });
+
   test(
-    'meal history remains available before the new server endpoint is deployed',
+    'typed planning reads records without using legacy plan commands',
+    () async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      final controller = FamilyPlanningController(
+        () => 'parent',
+        FamilyPlanSubmissionStore(db),
+        usesTypedRecords: true,
+        readMirror:
+            ({
+              required account,
+              required view,
+              required after,
+              required previousOwner,
+              required previousSource,
+            }) async => {
+              'ownerUid': 'child',
+              'sourceId': 'source',
+              'records': [],
+              'hasMore': false,
+            },
+        readPlanStatuses:
+            ({required account, required owner, required source}) async =>
+                throw StateError('Unexpected legacy plan status read'),
+      );
+      addTearDown(controller.dispose);
+      await controller.refreshAndWait();
+      expect(controller.complete, isTrue);
+      expect(controller.failed, isFalse);
+      expect(controller.plans, isEmpty);
+      await expectLater(
+        controller.submit(
+          type: 'confirmActivity',
+          targetId: 1,
+          values: {},
+          baseRows: [],
+          expectedSource: 'source',
+          expectedUid: 'parent',
+        ),
+        throwsStateError,
+      );
+    },
+  );
+  test(
+    'caregiver home loads its records and plan statuses through the readers',
     () async {
       final db = DatabaseImpl(NativeDatabase.memory());
       addTearDown(db.close);
       final calls = <String>[];
-      final transport = AuthenticatedCallableTransport(
-        client: MockClient((request) async {
-          final operation = request.url.pathSegments.last;
-          calls.add(operation);
-          return switch (operation) {
-            'fetchFamilyMealHeaders' => http.Response('Not Found', 404),
-            'fetchFamilyMirror' => http.Response(
-              '{"result":{"ownerUid":"child","sourceId":"legacy","cursor":1,'
-              '"hasMore":false,"records":[{"kind":"meals","id":"1","sequence":1}]}}',
-              200,
-            ),
-            'fetchFamilyPlans' => http.Response(
-              '{"result":{"ownerUid":"child","sourceId":"legacy","plans":[]}}',
-              200,
-            ),
-            _ => throw StateError('Unexpected operation: $operation'),
-          };
-        }),
-        projectId: 'test',
-        currentUid: () => 'parent',
-        identity: () async => const CallableIdentity('parent', 'token', 'app'),
+      final controller = FamilyPlanningController(
+        () => 'parent',
+        FamilyPlanSubmissionStore(db),
+        view: () => {'view': 'home'},
+        readMirror:
+            ({
+              required account,
+              required view,
+              required after,
+              required previousOwner,
+              required previousSource,
+            }) async {
+              calls.add(view!['view']! as String);
+              return {
+                'ownerUid': 'child',
+                'sourceId': 'active',
+                'sequence': 4,
+                'records': [
+                  {'kind': 'meals', 'id': '1'},
+                ],
+              };
+            },
+        readPlanStatuses:
+            ({required account, required owner, required source}) async {
+              expect((account, owner, source), ('parent', 'child', 'active'));
+              calls.add('statuses');
+              return {
+                'ownerUid': owner,
+                'sourceId': source,
+                'plans': [
+                  {'id': 'pending', 'status': 'pending'},
+                ],
+              };
+            },
       );
+      addTearDown(controller.dispose);
+      await controller.refreshAndWait();
+      expect(controller.failed, isFalse);
+      expect(controller.rows.keys, ['meals/1']);
+      expect(controller.plans.single['status'], 'pending');
+      expect(calls, ['home', 'statuses']);
+    },
+  );
+
+  test('SDK confirmation clears the durable plan without a callable', () async {
+    final db = DatabaseImpl(NativeDatabase.memory());
+    addTearDown(db.close);
+    final store = FamilyPlanSubmissionStore(db);
+    final submission = SubmitFamilyPlanUseCase(
+      store,
+      (uid) => uid == 'parent',
+      sendSdk: (uid, plan) async {
+        expect(await store.pending(uid), plan);
+        return {'id': plan['id'], 'status': 'pending'};
+      },
+    );
+    final plan = await store.reserve('parent', {'id': 'queued'});
+    final receipt = await submission.sendReserved('parent', plan);
+    expect(receipt, {'id': 'queued', 'status': 'pending'});
+    expect(await store.pending('parent'), isNull);
+  });
+
+  test(
+    'meal history uses SDK pages without requesting legacy headers',
+    () async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      final calls = <String>[];
+      final cursors = <String?>[];
+      const next = 'sdk/child/source/3/older';
       final history = FamilyPlanningController(
-        transport,
         () => 'parent',
         FamilyPlanSubmissionStore(db),
         mealHistory: true,
+        readPlanStatuses:
+            ({required account, required owner, required source}) async {
+              calls.add('statuses');
+              return _emptyPlans(owner, source);
+            },
+        readMealHistory:
+            ({
+              required account,
+              required query,
+              required category,
+              required cursor,
+            }) async {
+              expect(account, 'parent');
+              cursors.add(cursor);
+              final first = cursor == null;
+              return {
+                'ownerUid': 'child',
+                'sourceId': 'source',
+                'sequence': 3,
+                'historyReady': true,
+                'nextCursor': first ? next : null,
+                'records': [
+                  {'kind': 'meals', 'id': first ? '9' : '7'},
+                ],
+              };
+            },
       );
       addTearDown(history.dispose);
       await history.refreshAndWait();
-
-      expect(history.failed, isFalse);
-      expect(history.pagedMealHistory, isFalse);
-      expect(history.rows.keys, ['meals/1']);
-      expect(calls, [
-        'fetchFamilyMealHeaders',
-        'fetchFamilyMirror',
-        'fetchFamilyPlans',
-      ]);
+      await history.loadMoreMealHistory();
+      expect(history.rows.keys, ['meals/9', 'meals/7']);
+      expect(cursors, [null, next]);
+      expect(calls, ['statuses']);
     },
   );
 
   test('a prefetched page cannot cross a child mirror source change', () async {
     final db = DatabaseImpl(NativeDatabase.memory());
     addTearDown(db.close);
-    final oldPage = Completer<http.Response>();
+    final oldPage = Completer<Map<String, dynamic>>();
     var source = 'old';
-    http.Response reply(String source, {String? cursor, int meal = 1}) =>
-        http.Response(
-          jsonEncode({
-            'result': {
-              'ownerUid': 'child',
-              'sourceId': source,
-              'sequence': 1,
-              'mealHeadersRevision': 1,
-              'initialHeadersComplete': true,
-              'nextCursor': cursor,
-              'records': [
-                {'kind': 'meals', 'id': '$meal'},
-              ],
-              'plans': [],
-            },
-          }),
-          200,
-        );
-    final transport = AuthenticatedCallableTransport(
-      client: MockClient((request) async {
-        final data = (jsonDecode(request.body) as Map)['data'] as Map;
-        if (data['cursor'] == 'old-next') return oldPage.future;
-        return source == 'old'
-            ? reply(source, cursor: 'old-next')
-            : reply(source, meal: 3);
-      }),
-      projectId: 'test',
-      currentUid: () => 'parent',
-      identity: () async => const CallableIdentity('parent', 'token', 'app'),
-    );
+    Map<String, dynamic> page(String source, {String? cursor, int meal = 1}) =>
+        {
+          'ownerUid': 'child',
+          'sourceId': source,
+          'sequence': 1,
+          'historyReady': true,
+          'nextCursor': cursor,
+          'records': [
+            {'kind': 'meals', 'id': '$meal'},
+          ],
+        };
     final history = FamilyPlanningController(
-      transport,
       () => 'parent',
       FamilyPlanSubmissionStore(db),
       mealHistory: true,
+      readMealHistory:
+          ({
+            required account,
+            required query,
+            required category,
+            required cursor,
+          }) {
+            if (cursor == 'old-next') return oldPage.future;
+            return Future.value(
+              source == 'old'
+                  ? page(source, cursor: 'old-next')
+                  : page(source, meal: 3),
+            );
+          },
+      readPlanStatuses: _readEmptyPlans,
     );
     addTearDown(history.dispose);
     await history.refreshAndWait();
-    final append = history.loadMoreMealHeaders();
+    final append = history.loadMoreMealHistory();
     source = 'new';
     await history.refreshMirrorForSignal({
       'ownerUid': 'child',
       'sourceId': source,
       'sequence': 1,
     });
-    oldPage.complete(reply('old', meal: 2));
+    oldPage.complete(page('old', meal: 2));
     await append;
     expect(history.source, 'new');
     expect(history.rows.keys, ['meals/3']);
@@ -123,59 +252,43 @@ void main() {
     () async {
       final db = DatabaseImpl(NativeDatabase.memory());
       addTearDown(db.close);
-      final operations = <String>[];
       final calls = <Object?>[];
       var migrationPages = 0;
-      final transport = AuthenticatedCallableTransport(
-        client: MockClient((request) async {
-          final operation = request.url.pathSegments.last;
-          final data = (jsonDecode(request.body) as Map)['data'] as Map;
-          operations.add(operation);
-          final plans = operation == 'fetchFamilyPlans';
-          final after = data['cursor'];
-          if (!plans) calls.add(after);
-          final migrating = !plans && migrationPages++ < 2;
-          final id = after == 'next' ? '2' : '1';
-          return http.Response(
-            jsonEncode({
-              'result': {
-                'ownerUid': 'child',
-                'sourceId': 'source',
-                if (plans)
-                  'plans': []
-                else ...{
-                  'sequence': 7,
-                  'mealHeadersRevision': 3,
-                  'initialHeadersComplete': !migrating,
-                  'nextCursor': migrating
-                      ? 'migration'
-                      : after == 'next'
-                      ? null
-                      : 'next',
-                  'records': [
-                    if (!migrating)
-                      {
-                        'kind': 'meals',
-                        'id': id,
-                        'payload': {'id': int.parse(id)},
-                      },
-                  ],
-                },
-              },
-            }),
-            200,
-          );
-        }),
-        projectId: 'test',
-        currentUid: () => 'parent',
-        identity: () async => const CallableIdentity('parent', 'token', 'app'),
-      );
       final history = FamilyPlanningController(
-        transport,
         () => 'parent',
         FamilyPlanSubmissionStore(db),
         mealHistory: true,
-        view: () => {'view': 'history'},
+        readMealHistory:
+            ({
+              required account,
+              required query,
+              required category,
+              required cursor,
+            }) async {
+              calls.add(cursor);
+              final migrating = migrationPages++ < 2;
+              final id = cursor == 'next' ? '2' : '1';
+              return {
+                'ownerUid': 'child',
+                'sourceId': 'source',
+                'sequence': 7,
+                'historyReady': !migrating,
+                'nextCursor': migrating
+                    ? 'migration-$migrationPages'
+                    : cursor == 'next'
+                    ? null
+                    : 'next',
+                'records': [
+                  if (!migrating)
+                    {
+                      'kind': 'meals',
+                      'id': id,
+                      'payload': {'id': int.parse(id)},
+                    },
+                ],
+              };
+            },
+        readPlanStatuses: _readEmptyPlans,
       );
       addTearDown(history.dispose);
       await history.refreshAndWait();
@@ -186,19 +299,24 @@ void main() {
         history.hasMirrorSequence({
           'ownerUid': 'child',
           'sourceId': 'source',
-          'sequence': 14,
-          'mealHeadersRevision': 3,
+          'sequence': 7,
+          'historyReady': true,
         }),
         isTrue,
       );
-      await history.loadMoreMealHeaders();
+      expect(
+        history.hasMirrorSequence({
+          'ownerUid': 'child',
+          'sourceId': 'source',
+          'sequence': 8,
+          'historyReady': true,
+        }),
+        isFalse,
+      );
+      await history.loadMoreMealHistory();
       expect(history.rows.keys, ['meals/1', 'meals/2']);
       expect(history.historyHasMore, isFalse);
-      expect(calls, [null, 'migration', 'migration', 'next']);
-      expect(
-        operations,
-        everyElement(anyOf('fetchFamilyMealHeaders', 'fetchFamilyPlans')),
-      );
+      expect(calls, [null, 'migration-1', 'migration-2', 'next']);
     },
   );
 
@@ -214,26 +332,18 @@ void main() {
       });
       final reserved = await store.reserve('parent', {'id': 'plan'});
       final requestStarted = Completer<void>();
-      final response = Completer<http.Response>();
-      final transport = AuthenticatedCallableTransport(
-        client: MockClient((_) {
-          requestStarted.complete();
-          return response.future;
-        }),
-        projectId: 'test',
-        currentUid: () => 'parent',
-        identity: () async => const CallableIdentity('parent', 'token', 'app'),
-      );
+      final response = Completer<Map<String, dynamic>>();
       final submission = SubmitFamilyPlanUseCase(
-        transport,
         store,
         (_) => !disposed,
+        sendSdk: (_, _) {
+          requestStarted.complete();
+          return response.future;
+        },
       ).sendReserved('parent', reserved);
       await requestStarted.future;
       disposed = true;
-      response.complete(
-        http.Response('{"result":{"id":"plan","status":"pending"}}', 200),
-      );
+      response.complete({'id': 'plan', 'status': 'pending'});
       await submission;
       expect(await store.pending('parent'), isNull);
     },
@@ -246,54 +356,50 @@ void main() {
       addTearDown(db.close);
       const source = 'source';
       final operations = <String>[];
-      final transport = AuthenticatedCallableTransport(
-        client: MockClient((request) async {
-          final operation = request.url.pathSegments.last;
-          final data = (jsonDecode(request.body) as Map)['data'] as Map;
-          operations.add('$operation/${data['view'] ?? ''}');
-          final meal = data['view'] == 'meal';
-          return http.Response(
-            jsonEncode({
-              'result': {
-                'ownerUid': 'child',
-                'sourceId': source,
-                if (operation == 'fetchFamilyPlans')
-                  'plans': []
-                else ...{
-                  'sequence': meal ? 20 : 10,
-                  'records': [
-                    {'kind': 'meals', 'id': '1'},
-                    if (meal) {'kind': 'mealIngredients', 'id': '2'},
-                  ],
-                },
-              },
-            }),
-            200,
-          );
-        }),
-        projectId: 'test',
-        currentUid: () => 'parent',
-        identity: () async => const CallableIdentity('parent', 'token', 'app'),
-      );
+      Future<Map<String, dynamic>> readMirror({
+        required String account,
+        required Map<String, Object?>? view,
+        required int after,
+        required String? previousOwner,
+        required String? previousSource,
+      }) async {
+        operations.add(view!['view'] as String);
+        final meal = view['view'] == 'meal';
+        return {
+          'ownerUid': 'child',
+          'sourceId': source,
+          'sequence': meal ? 20 : 10,
+          'records': [
+            {'kind': 'meals', 'id': '1'},
+            if (meal) {'kind': 'mealIngredients', 'id': '2'},
+          ],
+        };
+      }
+
       final store = FamilyPlanSubmissionStore(db);
       final home = FamilyPlanningController(
-        transport,
         () => 'parent',
         store,
         view: () => {'view': 'home'},
+        readMirror: readMirror,
+        readPlanStatuses:
+            ({required account, required owner, required source}) async {
+              operations.add('statuses');
+              return _emptyPlans(owner, source);
+            },
       );
       final details = FamilyPlanningController(
-        transport,
         () => 'parent',
         store,
         view: () => {'view': 'meal', 'mealId': 1},
+        readMirror: readMirror,
       );
       addTearDown(home.dispose);
       addTearDown(details.dispose);
       await home.refreshAndWait();
-      expect(operations, ['fetchFamilyMirrorView/home', 'fetchFamilyPlans/']);
+      expect(operations, ['home', 'statuses']);
       await details.refreshAndWait(mirrorOnly: true);
-      expect(operations.last, 'fetchFamilyMirrorView/meal');
+      expect(operations.last, 'meal');
       expect(home.rows.keys, ['meals/1']);
       expect(home.cursor, 10);
       expect(details.rows.keys, ['meals/1', 'mealIngredients/2']);
@@ -302,62 +408,41 @@ void main() {
     },
   );
 
-  test('missing scoped endpoint falls back to an incremental mirror', () async {
+  test('missing scoped reader leaves the mirror unavailable', () async {
     final db = DatabaseImpl(NativeDatabase.memory());
     addTearDown(db.close);
-    final operations = <String>[];
-    final transport = AuthenticatedCallableTransport(
-      client: MockClient((request) async {
-        final operation = request.url.pathSegments.last;
-        final data = (jsonDecode(request.body) as Map)['data'] as Map;
-        operations.add('$operation/${data['after'] ?? ''}');
-        if (operation == 'fetchFamilyMirrorView') {
-          return http.Response(
-            '<html>Not Found</html>',
-            404,
-            headers: {'content-type': 'text/html'},
-          );
-        }
-        return http.Response(
-          jsonEncode({
-            'result': {
-              'ownerUid': 'child',
-              'sourceId': 'source',
-              if (operation == 'fetchFamilyPlans')
-                'plans': []
-              else ...{
-                'cursor': 20,
-                'hasMore': false,
-                'records': [
-                  {'kind': 'meals', 'id': '1'},
-                ],
-              },
-            },
-          }),
-          200,
-        );
-      }),
-      projectId: 'test',
-      currentUid: () => 'parent',
-      identity: () async => const CallableIdentity('parent', 'token', 'app'),
-    );
     final controller = FamilyPlanningController(
-      transport,
       () => 'parent',
       FamilyPlanSubmissionStore(db),
       view: () => {'view': 'home'},
     );
     addTearDown(controller.dispose);
     await controller.refreshAndWait();
-    await controller.refreshAndWait(mirrorOnly: true);
+    expect(controller.failed, isTrue);
+    expect(controller.rows, isEmpty);
+  });
+
+  test('a linked child without a published source is still waiting', () async {
+    final db = DatabaseImpl(NativeDatabase.memory());
+    addTearDown(db.close);
+    final controller = FamilyPlanningController(
+      () => 'parent',
+      FamilyPlanSubmissionStore(db),
+      view: () => {'view': 'home'},
+      usesTypedRecords: true,
+      readMirror: ({
+        required account,
+        required view,
+        required after,
+        required previousOwner,
+        required previousSource,
+      }) async => null,
+    );
+    addTearDown(controller.dispose);
+    await controller.refreshAndWait();
+    expect(controller.complete, isFalse);
     expect(controller.failed, isFalse);
-    expect(controller.rows.keys, ['meals/1']);
-    expect(operations, [
-      'fetchFamilyMirrorView/',
-      'fetchFamilyMirror/0',
-      'fetchFamilyPlans/',
-      'fetchFamilyMirror/20',
-    ]);
+    expect(controller.busy, isFalse);
   });
 
   test('meal previews join startup and fetch only mirror deltas', () async {
@@ -367,43 +452,36 @@ void main() {
     var source = 'a' * 32;
     final afterValues = <int>[];
     var planReads = 0;
-    final transport = AuthenticatedCallableTransport(
-      client: MockClient((request) async {
-        final data = (jsonDecode(request.body) as Map)['data'] as Map;
-        final isMirror = request.url.path.endsWith('fetchFamilyMirror');
-        final after = isMirror ? data['after'] as int : null;
-        if (after != null) {
-          afterValues.add(after);
-          if (afterValues.length == 1) await startup.future;
-        } else {
-          planReads++;
-        }
-        return http.Response(
-          jsonEncode({
-            'result': {
-              'ownerUid': 'child',
-              'sourceId': source,
-              if (after != null) ...{
-                'records': [
-                  {'kind': 'meals', 'id': source == 'a' * 32 ? '1' : '2'},
-                ],
-                'cursor': after + 1,
-                'hasMore': false,
-              } else
-                'plans': [],
-            },
-          }),
-          200,
-        );
-      }),
-      projectId: 'test',
-      currentUid: () => 'parent',
-      identity: () async => const CallableIdentity('parent', 'token', 'app'),
-    );
     final controller = FamilyPlanningController(
-      transport,
       () => 'parent',
       FamilyPlanSubmissionStore(db),
+      readMirror:
+          ({
+            required account,
+            required view,
+            required after,
+            required previousOwner,
+            required previousSource,
+          }) async {
+            expect(view, isNull);
+            afterValues.add(after);
+            if (afterValues.length == 1) await startup.future;
+            final start = previousSource == source ? after : 0;
+            return {
+              'ownerUid': 'child',
+              'sourceId': source,
+              'records': [
+                {'kind': 'meals', 'id': source == 'a' * 32 ? '1' : '2'},
+              ],
+              'cursor': start + 1,
+              'hasMore': false,
+            };
+          },
+      readPlanStatuses:
+          ({required account, required owner, required source}) async {
+            planReads++;
+            return _emptyPlans(owner, source);
+          },
     );
     addTearDown(controller.dispose);
 
@@ -423,89 +501,11 @@ void main() {
 
     source = 'b' * 32;
     await controller.refreshAndWait(mirrorOnly: true);
-    expect(afterValues, [0, 1, 2, 0]);
+    expect(afterValues, [0, 1, 2]);
     expect(planReads, 2);
     expect(controller.rows.keys, ['meals/2']);
     expect(controller.complete, isTrue);
   });
-
-  test(
-    'quick treatment editor submits the selected child mirror versions',
-    () async {
-      final db = DatabaseImpl(NativeDatabase.memory());
-      addTearDown(db.close);
-      final source = 'a' * 32;
-      final rows = [
-        {
-          'kind': 'ingredients',
-          'id': '1',
-          'revision': 7,
-          'payload': {'id': 1},
-          'deleted': false,
-        },
-      ];
-      var planSource = 'b' * 32;
-      Map<String, dynamic>? submitted;
-      final transport = AuthenticatedCallableTransport(
-        client: MockClient((request) async {
-          final data = (jsonDecode(request.body) as Map)['data'] as Map;
-          final operation = request.url.pathSegments.last;
-          final result = switch (operation) {
-            'searchFamilyMirrorIngredients' => {
-              'ownerUid': 'child',
-              'sourceId': source,
-              'records': rows,
-            },
-            'fetchFamilyPlans' => {
-              'ownerUid': 'child',
-              'sourceId': planSource,
-              'plans': [],
-            },
-            'submitFamilyPlan' => {'id': data['id'], 'status': 'pending'},
-            _ => throw StateError('Unexpected operation: $operation'),
-          };
-          if (operation == 'submitFamilyPlan') {
-            submitted = Map<String, dynamic>.from(data);
-          }
-          return http.Response(jsonEncode({'result': result}), 200);
-        }),
-        projectId: 'test',
-        currentUid: () => 'parent',
-        identity: () async => const CallableIdentity('parent', 'token', 'app'),
-      );
-      final store = FamilyPlanSubmissionStore(db);
-      final editor = EditFamilyQuickTreatmentUseCase(
-        ChildIngredientSearchRepository(
-          transport: transport,
-          caregiverUid: 'parent',
-          childUid: 'child',
-          isCurrent: () => true,
-        ),
-        store,
-      );
-
-      await expectLater(editor.load(), throwsStateError);
-      planSource = source;
-      final snapshot = await editor.load();
-      expect(snapshot.rows, rows);
-      expect(snapshot.pending, isFalse);
-      expect(await editor.ingredientRows(1, source), rows);
-      await editor.save(
-        sourceId: snapshot.sourceId,
-        rows: snapshot.rows,
-        items: [
-          {'ingredientId': 1, 'amount': 2},
-        ],
-      );
-
-      expect(submitted?['type'], 'replaceQuickTreatmentItems');
-      expect(submitted?['sourceId'], source);
-      expect(submitted?['expected'], [
-        {'kind': 'ingredients', 'id': '1', 'revision': 7},
-      ]);
-      expect(await store.pending('parent'), isNull);
-    },
-  );
 
   test(
     'ambiguous parent send is durable and reuses exact ID after reopening',
@@ -515,38 +515,26 @@ void main() {
       final source = 'a' * 32;
       final received = <Map>[];
       var attempts = 0;
-      final transport = AuthenticatedCallableTransport(
-        client: MockClient((request) async {
-          final data = (jsonDecode(request.body) as Map)['data'] as Map;
-          Object response;
-          if (request.url.path.endsWith('submitFamilyPlan')) {
-            received.add(data);
-            if (++attempts == 1) {
-              return http.Response('{"error":{"status":"UNAVAILABLE"}}', 503);
-            }
-            response = {'id': data['id'], 'status': 'pending'};
-          } else if (request.url.path.endsWith('fetchFamilyMirror')) {
-            response = {
-              'ownerUid': 'child',
-              'sourceId': source,
-              'records': [],
-              'cursor': 0,
-              'hasMore': false,
-            };
-          } else {
-            response = {'ownerUid': 'child', 'sourceId': source, 'plans': []};
-          }
-          return http.Response(jsonEncode({'result': response}), 200);
-        }),
-        projectId: 'test',
-        currentUid: () => 'parent',
-        identity: () async => const CallableIdentity('parent', 'token', 'app'),
-      );
+      Future<Map<String, dynamic>> submitSdk(
+        String account,
+        String? owner,
+        Map<String, dynamic> data,
+      ) async {
+        received.add(data);
+        if (++attempts == 1) throw const CallableFailure('unavailable');
+        return {'id': data['id'], 'status': 'pending'};
+      }
+
       final store = FamilyPlanSubmissionStore(db);
-      final first = FamilyPlanningController(transport, () => 'parent', store)
-        ..uid = 'parent'
-        ..source = source
-        ..complete = true;
+      final first =
+          FamilyPlanningController(
+              () => 'parent',
+              store,
+              submitSdkPlan: submitSdk,
+            )
+            ..uid = 'parent'
+            ..source = source
+            ..complete = true;
       await expectLater(
         first.submit(
           type: 'planActivity',
@@ -574,9 +562,24 @@ void main() {
       expect(await store.pending('different-parent'), isNull);
       first.dispose();
       final reopened = FamilyPlanningController(
-        transport,
         () => 'parent',
         store,
+        submitSdkPlan: submitSdk,
+        readMirror:
+            ({
+              required account,
+              required view,
+              required after,
+              required previousOwner,
+              required previousSource,
+            }) async => {
+              'ownerUid': 'child',
+              'sourceId': source,
+              'records': [],
+              'cursor': 0,
+              'hasMore': false,
+            },
+        readPlanStatuses: _readEmptyPlans,
       );
       addTearDown(reopened.dispose);
       await reopened.refresh();
@@ -586,3 +589,15 @@ void main() {
     },
   );
 }
+
+Map<String, dynamic> _emptyPlans(String? owner, String? source) => {
+  'ownerUid': owner,
+  'sourceId': source,
+  'plans': <Object>[],
+};
+
+Future<Map<String, dynamic>> _readEmptyPlans({
+  required String account,
+  required String? owner,
+  required String? source,
+}) async => _emptyPlans(owner, source);

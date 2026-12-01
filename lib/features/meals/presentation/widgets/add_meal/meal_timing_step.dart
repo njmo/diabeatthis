@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../../common/l10n/language.dart';
@@ -19,6 +20,8 @@ class MealTimingStep extends StatelessWidget {
     this.calculatorDate,
     this.withoutHour = false,
     this.onWithoutHour,
+    this.onPickDayWithoutHour,
+    this.plannedDay,
     this.anchor = MealTimeAnchor.eatingStart,
     this.onAnchorChanged,
     this.onCalculatorSelected,
@@ -26,6 +29,8 @@ class MealTimingStep extends StatelessWidget {
   });
   final bool withoutHour;
   final VoidCallback? onWithoutHour;
+  final VoidCallback? onPickDayWithoutHour;
+  final DateTime? plannedDay;
   final int planningHorizonDays;
   final MealTimeAnchor anchor;
   final ValueChanged<MealTimeAnchor>? onAnchorChanged;
@@ -76,10 +81,30 @@ class MealTimingStep extends StatelessWidget {
             leading: Icon(
               withoutHour ? Icons.check_circle : Icons.today_outlined,
             ),
-            title: Text(context.lang.mealPlanTodayWithoutHour),
+            title: Text(
+              plannedDay == null ||
+                      DateUtils.isSameDay(plannedDay, clock.now().toLocal())
+                  ? context.lang.mealPlanTodayWithoutHour
+                  : context.lang.mealPlanWithoutHour,
+            ),
+            subtitle: plannedDay == null
+                ? null
+                : Text(
+                    MaterialLocalizations.of(
+                      context,
+                    ).formatMediumDate(plannedDay!),
+                  ),
             onTap: onWithoutHour,
           ),
         ),
+        if (onPickDayWithoutHour != null)
+          TextButton.icon(
+            onPressed: onPickDayWithoutHour,
+            icon: const Icon(Icons.calendar_month_outlined),
+            label: Text(
+              '${MaterialLocalizations.of(context).datePickerHelpText} · ${context.lang.mealPlanWithoutHour}',
+            ),
+          ),
         const SizedBox(height: 16),
         Text(
           context.lang.mealPlanSpecificTime,

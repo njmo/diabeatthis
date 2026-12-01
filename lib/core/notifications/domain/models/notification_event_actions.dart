@@ -28,16 +28,6 @@ List<NotificationActionDef> notificationActionsFor(
       label: lang.familyChatTreatmentAnswerAte,
       openApp: false,
     ),
-    NotificationActionDef.plain(
-      type: NotificationActionType.familyChatTreatmentUnavailable,
-      label: lang.familyChatTreatmentAnswerNone,
-      openApp: false,
-    ),
-    NotificationActionDef.plain(
-      type: NotificationActionType.familyChatTreatmentFeelsWell,
-      label: lang.familyChatTreatmentAnswerFeelsWell,
-      openApp: false,
-    ),
   ],
   FamilyChatNotificationEvent(lowTreatment: true) => const [],
   FamilyChatNotificationEvent() => [

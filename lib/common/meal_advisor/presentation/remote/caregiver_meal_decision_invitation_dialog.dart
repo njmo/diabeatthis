@@ -8,6 +8,8 @@ class CaregiverMealDecisionInvitationDialog extends StatelessWidget {
   const CaregiverMealDecisionInvitationDialog({
     super.key,
     required this.name,
+    this.mealName,
+    this.canDecline = true,
     required this.busy,
     required this.failed,
     required this.onAccept,
@@ -16,6 +18,8 @@ class CaregiverMealDecisionInvitationDialog extends StatelessWidget {
   });
 
   final String name;
+  final String? mealName;
+  final bool canDecline;
   final bool busy;
   final bool failed;
   final VoidCallback onAccept;
@@ -27,7 +31,7 @@ class CaregiverMealDecisionInvitationDialog extends StatelessWidget {
     canPop: false,
     child: MealStartSheet(
       title: context.lang.mealDecisionInvitation(name),
-      subtitle: '',
+      subtitle: mealName?.trim() ?? '',
       onClose: onClose,
       maxHeightFactor: .75,
       body: IconChoicePair(
@@ -35,8 +39,10 @@ class CaregiverMealDecisionInvitationDialog extends StatelessWidget {
         firstLabel: context.lang.mealDecisionInvitationAccept,
         onFirst: busy ? null : onAccept,
         secondIcon: Icons.close_rounded,
-        secondLabel: context.lang.mealDecisionNotificationDecline,
-        onSecond: busy ? null : onCancel,
+        secondLabel: canDecline
+            ? context.lang.mealDecisionNotificationDecline
+            : MaterialLocalizations.of(context).closeButtonLabel,
+        onSecond: busy ? null : (canDecline ? onCancel : onClose),
       ),
       actions: Column(
         mainAxisSize: MainAxisSize.min,

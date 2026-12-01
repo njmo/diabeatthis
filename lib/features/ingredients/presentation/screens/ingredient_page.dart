@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/router/app_router.dart';
+import '../../../../common/app_mode/application_permissions.dart';
 import '../../../../common/l10n/language.dart';
 import '../../../../common/presentation/details/ingredient_details_view.dart';
 import '../../../../common/presentation/details/ingredient_preview_controller.dart';
@@ -44,6 +45,7 @@ class IngredientPageViewState extends ConsumerState<IngredientPage>
 
   @override
   Widget build(BuildContext context) {
+    final canEdit = ref.watch(permissionsProvider).canEditIngredient;
     ref.watch(ingredientDraftProvider.notifier);
     final state = ref.watch(ingredientDetailsControllerProvider(ingredientId));
     final current = state.asData?.value;
@@ -85,7 +87,7 @@ class IngredientPageViewState extends ConsumerState<IngredientPage>
                 : context.lang.ingredientDetailsTitle,
           ),
           actions: [
-            if (current != null && !current.isEditing)
+            if (canEdit && current != null && !current.isEditing)
               TextButton.icon(
                 onPressed: current.isSaving
                     ? null
@@ -122,7 +124,7 @@ class IngredientPageViewState extends ConsumerState<IngredientPage>
               ),
           ],
         ),
-        bottomNavigationBar: current?.isEditing == true
+        bottomNavigationBar: canEdit && current?.isEditing == true
             ? IngredientEditActions(
                 isSaving: current!.isSaving,
                 onCancel: controller.cancelEditing,
@@ -133,7 +135,7 @@ class IngredientPageViewState extends ConsumerState<IngredientPage>
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, st) => Center(child: Text(context.lang.activityError(e))),
           data: (s) {
-            if (s.isEditing) {
+            if (canEdit && s.isEditing) {
               ref.listen(ingredientPortionAmountDraftProvider, (_, _) {});
               return scroll(
                 AbsorbPointer(
@@ -160,9 +162,9 @@ class IngredientPageViewState extends ConsumerState<IngredientPage>
             }
             return IngredientDetailsView(
               tabs: tabs,
-              controller: PatientIngredientPreviewController(
+              controller: IngredientPreviewController(
                 s.data,
-                (id) => context.router.push(MealRoute(mealId: id)),
+                onOpenMeal: (id) => context.router.push(MealRoute(mealId: id)),
               ),
             );
           },

@@ -79,7 +79,7 @@ void main() {
         AuthenticatedCallableTransport(
           client: MockClient((request) async {
             calls.add(request.url.path);
-            if (request.url.path == '/requestFamilyJoinByCode') {
+            if (request.url.path == '/requestFamilyJoinV2') {
               expect(jsonDecode(request.body), {
                 'data': {'code': 'ABCD-1234'},
               });
@@ -92,6 +92,10 @@ void main() {
           identity: () async =>
               const CallableIdentity('parent', 'token', 'app-check'),
         ),
+        readStatus: () async {
+          calls.add('readStatus');
+          return {'members': <Object>[]};
+        },
       );
       addTearDown(repository.dispose);
       final subscription = repository.watchStatus().listen((_) {});
@@ -99,7 +103,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       calls.clear();
       await repository.requestJoinByCode(' abcd-1234 ');
-      expect(calls, ['/requestFamilyJoinByCode', '/getFamilyStatus']);
+      expect(calls, ['/requestFamilyJoinV2', 'readStatus']);
       for (final code in ['', 'ABCU1234', 'A' * 33]) {
         await expectLater(
           repository.requestJoinByCode(code),
@@ -124,6 +128,7 @@ void main() {
         identity: () async =>
             const CallableIdentity('child', 'token', 'app-check'),
       ),
+      readStatus: () async => {'members': <Object>[]},
     );
     addTearDown(repository.dispose);
     final invitation = await repository.createInvitation(

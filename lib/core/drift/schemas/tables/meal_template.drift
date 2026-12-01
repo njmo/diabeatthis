@@ -15,18 +15,6 @@ CREATE TABLE meal_template (
   UNIQUE (name)
 );
 
-CREATE TRIGGER meal_template_only_favorite_update
-BEFORE UPDATE ON meal_template
-FOR EACH ROW
-WHEN
-  OLD.name != NEW.name OR
-  OLD.notes != NEW.notes OR
-  OLD.created_at != NEW.created_at OR
-  OLD.created_from_meal_id != NEW.created_from_meal_id OR
-  OLD.is_synced != NEW.is_synced
-BEGIN
-  SELECT RAISE(ABORT, 'Only is_favorite can be updated in meal_template');
-END;
 
 allMealTemplates:
   SELECT * FROM meal_template;

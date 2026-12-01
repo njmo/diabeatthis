@@ -86,9 +86,10 @@ class MealPhotoReviewScreen extends HookWidget {
       }
       final List<MealPhotoCandidate> matches;
       try {
-        matches =
-            await findReferenceMatches?.call(name) ??
-            const <MealPhotoCandidate>[];
+        matches = item == null || controller.canAssignMealPhotoIngredient
+            ? await findReferenceMatches?.call(name) ??
+                  const <MealPhotoCandidate>[]
+            : const <MealPhotoCandidate>[];
       } catch (error) {
         if (context.mounted && !controller.disposed) {
           controller.reportReviewError(error);
@@ -136,7 +137,8 @@ class MealPhotoReviewScreen extends HookWidget {
     }
 
     Future<void> acceptReference(MealPhotoReviewItem item) async {
-      if (findReferenceMatches == null) {
+      if (findReferenceMatches == null ||
+          !controller.canAssignMealPhotoIngredient) {
         controller.acceptReference(item.proposal.id);
         return;
       }
@@ -454,6 +456,7 @@ class MealPhotoReviewScreen extends HookWidget {
                                     onConfirmed();
                                   },
                                   allowProduct:
+                                      controller.canAssignMealPhotoIngredient &&
                                       state.mode == MealPhotoMode.itemized,
                                   onRemove: state.mode == MealPhotoMode.itemized
                                       ? () {
@@ -586,7 +589,11 @@ class MealPhotoReviewScreen extends HookWidget {
                                 itemBuilder: (_) => [
                                   PopupMenuItem(
                                     value: 'product',
-                                    child: Text(context.lang.mealPhotoAssign),
+                                    child: Text(
+                                      controller.canAssignMealPhotoIngredient
+                                          ? context.lang.mealPhotoAssign
+                                          : context.lang.mealPhotoAddIngredient,
+                                    ),
                                   ),
                                   if (allowIngredientCreation)
                                     PopupMenuItem(

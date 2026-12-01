@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../common/auth/google_authentication_providers.dart';
 import '../../../../common/l10n/language.dart';
+import '../../../../common/presentation/day/day_history_content.dart';
 import '../../data/caregiver_day_context_provider.dart';
-import 'day_presentations/caregiver_day_timeline_view.dart';
 
 class CaregiverDaySummary extends ConsumerWidget {
   const CaregiverDaySummary({
@@ -65,7 +65,7 @@ class CaregiverDaySummary extends ConsumerWidget {
               ),
             ],
           ),
-          data: (day) => CaregiverDayTimelineView(day: day),
+          data: (day) => DayHistoryContent(day: day),
         ),
       ],
     );

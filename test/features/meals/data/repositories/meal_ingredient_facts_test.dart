@@ -59,20 +59,22 @@ void main() {
     int? portion,
     String type = 'planned',
     double? consumed,
-  }) => db
-      .into(db.mealIngredients)
-      .insertReturning(
-        MealIngredientsCompanion.insert(
-          mealId: meal.id,
-          ingredientId: ingredient.id,
-          portionId: Value(portion),
-          amount: const Value(2),
-          consumedAmount: Value(consumed),
-          entryType: Value(type),
-          quantityConfidence: 1,
-          createdAt: Value(recordedAt.millisecondsSinceEpoch),
-        ),
-      );
+  }) async {
+    final id = await db.mealIngredientsDao.add(
+      MealIngredientsCompanion.insert(
+        mealId: meal.id,
+        ingredientId: ingredient.id,
+        portionId: Value(portion),
+        amount: const Value(2),
+        consumedAmount: Value(consumed),
+        entryType: Value(type),
+        quantityConfidence: 1,
+        createdAt: Value(recordedAt.millisecondsSinceEpoch),
+      ),
+    );
+    return (db.select(db.mealIngredients)..where((row) => row.id.equals(id)))
+        .getSingle();
+  }
 
   for (final scenario in [
     (

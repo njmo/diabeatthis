@@ -3,13 +3,13 @@ import 'package:diabeatthis/common/auth/google_account.dart';
 import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
 import 'package:diabeatthis/common/presentation/day/day_device_age_card.dart';
 import 'package:diabeatthis/common/presentation/day/day_glucose_chart.dart';
+import 'package:diabeatthis/common/presentation/day/day_history_content.dart';
 import 'package:diabeatthis/common/presentation/day/day_history_statistics.dart';
 import 'package:diabeatthis/common/presentation/day/day_insulin_card.dart';
 import 'package:diabeatthis/common/presentation/day/day_night_summary_card.dart';
 import 'package:diabeatthis/core/data_sources/nightscout/providers/nightscout_repository_provider.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/features/caregiver/presentation/widgets/caregiver_day_summary.dart';
-import 'package:diabeatthis/features/caregiver/presentation/widgets/day_presentations/caregiver_day_timeline_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,7 +52,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Renders Timeline View directly
-      expect(find.byType(CaregiverDayTimelineView), findsOneWidget);
+      expect(find.byType(DayHistoryContent), findsOneWidget);
       expect(find.byType(DayDeviceAgeCard), findsOneWidget);
       expect(find.byType(DayNightSummaryCard), findsOneWidget);
       expect(find.byType(DayGlucoseChart), findsOneWidget);

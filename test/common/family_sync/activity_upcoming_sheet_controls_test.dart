@@ -1,3 +1,4 @@
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
 import 'package:diabeatthis/common/auth/google_account.dart';
 import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
 import 'package:diabeatthis/common/family_sync/family_access_scope.dart';
@@ -80,6 +81,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            permissionsProvider.overrideWithValue(
+              ApplicationPermissions.caregiver,
+            ),
             googleAccountProvider.overrideWith(
               (_) => Stream.value(
                 const GoogleAccount(

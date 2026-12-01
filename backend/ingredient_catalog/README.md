@@ -1,31 +1,25 @@
-# Ingredient catalog callables
+# Ingredient catalog reads
 
-Deployed on 2026-11-03 to Firebase project `diabeatthis-e634c`, region `europe-west1`, using Node.js 22 and Cloud Functions generation 2:
+The SDK client reads the active search release and its immutable chunks from
+Firestore. It validates the release checksum, uses both published languages in
+the same cache, and checks the active release once a minute. Product details come
+from USDA item documents and their English and Polish translations. These catalog
+reads work without a Firebase Authentication account. Firestore App Check
+enforcement, if enabled, applies at the Firestore service level.
 
-- `https://europe-west1-diabeatthis-e634c.cloudfunctions.net/searchIngredients`
-- `https://europe-west1-diabeatthis-e634c.cloudfunctions.net/getCatalogIngredient`
+## Publication and tests
 
-Both are callable endpoints and require a valid `X-Firebase-AppCheck` token. Requests use the callable `{"data": ...}` envelope; successful responses use `{"result": ...}`. They read the published catalog/index without writing catalog data. Firebase Authentication is not required. App Check enforcement remains enabled.
+The catalog uses direct Firestore reads in the shared Flutter view. The
+former callables `searchIngredients` and `getCatalogIngredient` are removed from
+this repository and its Firebase deployment configuration.
 
-The active release `pl-en-v1-6c538dbe46cebf601538` contains 2203 foods in 15 checksum-verified chunks. Live verification returned Polish cooked-rice search results and matching ingredient facts per 100 g; both endpoints rejected unattested requests with HTTP 401. The user also confirmed results on the release application. A temporary probe registration was deleted after the check; no secret or token was logged or persisted, and all six previous debug registrations remained.
-
-Android debug installations need their own registered App Check debug token. Release installations use the configured Play Integrity provider. A successful server probe does not register another installation automatically.
-
-Run local backend tests:
+The Node helpers remain in use by the catalog publication and verification tools.
 
 ```sh
 node --test backend/ingredient_catalog/test/*.test.cjs
 ```
 
-Deploy only these functions from the repository root:
-
-```sh
-firebase deploy --project diabeatthis-e634c --config backend/ingredient_catalog/firebase.json --only functions:ingredient-catalog:searchIngredients,functions:ingredient-catalog:getCatalogIngredient
-```
-
-The deployment enabled the required Functions, Build, Run and Eventarc services. Billing was already enabled. Both functions use zero minimum and four maximum instances. The new `europe-west1/gcf-artifacts` repository has a Firebase-supported 7-day image cleanup policy; no unrelated repositories or catalog documents were changed.
-
-See `docs/ingredient-catalog-architecture.md` for identity, translations, publication, source snapshots and verification details.
+See [catalog architecture](../../docs/ingredient-catalog-architecture.md).
 
 ### Source language
 

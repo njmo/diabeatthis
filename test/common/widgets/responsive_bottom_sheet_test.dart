@@ -3,6 +3,51 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('sheet scales only styles with an explicit font size', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 720);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const partial = TextStyle(fontWeight: FontWeight.w700);
+    final theme = ThemeData().copyWith(
+      textTheme: const TextTheme(titleLarge: partial, bodyMedium: partial),
+      filledButtonTheme: const FilledButtonThemeData(
+        style: ButtonStyle(textStyle: WidgetStatePropertyAll(partial)),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ResponsiveSheet(
+          baseTheme: theme,
+          child: Builder(
+            builder: (context) {
+              final sheetTheme = Theme.of(context);
+              expect(
+                sheetTheme.textTheme.titleLarge?.fontWeight,
+                FontWeight.w700,
+              );
+              expect(
+                sheetTheme.textTheme.bodyMedium?.fontWeight,
+                FontWeight.w700,
+              );
+              expect(
+                sheetTheme.filledButtonTheme.style?.textStyle?.resolve({}),
+                partial,
+              );
+              return FilledButton(onPressed: () {}, child: const Text('Save'));
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Save'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'sheet headings fit the viewport and retain system text scaling',
     (tester) async {

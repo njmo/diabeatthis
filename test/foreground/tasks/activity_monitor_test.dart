@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:diabeatthis/common/family_sync/typed_caregiver_operation_receiver.dart';
 import 'package:diabeatthis/common/monitoring/activity_monitoring_phase.dart';
 import 'package:diabeatthis/core/domain/model/temporary_target.dart' as domain;
 import 'package:diabeatthis/core/drift/database_impl.dart';
+import 'package:diabeatthis/core/drift/family_sync/typed_family_mirror_store.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/core/logger/logger.dart';
 import 'package:diabeatthis/core/notifications/domain/events/temp_target_notification.dart';
@@ -11,10 +13,12 @@ import 'package:diabeatthis/core/notifications/domain/models/hash_notification_i
 import 'package:diabeatthis/core/notifications/domain/models/notification_event_type.dart';
 import 'package:diabeatthis/core/notifications/domain/models/notification_key.dart';
 import 'package:diabeatthis/core/notifications/providers/notifications_controller_provider.dart';
+import 'package:diabeatthis/foreground/collector/next_activity_collector.dart';
 import 'package:diabeatthis/foreground/event/internal/activity_event.dart';
 import 'package:diabeatthis/foreground/event/internal/monitoring_status_changed.dart';
 import 'package:diabeatthis/foreground/event/internal/treatment_available_event.dart';
 import 'package:diabeatthis/foreground/runtime/task_cancelled_exception.dart';
+import 'package:diabeatthis/foreground/task/base/collector_context.dart';
 import 'package:diabeatthis/foreground/task/tasks/activity_monitor_task/activity_monitor_task.dart';
 import 'package:diabeatthis/foreground/task/tasks/activity_monitor_task/executors/idle_executor.dart';
 import 'package:diabeatthis/foreground/task/tasks/activity_monitor_task/executors/monitor_active_activity_executor.dart';
@@ -24,6 +28,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/test_caregiver_operation_inbox.dart';
 import '../utils/fake_notifications_controller.dart';
 import '../utils/fake_runtime_harness.dart';
 
@@ -31,6 +36,105 @@ void main() {
   LogRuntimeConfig.configure(isUnitTest: true, enableBuffer: false);
 
   group('ActivityMonitorTask', () {
+    test(
+      'an activity received from a caregiver starts at its scheduled time',
+      () async {
+        final db = DatabaseImpl(NativeDatabase.memory());
+        addTearDown(db.close);
+        await db.customStatement(
+          "UPDATE family_sync_identity SET owner_uid='child', source_id='source', "
+          'enabled=1, enabled_revision=1 WHERE singleton=1',
+        );
+        var now = DateTime.fromMillisecondsSinceEpoch(
+          DateTime.now().millisecondsSinceEpoch,
+        );
+        final start = now.add(const Duration(minutes: 30));
+        await withClock(Clock(() => now), () async {
+          final harness = _startHarness(db, FakeNotificationsController());
+          addTearDown(harness.dispose);
+          final collector = NextActivityCollector();
+          addTearDown(collector.dispose);
+          final task = ActivityMonitorTask();
+          _runTask(task, harness);
+          collector.start(
+            CollectorContext.fromRuntimeContext(harness.runtimeContext),
+          );
+          await _settle();
+
+          const draft = 'draft_12345678901234567890';
+          final inbox = TestCaregiverOperationInbox()
+            ..add(
+              CaregiverDomainOperation(
+                operationId: draft,
+                authorUid: 'caregiver',
+                consentRevision: 1,
+                kind: 'activityOccurrences',
+                payload: {
+                  'activityId': null,
+                  'activity': {
+                    'name': 'Spacer',
+                    'percentagePre': 90,
+                    'percentagePost': 95,
+                    'durationMinutes': 30,
+                  },
+                  'startedAt': start.millisecondsSinceEpoch,
+                  'durationMinutes': 30,
+                },
+                id: null,
+              ),
+            );
+          final receiver = TypedCaregiverOperationReceiver(
+            inbox: inbox,
+            db: db,
+          );
+          final applied = await receiver.receivePending(
+            const TypedFamilyMirrorScope(
+              ownerUid: 'child',
+              sourceId: 'source',
+              consentRevision: 1,
+            ),
+            permitted: () async => true,
+          );
+          expect(applied, 1);
+          final occurrence = await db.select(db.activityOccurrence).getSingle();
+          expect(inbox.bound[draft], occurrence.id);
+          final activityLogId = occurrence.activityLogId!;
+          await _settle();
+
+          final detected = harness.emittedEvents
+              .whereType<NextActivityEvent>()
+              .single;
+          expect(detected.activityLogId, activityLogId);
+          expect(detected.startsAt, start);
+          expect(
+            harness.emittedEvents.whereType<ActivityStartedEvent>(),
+            isEmpty,
+          );
+          harness.dispatchEventToTask(task, detected);
+          await _settle();
+
+          now = start.subtract(const Duration(seconds: 1));
+          await _dispatchTick(harness, now);
+          expect(task.state, isA<MonitorUntilActivityExecutor>());
+
+          now = start;
+          await _dispatchTick(harness, now);
+          expect(task.state, isA<MonitorActiveActivityExecutor>());
+          expect(
+            harness.emittedEvents
+                .whereType<ActivityMonitoringStatusChanged>()
+                .map((event) => event.status.phase),
+            contains(ActivityMonitoringPhase.active),
+          );
+
+          now = start.add(const Duration(minutes: 30));
+          await _dispatchTick(harness, now);
+          final log = await db.activityDao.getActivityLogById(activityLogId);
+          expect(log.endedAt, now.millisecondsSinceEpoch);
+        });
+      },
+    );
+
     test(
       'waits for planned activity and automatically finishes at planned end',
       () async {

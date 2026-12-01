@@ -5,6 +5,7 @@ import '../../features/ingredients/data/drafts/ingredient_draft.dart';
 import '../../features/ingredients/data/drafts/ingredient_portion_draft.dart';
 import '../../features/ingredients/data/mappers/ingredient_draft_mapper.dart';
 import '../../features/ingredients/data/models/ingredient_portion_data.dart';
+import '../../features/ingredients/presentation/widgets/create_ingredient_sheet.dart';
 import '../../features/meals/data/drafts/meal_draft.dart';
 import '../../features/meals/data/models/retrospective_meal_timing.dart';
 import '../../features/meals/data/providers/meal_draft_provider.dart';
@@ -22,9 +23,14 @@ import 'meal_ingredient_amount_sheet.dart';
 import 'planning_repository_provider.dart';
 
 class CaregiverMealFormActions extends MealFormActions {
-  CaregiverMealFormActions({required this.rows, required this.catalog});
+  CaregiverMealFormActions({
+    required this.rows,
+    required this.catalog,
+    this.supportsIngredientDraftWrites = false,
+  });
   final List<Map<String, dynamic>> rows;
   final IngredientCatalogRepository catalog;
+  final bool supportsIngredientDraftWrites;
   bool pending = false;
   bool disposed = false;
   @override
@@ -55,19 +61,32 @@ class CaregiverMealFormActions extends MealFormActions {
   }) async {
     var draft = initial;
     if (draft == null || !draft.catalogReviewed) {
+      var create = false;
       final selected =
           selection ??
           await showFamilyIngredientPicker(
             context,
             rows: rows,
             catalog: catalog,
+            onCreate: supportsIngredientDraftWrites
+                ? () => create = true
+                : null,
           );
-      if (selected == null || !context.mounted) return null;
+      if (!context.mounted || (selected == null && !create)) return null;
       IngredientDraft ingredient;
       String? catalogId;
       String? catalogRevision;
-      final id = selected.localIngredientId;
-      if (id != null) {
+      final id = selected?.localIngredientId;
+      if (selected == null) {
+        // The child allocates this ingredient when it accepts the plan.
+        final created = await showIngredientDraftSheet(
+          context,
+          confirmLabel: context.lang.addIngredientNext,
+          sharedWithChild: true,
+        );
+        if (created == null || !context.mounted) return null;
+        ingredient = created;
+      } else if (id != null) {
         ingredient = familyIngredientView(
           rows.singleWhere(
             (r) =>

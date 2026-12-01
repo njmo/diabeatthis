@@ -1,25 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family_chat/application/confirm_family_treatment.dart';
-import 'package:diabeatthis/common/family_chat/application/family_chat_runtime.dart';
-import 'package:diabeatthis/common/family_chat/application/family_chat_session.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_remote.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
+import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
+import 'package:diabeatthis/features/family_chat/application/controllers/family_chat_session.dart';
+import 'package:diabeatthis/features/family_chat/application/family_chat_runtime.dart';
+import 'package:diabeatthis/features/family_chat/application/use_cases/confirm_family_treatment.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/data/firestore_family_chat_reads.dart';
 import 'package:diabeatthis/features/low_treatment/data/repositories/family_treatment_journal.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-
-import 'support/family_chat_test_api.dart';
 
 /// Holds the durable history read inside allowRequest once armed.
 class _GatedHistoryDb extends FamilyChatDatabase {
   _GatedHistoryDb() : super(NativeDatabase.memory());
   Completer<void>? historyEntered, historyRelease;
+  int? confirmedGenerationFromAnotherConnection;
   @override
   Future<bool> historyAllows(String scope, int generation) async {
     final release = historyRelease;
@@ -28,8 +26,199 @@ class _GatedHistoryDb extends FamilyChatDatabase {
       historyEntered!.complete();
       await release.future;
     }
+    final confirmed = confirmedGenerationFromAnotherConnection;
+    if (confirmed != null && confirmed > generation) return false;
     return super.historyAllows(scope, generation);
   }
+}
+
+/// Small current-SDK fixture for scope admission. It intentionally models
+/// only authoritative configuration and empty history pages.
+class _ScopeReads extends Fake implements FirestoreFamilyChatReads {
+  _ScopeReads(this.uid, [_AdmissionFirestore? fakeStore])
+    : store = fakeStore ?? _AdmissionFirestore();
+
+  final String uid;
+  final _AdmissionFirestore store;
+  String familyId = 'family1';
+  String epoch = 'epoch1';
+  CallableFailure? configurationFailure;
+  Completer<void>? configurationEntered;
+  Completer<void>? configurationRelease;
+  Completer<void>? conversationsEntered;
+  Completer<void>? conversationsRelease;
+
+  @override
+  String? Function() get currentUid =>
+      () => uid;
+
+  @override
+  FirebaseFirestore get firestore => store;
+
+  Map<String, dynamic> get _config => {
+    'uid': uid,
+    'familyId': familyId,
+    'epoch': epoch,
+    'serverTime': 100000,
+    'historyGeneration': 0,
+    'account': {'enabled': true, 'revision': 0, 'offGeneration': 0},
+    'policy': {
+      'enabled': true,
+      'retention': 'week',
+      'revision': 0,
+      'offGeneration': 0,
+      'shortenings': <Object>[],
+    },
+    'members': [
+      {'uid': uid, 'role': 'child', 'displayName': 'Child', 'epoch': epoch},
+      {
+        'uid': 'mom',
+        'role': 'managingCaregiver',
+        'displayName': 'Caregiver',
+        'epoch': 'mom-epoch',
+      },
+    ],
+  };
+
+  @override
+  Future<Map<String, dynamic>> fetchConfiguration(String requestedUid) async {
+    final snapshot = Map<String, dynamic>.from(_config);
+    final entered = configurationEntered;
+    final release = configurationRelease;
+    if (entered != null && release != null) {
+      configurationEntered = null;
+      entered.complete();
+      await release.future;
+    }
+    final failure = configurationFailure;
+    if (failure != null) throw failure;
+    if (requestedUid != uid) throw const CallableFailure('unauthenticated');
+    return snapshot;
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchPage({
+    required String uid,
+    required Map<String, dynamic> config,
+    required Map<String, Object?> request,
+    required int serverNow,
+    required Future<bool> Function() allowRequest,
+  }) async => {
+    'messages': <Map<String, dynamic>>[],
+    'cursor': 0,
+    'cursorId': null,
+    'oldestCursor': null,
+    'oldestCursorId': null,
+    'hasMore': false,
+    'serverTime': serverNow,
+    'policy': config['policy'],
+  };
+
+  @override
+  Future<Map<String, dynamic>> fetchConversations({
+    required String uid,
+    required Map<String, dynamic> config,
+    required String after,
+    required int serverNow,
+    required Future<bool> Function() allowRequest,
+  }) async {
+    final entered = conversationsEntered;
+    final release = conversationsRelease;
+    if (entered != null && release != null) {
+      conversationsEntered = null;
+      entered.complete();
+      await release.future;
+    }
+    return {
+      'conversations': <Map<String, dynamic>>[],
+      'cursor': after,
+      'hasMore': false,
+      'historyGeneration': config['historyGeneration'],
+      'familyId': config['familyId'],
+      'epoch': config['epoch'],
+      'serverTime': serverNow,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchMessageStates({
+    required String uid,
+    required String familyId,
+    required List<String> ids,
+    required Map policy,
+    required String conversationId,
+    Map<String, dynamic>? config,
+    required Future<bool> Function() allowRequest,
+  }) async => {'messages': <Map<String, dynamic>>[]};
+
+  @override
+  Future<Map<String, dynamic>> fetchShortcuts({
+    required String uid,
+    required String familyId,
+    required String epoch,
+    required bool canShareQuestions,
+    required Future<bool> Function() allowRequest,
+  }) async => {
+    'items': <Object>[],
+    'revision': 0,
+    'order': <Object>[],
+    'orderRevision': 0,
+  };
+}
+
+/// Minimal SDK surface exercised by FirestoreFamilyChatWriter.send.
+class _AdmissionFirestore extends Fake implements FirebaseFirestore {
+  int batchCount = 0;
+  int writeCount = 0;
+  static int _nextId = 0;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      _AdmissionCollection(path);
+
+  @override
+  WriteBatch batch() {
+    batchCount++;
+    return _AdmissionBatch(this);
+  }
+}
+
+class _AdmissionCollection extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _AdmissionCollection(this.path);
+  final String path;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? documentPath]) {
+    final id = documentPath ?? 'allocated-${++_AdmissionFirestore._nextId}';
+    return _AdmissionDocumentReference(id, '$path/$id');
+  }
+}
+
+class _AdmissionDocumentReference extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  _AdmissionDocumentReference(this.id, this.path);
+  @override
+  final String id;
+  @override
+  final String path;
+}
+
+class _AdmissionBatch extends Fake implements WriteBatch {
+  _AdmissionBatch(this.store);
+  final _AdmissionFirestore store;
+
+  @override
+  void set<T>(
+    DocumentReference<T> documentReference,
+    T data, [
+    SetOptions? options,
+  ]) {
+    store.writeCount++;
+  }
+
+  @override
+  Future<void> commit() async {}
 }
 
 void main() {
@@ -41,15 +230,14 @@ void main() {
       () async {
         final db = FamilyChatDatabase(NativeDatabase.memory());
         addTearDown(db.close);
-        final runtime = FamilyChatRuntime(db)..setForeground(false);
+        final reads = _ScopeReads('child');
+        final runtime = FamilyChatRuntime(db, chatReader: reads)
+          ..setForeground(false);
         addTearDown(runtime.dispose);
 
-        final api1 = FamilyChatTestApi('child')
-          ..familyId = 'family1'
-          ..epoch = 'epoch1';
         final scope1 = jsonEncode(['child', 'family1', 'epoch1']);
 
-        await runtime.update('child', true, api1, scope: scope1);
+        await runtime.update('child', true, scope: scope1);
         final session1 = runtime.session;
         expect(session1, isNotNull);
         expect(session1!.scope, scope1);
@@ -61,49 +249,36 @@ void main() {
           'sequence': 1,
         });
 
-        api1
-          ..heldOperation = 'fetchFamilyChatConversations'
-          ..operationEntered = Completer<void>()
-          ..operationRelease = Completer<void>();
+        reads
+          ..conversationsEntered = Completer<void>()
+          ..conversationsRelease = Completer<void>();
         final oldSync = session1.synchronize();
         try {
-          await api1.operationEntered!.future;
+          await reads.conversationsEntered!.future;
 
-          final api2 = FamilyChatTestApi('child')
-            ..familyId = 'family2'
-            ..epoch = 'epoch1';
           final scope2 = jsonEncode(['child', 'family2', 'epoch1']);
-          final dispatchedBefore = api1.dispatchedOperations.length;
 
-          final updateFuture = runtime.update(
-            'child',
-            true,
-            api2,
-            scope: scope2,
-          );
+          final updateFuture = runtime.update('child', true, scope: scope2);
 
           // Synchronously hidden before any await.
           expect(runtime.session, isNull);
           expect(session1.isInvalidated, isTrue);
           expect(session1.scope, isNull);
 
-          api1.operationRelease!.complete();
+          reads.familyId = 'family2';
+          reads.conversationsRelease!.complete();
           await oldSync;
           await updateFuture;
 
-          // The old session never dispatched anything after release.
-          expect(
-            api1.dispatchedOperations.skip(dispatchedBefore),
-            isNot(contains('fetchFamilyChatConversations')),
-          );
+          // The old SDK read is discarded after the scope transition.
           final session2 = runtime.session;
           expect(session2, isNotNull);
           expect(session2!.scope, scope2);
           expect(session2.messages('mom'), isEmpty);
           expect(await db.messages(scope2, 'mom'), isEmpty);
         } finally {
-          if (!api1.operationRelease!.isCompleted) {
-            api1.operationRelease!.complete();
+          if (!reads.conversationsRelease!.isCompleted) {
+            reads.conversationsRelease!.complete();
           }
         }
       },
@@ -114,14 +289,15 @@ void main() {
       () async {
         final db = FamilyChatDatabase(NativeDatabase.memory());
         addTearDown(db.close);
-        final runtime = FamilyChatRuntime(db)..setForeground(false);
-        addTearDown(runtime.dispose);
-        final api = FamilyChatTestApi('child')
+        final reads = _ScopeReads('child')
           ..familyId = 'A'
           ..epoch = 'e';
+        final runtime = FamilyChatRuntime(db, chatReader: reads)
+          ..setForeground(false);
+        addTearDown(runtime.dispose);
         final scopeA = jsonEncode(['child', 'A', 'e']);
 
-        await runtime.update('child', true, api, scope: scopeA);
+        await runtime.update('child', true, scope: scopeA);
         final session = runtime.session!;
         // Runs before runtime.dispose and db.close (LIFO): drain the
         // session's idempotent invalidation cleanup.
@@ -130,12 +306,9 @@ void main() {
         expect(session.enabled, isTrue);
 
         // Server already moved the account to B; settings have not yet.
-        api.familyId = 'B';
-        final from = api.dispatchedOperations.length;
+        reads.familyId = 'B';
         await session.synchronize();
 
-        final after = api.dispatchedOperations.skip(from).toList();
-        expect(after, ['getFamilyChatConfig']);
         expect(session.isInvalidated, isTrue);
         expect(session.scope, isNull);
         expect(session.enabled, isFalse);
@@ -144,7 +317,7 @@ void main() {
 
         // Further sync attempts on the stale session do nothing.
         await session.synchronize();
-        expect(api.dispatchedOperations.skip(from).toList(), after);
+        expect(session.scope, isNull);
       },
     );
 
@@ -153,35 +326,35 @@ void main() {
       () async {
         final db = FamilyChatDatabase(NativeDatabase.memory());
         addTearDown(db.close);
-        final runtime = FamilyChatRuntime(db)..setForeground(false);
-        addTearDown(runtime.dispose);
-
-        final api1 = FamilyChatTestApi('child')
+        final reads = _ScopeReads('child')
           ..familyId = 'family1'
           ..epoch = 'epoch1';
+        final runtime = FamilyChatRuntime(db, chatReader: reads)
+          ..setForeground(false);
+        addTearDown(runtime.dispose);
+
         final scope1 = jsonEncode(['child', 'family1', 'epoch1']);
 
-        await runtime.update('child', true, api1, scope: scope1);
+        await runtime.update('child', true, scope: scope1);
         final session1 = runtime.session!;
         expect(session1.scope, scope1);
         await session1.saveDraft('mom', 'Draft in epoch 1');
         expect(await db.draft(scope1, 'mom'), 'Draft in epoch 1');
 
         final scope2 = jsonEncode(['child', 'family1', 'epoch2']);
-        final api2 = FamilyChatTestApi('child')
-          ..familyId = 'family1'
+        reads
           ..epoch = 'epoch2'
-          ..offlineConfig = true;
+          ..configurationFailure = const CallableFailure('unavailable');
 
-        final updateFuture = runtime.update('child', true, api2, scope: scope2);
+        final updateFuture = runtime.update('child', true, scope: scope2);
         expect(runtime.session, isNull);
         expect(session1.isInvalidated, isTrue);
         await updateFuture;
 
         final offlineSession = FamilyChatSession(
           uid: 'child',
-          api: api2,
           db: db,
+          chatReader: reads,
           expectedScope: scope2,
           isCurrentAccount: () => true,
         );
@@ -191,10 +364,59 @@ void main() {
         expect(offlineSession.threads, isEmpty);
         expect(offlineSession.draft('mom'), isEmpty);
 
-        api2.offlineConfig = false;
+        reads.configurationFailure = null;
         await offlineSession.synchronize();
         expect(offlineSession.scope, scope2);
         expect(offlineSession.draft('mom'), isEmpty);
+      },
+    );
+
+    test('confirmed missing membership clears old scope and cache', () async {
+      final db = FamilyChatDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final reads = _ScopeReads('child');
+      final runtime = FamilyChatRuntime(db, chatReader: reads)
+        ..setForeground(false);
+      addTearDown(runtime.dispose);
+      final scope = jsonEncode(['child', 'family1', 'epoch1']);
+      await runtime.update('child', true, scope: scope);
+      final session = runtime.session!;
+      await session.saveDraft('mom', 'old-scope draft');
+      expect(await db.draft(scope, 'mom'), 'old-scope draft');
+
+      reads.configurationFailure = const CallableFailure(
+        'permission-denied',
+        rejectionCode: 'permission-denied',
+      );
+      await session.synchronize();
+
+      expect(session.scope, isNull);
+      expect(session.isInvalidated, isFalse);
+      expect(await db.metadata('account:child'), isNull);
+      expect(await db.draft(scope, 'mom'), isEmpty);
+    });
+
+    test(
+      'transport failure does not imply confirmed membership loss',
+      () async {
+        final db = FamilyChatDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final reads = _ScopeReads('child');
+        final runtime = FamilyChatRuntime(db, chatReader: reads)
+          ..setForeground(false);
+        addTearDown(runtime.dispose);
+        final scope = jsonEncode(['child', 'family1', 'epoch1']);
+        await runtime.update('child', true, scope: scope);
+        final session = runtime.session!;
+        await session.saveDraft('mom', 'keep during transport failure');
+
+        reads.configurationFailure = const CallableFailure('unavailable');
+        await session.synchronize();
+
+        expect(session.scope, scope);
+        expect(session.isInvalidated, isFalse);
+        expect(await db.metadata('account:child'), isNotNull);
+        expect(await db.draft(scope, 'mom'), 'keep during transport failure');
       },
     );
 
@@ -203,14 +425,14 @@ void main() {
       () async {
         final db = FamilyChatDatabase(NativeDatabase.memory());
         addTearDown(db.close);
-        final api = FamilyChatTestApi('child')
+        final scope1 = jsonEncode(['child', 'fam1', 'ep1']);
+        final reads = _ScopeReads('child')
           ..familyId = 'fam1'
           ..epoch = 'ep1';
-        final scope1 = jsonEncode(['child', 'fam1', 'ep1']);
         final session = FamilyChatSession(
           uid: 'child',
-          api: api,
           db: db,
+          chatReader: reads,
           expectedScope: scope1,
           isCurrentAccount: () => true,
         );
@@ -243,38 +465,36 @@ void main() {
       () async {
         final db = FamilyChatDatabase(NativeDatabase.memory());
         addTearDown(db.close);
-        final runtime = FamilyChatRuntime(db)..setForeground(false);
-        addTearDown(runtime.dispose);
-
-        final api1 = FamilyChatTestApi('child')
+        final reads = _ScopeReads('child')
           ..familyId = 'old-family'
           ..epoch = 'old-epoch'
-          ..heldOperation = 'getFamilyChatConfig'
-          ..operationEntered = Completer<void>()
-          ..operationRelease = Completer<void>();
+          ..configurationEntered = Completer<void>()
+          ..configurationRelease = Completer<void>();
+        final runtime = FamilyChatRuntime(db, chatReader: reads)
+          ..setForeground(false);
+        addTearDown(runtime.dispose);
 
-        final coldStart = runtime.update('child', true, api1);
+        final coldStart = runtime.update('child', true);
         try {
-          await api1.operationEntered!.future;
+          await reads.configurationEntered!.future;
           final oldSession = runtime.session;
           expect(oldSession, isNotNull);
           expect(oldSession!.expectedScope, isNull);
           expect(oldSession.scope, isNull);
 
-          final api2 = FamilyChatTestApi('child')
+          final newScope = jsonEncode(['child', 'new-family', 'new-epoch']);
+          reads
             ..familyId = 'new-family'
             ..epoch = 'new-epoch';
-          final newScope = jsonEncode(['child', 'new-family', 'new-epoch']);
           final freshScopeUpdate = runtime.update(
             'child',
             true,
-            api2,
             scope: newScope,
           );
           expect(runtime.session, isNull);
           expect(oldSession.isInvalidated, isTrue);
 
-          api1.operationRelease!.complete();
+          reads.configurationRelease!.complete();
           await coldStart;
           await freshScopeUpdate;
           // The held old-scope response was never admitted.
@@ -287,41 +507,43 @@ void main() {
           final sameScopeUpdate = runtime.update(
             'child',
             true,
-            api2,
             scope: newScope,
           );
           expect(runtime.session, same(newSession));
           await sameScopeUpdate;
           // A later non-fresh (unknown scope) settings pass must not reset.
-          await runtime.update('child', true, api2);
+          await runtime.update('child', true);
           expect(runtime.session, same(newSession));
           expect(newSession.isInvalidated, isFalse);
         } finally {
-          if (!api1.operationRelease!.isCompleted) {
-            api1.operationRelease!.complete();
+          if (!reads.configurationRelease!.isCompleted) {
+            reads.configurationRelease!.complete();
           }
         }
       },
     );
   });
 
-  group('A1: send admission is rechecked after identity', () {
+  group('A1: SDK write admission is rechecked before staging', () {
     final scope = jsonEncode(['child', 'f', 'e']);
 
-    // Queues one message, holds simulated identity for the send POST and
-    // applies [whileHeld] before releasing it.
-    Future<FamilyChatTestApi> heldSend(
-      Future<void> Function(FamilyChatDatabase db, FamilyChatSession session)
+    // Pauses the real SDK write at the durable history admission boundary,
+    // then changes local authority before the final guard recheck.
+    Future<_AdmissionFirestore> heldSend(
+      Future<void> Function(_GatedHistoryDb db, FamilyChatSession session)
       whileHeld, {
       FamilyChatDatabase? database,
     }) async {
-      final db = database ?? FamilyChatDatabase(NativeDatabase.memory());
+      final db = (database as _GatedHistoryDb?) ?? _GatedHistoryDb();
       addTearDown(db.close);
-      final api = FamilyChatTestApi('child');
+      final firestore = _AdmissionFirestore();
+      final reads = _ScopeReads('child', firestore)
+        ..familyId = 'f'
+        ..epoch = 'e';
       final session = FamilyChatSession(
         uid: 'child',
-        api: api,
         db: db,
+        chatReader: reads,
         expectedScope: scope,
         isCurrentAccount: () => true,
       );
@@ -330,121 +552,96 @@ void main() {
       expect(session.scope, scope);
       expect(session.serverVerified, isTrue);
 
-      api
-        ..heldOperation = 'sendFamilyChatMessage'
-        ..operationEntered = Completer<void>()
-        ..operationRelease = Completer<void>();
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      db
+        ..historyEntered = entered
+        ..historyRelease = release;
       try {
-        await session.send('mom', 'Hello mom');
-        final sync = session.synchronize().catchError((Object _) {});
-        await api.operationEntered!.future.timeout(const Duration(seconds: 5));
+        final send = session.send('mom', 'Hello mom').catchError((Object _) {});
+        await entered.future.timeout(const Duration(seconds: 5));
         await whileHeld(db, session);
-        if (!api.operationRelease!.isCompleted) {
-          api.operationRelease!.complete();
-        }
-        await sync;
+        release.complete();
+        await send;
       } finally {
-        if (!api.operationRelease!.isCompleted) {
-          api.operationRelease!.complete();
+        if (!release.isCompleted) {
+          release.complete();
         }
+        db.historyRelease = null;
       }
-      return api;
+      return firestore;
     }
 
-    test('unchanged admission still sends (control)', () async {
-      final api = await heldSend((_, _) async {});
-      expect(api.dispatchedOperations, contains('sendFamilyChatMessage'));
-      expect(api.rejectedOperations, isNot(contains('sendFamilyChatMessage')));
+    test('unchanged admission stages one Firestore message batch', () async {
+      final firestore = await heldSend((_, _) async {});
+      expect(firestore.batchCount, 1);
+      expect(firestore.writeCount, 1);
     });
 
-    test('local OFF while identity is held sends nothing', () async {
-      final api = await heldSend((db, _) async {
+    test('local OFF during admission stages no Firestore write', () async {
+      final firestore = await heldSend((db, _) async {
         await db.fence.revokeAccount('child');
       });
-      expect(
-        api.dispatchedOperations,
-        isNot(contains('sendFamilyChatMessage')),
-      );
-      expect(api.rejectedOperations, contains('sendFamilyChatMessage'));
-      expect(api.sendRequests, 0);
-    });
-
-    test('OFF then ON with a new stamp before release sends nothing', () async {
-      final api = await heldSend((db, _) async {
-        final token = await db.fence.revokeAccount('child');
-        await db.fence.clearAccountRevocation('child', token);
-        final version = (await db.fence.read())['version'] as String;
-        expect(await db.fence.activate(version, 'child', scope, 'other'), true);
-      });
-      expect(
-        api.dispatchedOperations,
-        isNot(contains('sendFamilyChatMessage')),
-      );
-      expect(api.rejectedOperations, contains('sendFamilyChatMessage'));
+      expect(firestore.batchCount, 0);
+      expect(firestore.writeCount, 0);
     });
 
     test(
-      'durable history clear on another connection blocks the old gesture',
+      'OFF then ON with a new stamp before release stages no write',
       () async {
-        final api = await heldSend((db, session) async {
-          // Session memory still holds the old generation.
-          await db.observeHistoryGeneration(scope, 1);
-          expect(await db.historyAllows(scope, 0), false);
-          expect(session.scope, scope);
+        final firestore = await heldSend((db, _) async {
+          final token = await db.fence.revokeAccount('child');
+          await db.fence.clearAccountRevocation('child', token);
+          final version = (await db.fence.read())['version'] as String;
+          expect(
+            await db.fence.activate(version, 'child', scope, 'other'),
+            true,
+          );
         });
-        expect(
-          api.dispatchedOperations,
-          isNot(contains('sendFamilyChatMessage')),
-        );
-        expect(api.rejectedOperations, contains('sendFamilyChatMessage'));
+        expect(firestore.batchCount, 0);
+        expect(firestore.writeCount, 0);
       },
     );
 
     test(
-      'invalidation during the final history read is caught by the last recheck',
+      'history clear confirmed from another connection blocks old gesture',
+      () async {
+        final firestore = await heldSend((db, session) async {
+          // Model a second connection advancing the confirmed generation
+          // while this send is paused at the SDK admission boundary.
+          db.confirmedGenerationFromAnotherConnection = 1;
+          expect(await db.historyAllows(scope, 0), false);
+          expect(session.scope, scope);
+        });
+        expect(firestore.batchCount, 0);
+        expect(firestore.writeCount, 0);
+      },
+    );
+
+    test(
+      'scope invalidation during admission is caught before Firestore staging',
       () async {
         final db = _GatedHistoryDb();
-        final historyRelease = Completer<void>();
         Future<void>? invalidation;
         try {
-          final api = await heldSend((_, session) async {
-            final historyEntered = Completer<void>();
-            db
-              ..historyEntered = historyEntered
-              ..historyRelease = historyRelease;
-            final api = session.api as FamilyChatTestApi;
-            api.operationRelease!.complete();
-            await historyEntered.future.timeout(const Duration(seconds: 5));
+          final firestore = await heldSend((_, session) async {
             invalidation = session.invalidate(preserveHistory: true);
-            historyRelease.complete();
           }, database: db);
           await invalidation;
-          expect(
-            api.dispatchedOperations,
-            isNot(contains('sendFamilyChatMessage')),
-          );
-          expect(api.rejectedOperations, contains('sendFamilyChatMessage'));
+          expect(firestore.batchCount, 0);
+          expect(firestore.writeCount, 0);
         } finally {
-          if (!historyRelease.isCompleted) historyRelease.complete();
           db.historyRelease = null;
         }
       },
     );
 
     test(
-      'same-UID OFF->ON by another actor during the held guarded history read sends nothing',
+      'same-UID OFF->ON during the held history admission stages no write',
       () async {
         final db = _GatedHistoryDb();
-        final historyRelease = Completer<void>();
         try {
-          final api = await heldSend((db, session) async {
-            final historyEntered = Completer<void>();
-            (db as _GatedHistoryDb)
-              ..historyEntered = historyEntered
-              ..historyRelease = historyRelease;
-            (session.api as FamilyChatTestApi).operationRelease!.complete();
-            // Now held INSIDE withChatGuard's writer transaction.
-            await historyEntered.future.timeout(const Duration(seconds: 5));
+          final firestore = await heldSend((db, session) async {
             // Another actor latches OFF and re-admits the same UID with a new
             // stamp via the independent fence (no writer lock, no deadlock).
             // Session memory (generation/stamp) is untouched.
@@ -456,45 +653,20 @@ void main() {
               true,
             );
             expect(session.isInvalidated, isFalse);
-            historyRelease.complete();
           }, database: db);
-          expect(
-            api.dispatchedOperations,
-            isNot(contains('sendFamilyChatMessage')),
-          );
-          expect(api.rejectedOperations, contains('sendFamilyChatMessage'));
+          expect(firestore.batchCount, 0);
+          expect(firestore.writeCount, 0);
         } finally {
-          if (!historyRelease.isCompleted) historyRelease.complete();
           db.historyRelease = null;
         }
       },
     );
   });
 
-  group('A1: in-flight boundary exemptions', () {
+  group('Treatment recovery boundary', () {
     test(
-      'completeFamilyChatTreatment via recovery path remains exempt and succeeds after OFF',
+      'recovery preserves an already saved legacy meal without sending a legacy request',
       () async {
-        final calls = <String>[];
-        final client = MockClient((request) async {
-          calls.add(request.url.path);
-          return http.Response(
-            jsonEncode({
-              'result': {'acknowledged': true},
-            }),
-            200,
-          );
-        });
-        addTearDown(client.close);
-
-        final transport = AuthenticatedCallableTransport(
-          client: client,
-          projectId: 'test-project',
-          identity: () async =>
-              const CallableIdentity('child', 'token', 'app-check'),
-          currentUid: () => 'child',
-        );
-
         final medical = DatabaseImpl(NativeDatabase.memory());
         addTearDown(medical.close);
         final journal = FamilyTreatmentJournal(medical);
@@ -519,16 +691,13 @@ void main() {
 
         await recoverFamilyTreatmentAcknowledgements(
           journal: journal,
-          api: FamilyChatRemote(transport, 'child'),
           currentUid: () => 'child',
         );
 
-        expect(calls, ['/completeFamilyChatTreatment']);
-        expect(
-          (await journal.get(operation.claimId, 'child'))!.acknowledged,
-          true,
-        );
-        expect(await journal.pendingAcknowledgements('child'), isEmpty);
+        final saved = await journal.get(operation.claimId, 'child');
+        expect(saved!.mealId, 42);
+        expect(saved.acknowledged, isFalse);
+        expect(await journal.pendingAcknowledgements('child'), hasLength(1));
       },
     );
   });

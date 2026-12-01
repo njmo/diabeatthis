@@ -5,10 +5,10 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../../common/events/data/notification/eat_now_response_event.dart';
-import '../../../common/family_chat/notifications/family_chat_presenter.dart';
-import '../../../common/family_chat/notifications/family_chat_push.dart';
 import '../../../common/meal/pending_meal_completion_requests.dart';
 import '../../../common/meal_advisor/notifications/meal_decision_notification_intent.dart';
+import '../../../features/family_chat/notifications/family_chat_presenter.dart';
+import '../../../features/family_chat/notifications/family_chat_push.dart';
 import '../inbox/notification_inbox_store.dart';
 
 /// Payload key carrying the OS notification id, so a response can resolve the

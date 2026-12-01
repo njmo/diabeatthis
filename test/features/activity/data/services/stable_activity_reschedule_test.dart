@@ -1,7 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:diabeatthis/common/events/data/notification/activity_schedule_response_event.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
-import 'package:diabeatthis/core/drift/family_sync/family_mirror_outbox.dart';
+import '../../../../helpers/family_mirror_outbox.dart';
 import 'package:diabeatthis/core/notifications/domain/events/activity_schedule_notification.dart';
 import 'package:diabeatthis/features/activity/data/services/activity_schedule_service.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;

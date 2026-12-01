@@ -83,10 +83,33 @@ class AddMealPage extends HookConsumerWidget {
       step.value = value;
     }
 
-    void planWithoutHour() {
+    void planWithoutHour([DateTime? date]) {
       selectedDate.value = null;
       timeFieldVersion.value++;
-      mealDraft.planWithoutHour(clock.now());
+      mealDraft.planWithoutHour(date ?? clock.now());
+    }
+
+    Future<void> pickDayWithoutHour() async {
+      final today = DateUtils.dateOnly(clock.now().toLocal());
+      final lastDay = DateTime(
+        today.year,
+        today.month,
+        today.day + actions.planningHorizonDays,
+      );
+      final current = DateTime.tryParse(draft.plannedDay ?? '');
+      final initial =
+          current != null &&
+              !current.isBefore(today) &&
+              !current.isAfter(lastDay)
+          ? current
+          : today;
+      final result = await showDatePicker(
+        context: context,
+        initialDate: initial,
+        firstDate: today,
+        lastDate: lastDay,
+      );
+      if (context.mounted && result != null) planWithoutHour(result);
     }
 
     void back() {
@@ -213,7 +236,13 @@ class AddMealPage extends HookConsumerWidget {
                               key: ValueKey(timeFieldVersion.value),
                               retrospective: retrospective,
                               withoutHour: draft.plannedDay != null,
-                              onWithoutHour: planWithoutHour,
+                              onWithoutHour: () => planWithoutHour(
+                                DateTime.tryParse(draft.plannedDay ?? ''),
+                              ),
+                              onPickDayWithoutHour: pickDayWithoutHour,
+                              plannedDay: DateTime.tryParse(
+                                draft.plannedDay ?? '',
+                              ),
                               selectedDate: selectedDate.value,
                               anchor: timeAnchor.value,
                               onAnchorChanged: (value) {

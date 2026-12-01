@@ -1,6 +1,6 @@
 # Shared ingredient catalog translations and search
 
-The shared catalog keeps nutrition under stable USDA identities. Localized names and search aliases belong to those identities. A Firebase callable searches a server-side index and returns at most 20 results; the phone never synchronizes the catalog to make search work. Local products remain searchable immediately in Drift.
+The shared catalog keeps nutrition under stable USDA identities. Localized names and search aliases belong to those identities. The Flutter client reads the published search index through Firestore SDK and pages results locally. Full product details are loaded on selection. Local products remain searchable immediately in Drift.
 
 ## Implementation state
 
@@ -85,7 +85,7 @@ An English source-name change invalidates its old translation. A nutrition chang
 
 ## Search request and response
 
-The deployed callable `searchIngredients`, in `europe-west1`, accepts:
+The catalog search takes:
 
 ```json
 {
@@ -126,15 +126,15 @@ Empty and one-character queries return no remote results. Input is limited to 12
 
 ## Server caching
 
-On first use, a function instance reads the active pointer, release metadata and index chunks. It verifies the record count and checksum and prepares searchable fields in memory. Concurrent cold requests share one load.
+On first use, the SDK reader loads the active pointer, release metadata and index chunks. It verifies the record count and checksum and prepares searchable fields in memory. Concurrent cold requests share one load.
 
 Warm requests search the in-memory index. Each instance checks the release pointer at most once per 60 seconds. A new active release causes a complete validated replacement. A corrupt or unavailable release produces an error, not a successful empty result. Instances do not share memory, so each new instance can perform its own initial reads.
 
-For the current catalog size, a linear scan of prepared server-side entries is a simple starting point. If the catalog grows materially or typo tolerance becomes necessary, replace this implementation behind the same callable contract with a dedicated search service. A bounded query over an arbitrarily truncated Firestore candidate set must not be presented as exhaustive multiword search.
+The search reader scans the prepared index in memory. The catalog repository owns the search and paging contract. A bounded query over an arbitrarily truncated Firestore candidate set must not be presented as exhaustive multiword search.
 
 ## Loading a selected product
 
-The prepared callable `getCatalogIngredient` accepts `sourceId` and `languageCode`. It reads the canonical food and the requested translation. A missing, stale or uncertain translation falls back to English. Nutrition comes from the canonical ingredient, never from the search index or translation document.
+The Firestore details reader accepts `sourceId` and `languageCode`. It reads the canonical food and the requested translation. A missing, stale or uncertain translation falls back to English. Nutrition comes from the canonical ingredient, never from the search index or translation document.
 
 The app validates the selected record, stores only the ingredient it actually uses, and preserves `nutritionBasisGrams: 100`, `carbsLabelMode: non_eu`, and separately supplied fiber. Its calculation code subtracts fiber once when deriving available carbohydrates. This ordinary catalog product has `isReference: false`; it does not use the app's special reference-portion arithmetic.
 
@@ -164,19 +164,12 @@ The LLM receives candidate source IDs and may propose them without translating i
 
 ## Access and deployment
 
-The callable definitions enforce Firebase App Check. They do not require a new user login because the current app has no shared-catalog Firebase Authentication flow. Administrative publication uses the existing CLI account; credentials never belong in Flutter or in search requests.
-
-Direct Firestore client rules can remain closed when reads go through these callables. The service account needs read access to the catalog and index. Ordinary clients must not write canonical foods, translations, releases, or the active pointer. App Check is an application-integrity control, not per-user rate limiting; introduce per-user quotas if authentication is added or abuse requires it.
-
-The deployed function source is under `backend/ingredient_catalog`; deployment is separate from publishing translations and the index. Deployment needs an enabled Firebase Functions service, the required billing plan and an appropriate deployment account. Configuration sets zero minimum instances and bounded maximum instances.
-
-From the repository root, the scoped deployment command is:
-
-```sh
-firebase deploy --project diabeatthis-e634c --config backend/ingredient_catalog/firebase.json --only functions:ingredient-catalog:searchIngredients,functions:ingredient-catalog:getCatalogIngredient
-```
-
-The Flutter callable client, source mapping, picker coordinator, localization labels and selected-food migration are implemented. Existing tests retain their scenario data and expectations; authorized updates mock the new search and origin boundaries.
+Flutter reads the shared search index, canonical food and translations through
+Firestore SDK. The rules allow reads on the published catalog paths without a
+Firebase account and restrict client writes. Administrative publication uses the
+existing CLI account. The former catalog callables were removed from the
+repository and Firebase deployment manifest. The publication scripts still use
+the Node helpers in `backend/ingredient_catalog/common`.
 
 ## Verification
 
@@ -188,7 +181,7 @@ The automated live probe used a temporary debug registration and a cryptographic
 
 Android debug installations require their own registered debug token. Release installations use the already configured Play Integrity provider. Automated regressions cover offline local results, late responses, source deduplication, immutable selected facts and backup compatibility.
 
-The Firebase CLI created both functions successfully but initially exited with a warning because the new `europe-west1/gcf-artifacts` repository lacked an image cleanup policy. A Firebase-supported 7-day policy was then applied successfully to that repository only. Both functions were independently verified as `ACTIVE`.
+The Firebase CLI created both functions successfully but initially exited with a warning because the new `europe-west1/gcf-artifacts` repository lacked an image cleanup policy. A Firebase-supported 7-day policy was then applied successfully to that repository only. Both functions were independently verified as `ACTIVE` at that deployment.
 
 ## References
 

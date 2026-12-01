@@ -6,14 +6,15 @@ import 'family_plan_submission_store.dart';
 
 class SubmitFamilyPlanUseCase {
   const SubmitFamilyPlanUseCase(
-    this.transport,
     this.submissions,
-    this.isCurrent,
-  );
+    this.isCurrent, {
+    this.sendSdk,
+  });
 
-  final AuthenticatedCallableTransport transport;
   final FamilyPlanSubmissionStore submissions;
   final bool Function(String uid) isCurrent;
+  final Future<Map<String, dynamic>?> Function(String, Map<String, dynamic>)?
+  sendSdk;
 
   Future<({Map<String, dynamic> plan, Map<String, dynamic> receipt})> call({
     required String type,
@@ -48,12 +49,10 @@ class SubmitFamilyPlanUseCase {
   ) async {
     if (!isCurrent(account)) throw StateError('Family changed');
     try {
-      final result = await transport.call(
-        'submitFamilyPlan',
-        plan,
-        expectedUid: account,
-        allowRequest: () async => isCurrent(account),
-      );
+      final result = await sendSdk?.call(account, plan);
+      if (result == null) {
+        throw const CallableFailure('unavailable');
+      }
       if (result['id'] != plan['id'] ||
           !['pending', 'applied', 'rejected'].contains(result['status'])) {
         throw StateError('Invalid submission receipt');

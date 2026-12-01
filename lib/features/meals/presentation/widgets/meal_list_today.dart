@@ -4,6 +4,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../app/providers/app_event_router_provider.dart';
+import '../../../../common/app_mode/application_device_mode.dart';
 import '../../../../common/l10n/language.dart';
 import '../../../../common/meal/calculator/meal_calculator_entries_provider.dart';
 import '../../../../common/meal/meal_bolus_shortfall.dart';
@@ -15,8 +16,8 @@ import '../../../../common/meal/open_meal_completion.dart';
 import '../../../../common/meal_advisor/presentation/remote/child_meal_decision_meal_action.dart';
 import '../../../../common/monitoring/meal_wait_status.dart';
 import '../../../../common/notifications/scoped_notification_cancellation.dart';
+import '../../../../common/presentation/dashboard/dashboard_meal_sections.dart';
 import '../../../../common/widgets/meal_progress/active_meal_progress_card.dart';
-import '../../../../common/widgets/meal_progress/meal_progress_section_heading.dart';
 import '../../../../common/widgets/meal_progress/meal_progress_steps.dart';
 import '../../../../common/widgets/meal_progress/show_meal_interruption_dialog.dart';
 import '../../../../core/data/provider/parent_controller_provider.dart';
@@ -29,19 +30,18 @@ import '../../../../core/notifications/domain/models/notification_key.dart';
 import '../../../../core/notifications/providers/notifications_controller_provider.dart';
 import '../../../../foreground/event/internal/meal_bolus_continued_manually.dart';
 import '../../../dashboard/data/providers/time_now_provider.dart';
+import '../../../dashboard/presentation/controllers/dashboard_controller.dart';
 import '../../../dashboard/presentation/utils/meal_status_dialog_result_handler.dart';
 import '../../../dashboard/presentation/utils/show_meal_status_dialog.dart';
 import '../../data/domain/use_cases/continue_meal_without_bolus_link.dart';
 import '../../data/providers/meal_activation_guard_provider.dart';
 import '../../data/providers/meal_add_on_bolus_context_provider.dart';
-import '../../data/providers/meal_database_provider.dart';
 import '../utils/start_eating_without_extended_carbs.dart';
 import 'meal_details/meal_detail_formatters.dart';
 import 'meal_progress/active_meal_add_on_bolus_action.dart';
 import 'meal_progress/active_meal_steps.dart';
 import 'meal_progress/active_meal_wait_footer.dart';
 import 'meal_progress/delete_dashboard_meal.dart';
-import 'meal_progress/meal_schedule_group.dart';
 import 'meal_progress/meal_schedule_labels.dart';
 import 'meal_progress/meal_schedule_tile.dart';
 
@@ -50,24 +50,20 @@ class MealListToday extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final meals =
-        ref.watch(plannedMealsForTodayStreamProvider).asData?.value ??
-        const <domain.Meal>[];
+    const role = ApplicationDeviceMode.patient;
+    final controller = ref.watch(dashboardControllerProvider(role));
     final parentModeEnabled = ref.watch(parentModeProvider);
-    final blockingMeal =
-        ref.watch(anyMealBlockingActivationProvider).asData?.value ??
-        firstMealBlockingActivation(meals);
+    final blocking = ref.watch(anyMealBlockingActivationProvider).asData?.value;
+    final sections =
+        ref
+            .watch(
+              dashboardMealsViewProvider((role: role, blockingMeal: blocking)),
+            )
+            .value ??
+        controller.meals(const [], blockingMeal: blocking);
     final now = ref.watch(timeNowProvider).asData?.value ?? clock.now();
-    // Keep a previous day's active meal reachable even while the list reloads.
-    final visibleMeals = [
-      if (blockingMeal != null &&
-          !meals.any((meal) => meal.id == blockingMeal.id))
-        blockingMeal,
-      ...meals,
-    ].where((meal) => mealStatusAppearsOnDashboard(meal.status)).toList();
-    final activeMeals = visibleMeals
-        .where((meal) => mealStatusBlocksAnotherMealActivation(meal.status))
-        .toList();
+    final blockingMeal = sections.blockingMeal;
+    final activeMeals = sections.active;
     final treatmentSurpluses = activeMeals.isEmpty
         ? null
         : ref.watch(mealTreatmentSurplusesProvider).value;
@@ -136,12 +132,8 @@ class MealListToday extends ConsumerWidget {
     bool waitsForExtendedCarbs(domain.Meal meal) =>
         meal.status == 'bolused-waiting' &&
         mealWaitHeldByExtendedCarbs(waitState, meal.id, now);
-    final summaryMeals = visibleMeals.where(
-      (meal) => mealStatusReadyToSummarize(meal.status),
-    );
-    final groups = mealScheduleGroups(visibleMeals);
-
     Future<void> openExistingActions(domain.Meal meal) async {
+      if (!controller.canControlMeal) return;
       final result = await showMealStatusDialog(context: context, meal: meal);
       if (result != null && context.mounted) {
         await handleMealStatusDialogResult(
@@ -153,7 +145,8 @@ class MealListToday extends ConsumerWidget {
       }
     }
 
-    VoidCallback? deleteAction(domain.Meal meal) => parentModeEnabled
+    VoidCallback? deleteAction(domain.Meal meal) =>
+        parentModeEnabled && controller.permissions.canDeleteMeal
         ? () => deleteDashboardMeal(context: context, ref: ref, meal: meal)
         : null;
 
@@ -211,127 +204,121 @@ class MealListToday extends ConsumerWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (activeMeals.isNotEmpty)
-            MealProgressSectionHeading(title: lang.mealProgressCurrent),
-          for (final meal in activeMeals)
-            ActiveMealProgressCard(
-              key: ValueKey('active-meal-${meal.id}'),
-              name: mealDisplayName(meal.name),
-              quickMeal: isQuickMealName(meal.name),
-              status: mealStatusLabel(
-                waitingForExtraBolus(meal)
-                    ? 'waiting-for-bolus'
-                    : meal.status ?? 'planned',
-              ),
-              schedule: mealScheduleLabel(context, meal.plannedAt, now),
-              steps: MealProgressSteps(plan: progressPlans[meal.id]!),
-              treatmentSurplus: treatmentSurpluses?.contains(meal.id) == true,
-              bolusWarnings: bolusWarnings[meal.id]!,
-              bolusRecordLabels: aapsBolusLabels[meal.id]!,
-              waitingForBolus:
-                  !calculatorEntryRecorded(meal) &&
-                  progressPlans[meal.id]?.currentStage ==
-                      MealProgressStage.bolus,
-              progressAction: meal.status == 'eating-extra'
-                  ? ActiveMealAddOnBolusAction(mealId: meal.id)
-                  : null,
-              actionLabel: meal.status == 'bolused-waiting'
-                  ? lang.mealStatusStartEating
-                  : meal.status == 'waiting-for-bolus'
-                  ? calculatorEntryRecorded(meal)
-                        ? lang.mealProgressContinueWithoutBolusLinkTitle
-                        : lang.mealProgressOpenCalculator
-                  : lang.mealStatusAte,
-              onActionLongPress: waitsForExtendedCarbs(meal)
-                  ? () => confirmStartEatingWithoutExtendedCarbs(
-                      context: context,
-                      ref: ref,
-                      mealId: meal.id,
-                    )
-                  : meal.status == 'waiting-for-bolus' &&
-                        !waitingForExtraBolus(meal)
-                  ? () => confirmManualContinuation(meal.id)
-                  : null,
-              onAction: waitingForExtraBolus(meal)
-                  ? null
-                  : waitsForExtendedCarbs(meal)
-                  ? () => ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(lang.mealSkipExtendedCarbsHint)),
-                    )
-                  : () async {
-                      if (mealStatusesStartingEating.contains(meal.status) ||
-                          meal.status == 'eating-extra') {
-                        openMealCompletion(context, mealId: meal.id);
-                      } else if (meal.status == 'waiting-for-bolus') {
-                        if (calculatorEntryRecorded(meal)) {
-                          await confirmManualContinuation(meal.id);
-                          return;
-                        }
-                        try {
-                          await openAapsAfterBolusStatusUpdateIfNeeded(
-                            context: context,
-                            ref: ref,
-                            meal: meal,
-                            status: 'waiting-for-bolus',
-                          );
-                        } catch (_) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(lang.aapsOpenFailed)),
-                            );
-                          }
-                        }
-                      } else {
-                        openExistingActions(meal);
+      padding: const EdgeInsets.only(bottom: 20),
+      child: DashboardMealSections(
+        now: now,
+        model: sections,
+        activeCard: (meal) => ActiveMealProgressCard(
+          key: ValueKey('active-meal-${meal.id}'),
+          permissions: controller.permissions,
+          name: mealDisplayName(meal.name),
+          quickMeal: isQuickMealName(meal.name),
+          status: mealStatusLabel(
+            waitingForExtraBolus(meal)
+                ? 'waiting-for-bolus'
+                : meal.status ?? 'planned',
+          ),
+          schedule: mealScheduleLabel(context, meal.plannedAt, now),
+          steps: MealProgressSteps(plan: progressPlans[meal.id]!),
+          treatmentSurplus: treatmentSurpluses?.contains(meal.id) == true,
+          bolusWarnings: bolusWarnings[meal.id]!,
+          bolusRecordLabels: aapsBolusLabels[meal.id]!,
+          waitingForBolus:
+              !calculatorEntryRecorded(meal) &&
+              progressPlans[meal.id]?.currentStage == MealProgressStage.bolus,
+          progressAction:
+              controller.canControlMeal && meal.status == 'eating-extra'
+              ? ActiveMealAddOnBolusAction(mealId: meal.id)
+              : null,
+          actionLabel: meal.status == 'bolused-waiting'
+              ? lang.mealStatusStartEating
+              : meal.status == 'waiting-for-bolus'
+              ? calculatorEntryRecorded(meal)
+                    ? lang.mealProgressContinueWithoutBolusLinkTitle
+                    : lang.mealProgressOpenCalculator
+              : lang.mealStatusAte,
+          onActionLongPress: !controller.canControlMeal
+              ? null
+              : waitsForExtendedCarbs(meal)
+              ? () => confirmStartEatingWithoutExtendedCarbs(
+                  context: context,
+                  ref: ref,
+                  mealId: meal.id,
+                )
+              : meal.status == 'waiting-for-bolus' &&
+                    !waitingForExtraBolus(meal)
+              ? () => confirmManualContinuation(meal.id)
+              : null,
+          onAction: !controller.canControlMeal || waitingForExtraBolus(meal)
+              ? null
+              : waitsForExtendedCarbs(meal)
+              ? () => ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(lang.mealSkipExtendedCarbsHint)),
+                )
+              : () async {
+                  if (mealStatusesStartingEating.contains(meal.status) ||
+                      meal.status == 'eating-extra') {
+                    openMealCompletion(context, mealId: meal.id);
+                  } else if (meal.status == 'waiting-for-bolus') {
+                    if (calculatorEntryRecorded(meal)) {
+                      await confirmManualContinuation(meal.id);
+                      return;
+                    }
+                    try {
+                      await openAapsAfterBolusStatusUpdateIfNeeded(
+                        context: context,
+                        ref: ref,
+                        meal: meal,
+                        status: 'waiting-for-bolus',
+                      );
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(lang.aapsOpenFailed)),
+                        );
                       }
-                    },
-              addFoodLabel: lang.mealAddOnAction,
-              onAddFood:
+                    }
+                  } else {
+                    openExistingActions(meal);
+                  }
+                },
+          addFoodLabel: lang.mealAddOnAction,
+          onAddFood:
+              controller.canControlMeal &&
                   mealStatusesStartingEating.contains(meal.status) &&
-                      addOnProgress[meal.id]?.additionalServing != true
-                  ? () => openMealAddOn(context: context, ref: ref, meal: meal)
-                  : null,
-              onInterrupt: () => showMealInterruptionDialog(
-                context: context,
-                ref: ref,
-                meal: meal,
-              ),
-              onDelete: deleteAction(meal),
-              footer: meal.status == 'bolused-waiting'
-                  ? ActiveMealWaitFooter(meal: meal)
-                  : null,
-            ),
-          if (summaryMeals.isNotEmpty)
-            MealProgressSectionHeading(title: lang.mealProgressToSummarize),
-          for (final meal in summaryMeals)
-            MealScheduleTile(
-              meal: meal,
-              enabled: true,
-              showDate: true,
-              onOpen: () => openMealCompletion(context, mealId: meal.id),
-              onDelete: deleteAction(meal),
-            ),
-          if (groups.isNotEmpty)
-            MealProgressSectionHeading(title: lang.dashboardPlannedMealsTitle),
-          for (final group in groups) ...[
-            MealProgressSectionHeading(
-              title: mealScheduleDateLabel(context, group.date, now),
-              date: groupFullDate(context, group.date, now),
-            ),
-            for (final meal in group.meals)
-              MealScheduleTile(
-                meal: meal,
-                enabled: blockingMeal == null || blockingMeal.id == meal.id,
-                onOpen: () => openExistingActions(meal),
-                cardDetails: ChildMealDecisionMealAction(mealId: meal.id),
-                onDelete: deleteAction(meal),
-              ),
-          ],
-        ],
+                  addOnProgress[meal.id]?.additionalServing != true
+              ? () => openMealAddOn(context: context, ref: ref, meal: meal)
+              : null,
+          onInterrupt: !controller.canControlMeal
+              ? null
+              : () => showMealInterruptionDialog(
+                  context: context,
+                  ref: ref,
+                  meal: meal,
+                ),
+          onDelete: deleteAction(meal),
+          footer: controller.canControlMeal && meal.status == 'bolused-waiting'
+              ? ActiveMealWaitFooter(meal: meal)
+              : null,
+        ),
+        summaryCard: (meal) => MealScheduleTile(
+          meal: meal,
+          enabled: true,
+          showDate: true,
+          onOpen: controller.canControlMeal
+              ? () => openMealCompletion(context, mealId: meal.id)
+              : null,
+          onDelete: deleteAction(meal),
+        ),
+        plannedCard: (meal) => MealScheduleTile(
+          meal: meal,
+          enabled: blockingMeal == null || blockingMeal.id == meal.id,
+          onOpen: controller.canControlMeal
+              ? () => openExistingActions(meal)
+              : null,
+          cardDetails: ChildMealDecisionMealAction(mealId: meal.id),
+          onDelete: deleteAction(meal),
+        ),
       ),
     );
   }
@@ -342,11 +329,4 @@ domain.Meal? firstMealBlockingActivation(Iterable<domain.Meal> meals) {
     if (mealStatusBlocksAnotherMealActivation(meal.status)) return meal;
   }
   return null;
-}
-
-/// The full date next to a relative label, omitted when it would repeat it.
-String? groupFullDate(BuildContext context, DateTime? date, DateTime now) {
-  if (date == null) return null;
-  final full = mealScheduleFullDate(context, date);
-  return mealScheduleDateLabel(context, date, now) == full ? null : full;
 }

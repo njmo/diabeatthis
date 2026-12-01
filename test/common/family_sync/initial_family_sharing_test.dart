@@ -24,13 +24,6 @@ void main() {
           .getSingle();
       expect(second.read<int>('enabled_revision'), revision);
       expect(second.read<String>('source_id'), first.read<String>('source_id'));
-      expect(
-        (await db
-                .customSelect('SELECT requested FROM family_sync_runtime')
-                .getSingle())
-            .read<int>('requested'),
-        1,
-      );
     },
   );
   for (final situation in ['signed-out', 'changed', 'other-owner']) {

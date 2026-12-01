@@ -1,8 +1,172 @@
 {
   "indexes": [
     {
-      "collectionGroup": "mealHeaders", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "category", "order": "ASCENDING"}, {"fieldPath": "sortKey", "order": "DESCENDING"}]
+      "collectionGroup": "activityOccurrences",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "payload.started_at", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "activityLogs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "payload.ended_at", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "ingredientHistory",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "payload.ingredient_id", "order": "ASCENDING"},
+        {"fieldPath": "payload.created_at", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "ingredients",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "ingredientSearchPrefixes", "arrayConfig": "CONTAINS"}
+      ]
+    },
+    {
+      "collectionGroup": "meals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "sortKey", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "meals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "payload.category", "order": "ASCENDING"},
+        {"fieldPath": "sortKey", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "meals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "payload.purpose", "order": "ASCENDING"},
+        {"fieldPath": "payload.status", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "meals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "payload.purpose", "order": "ASCENDING"},
+        {"fieldPath": "payload.status", "order": "ASCENDING"},
+        {"fieldPath": "payload.planned_at", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "meals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "payload.purpose", "order": "ASCENDING"},
+        {"fieldPath": "payload.status", "order": "ASCENDING"},
+        {"fieldPath": "payload.planned_day", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "meals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "payload.name", "order": "ASCENDING"},
+        {"fieldPath": "payload.status", "order": "ASCENDING"},
+        {"fieldPath": "payload.created_at", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "activities",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "kind", "order": "ASCENDING"},
+        {"fieldPath": "sourceId", "order": "ASCENDING"},
+        {"fieldPath": "consentRevision", "order": "ASCENDING"},
+        {"fieldPath": "deleted", "order": "ASCENDING"},
+        {"fieldPath": "payload.name", "order": "ASCENDING"},
+        {"fieldPath": "payload.id", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "requests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "eligibleCaregiverKeys", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "requests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "senderUid", "order": "ASCENDING"},
+        {"fieldPath": "senderEpoch", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "requests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "type", "order": "ASCENDING"},
+        {"fieldPath": "recipientUid", "order": "ASCENDING"},
+        {"fieldPath": "recipientEpoch", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "meals", "queryScope": "COLLECTION",
+      "fields": [{"fieldPath": "sourceId", "order": "ASCENDING"}, {"fieldPath": "consentRevision", "order": "ASCENDING"}, {"fieldPath": "id", "order": "ASCENDING"}]
+    },
+    {
+      "collectionGroup": "ingredients", "queryScope": "COLLECTION",
+      "fields": [{"fieldPath": "sourceId", "order": "ASCENDING"}, {"fieldPath": "consentRevision", "order": "ASCENDING"}, {"fieldPath": "id", "order": "ASCENDING"}]
     },
     {
       "collectionGroup": "chatMessageIndex", "queryScope": "COLLECTION",
@@ -24,60 +188,67 @@
       "fields": [{"fieldPath": "conversationId", "order": "ASCENDING"}, {"fieldPath": "sequence", "order": "DESCENDING"}]
     },
     {
-      "collectionGroup": "chatMessages",
-      "queryScope": "COLLECTION",
+      "collectionGroup": "messages", "queryScope": "COLLECTION",
       "fields": [
-        {"fieldPath": "conversationId", "order": "ASCENDING"},
-        {"fieldPath": "sequence", "order": "ASCENDING"}
+        {"fieldPath": "audience", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
       ]
     },
     {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "payload.planned_at", "order": "ASCENDING"}]
+      "collectionGroup": "messages", "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "audience", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "caregiverEpoch", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
     },
     {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "payload.planned_day", "order": "ASCENDING"}]
+      "collectionGroup": "messages", "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "audience", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "createdAt", "order": "ASCENDING"}
+      ]
     },
     {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "payload.status", "order": "ASCENDING"}]
+      "collectionGroup": "messages", "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "audience", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "caregiverEpoch", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "ASCENDING"}
+      ]
     },
     {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "payload.started_at", "order": "ASCENDING"}]
+      "collectionGroup": "messages", "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "unreadAudience", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
     },
     {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "payload.ended_at", "order": "ASCENDING"}]
+      "collectionGroup": "messages", "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "unreadAudience", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "caregiverEpoch", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
     },
     {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "payload.active", "order": "ASCENDING"}]
+      "collectionGroup": "chatMessageIndex", "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "conversationId", "order": "ASCENDING"},
+        {"fieldPath": "ownHistoryGeneration", "order": "ASCENDING"},
+        {"fieldPath": "sequence", "order": "ASCENDING"},
+        {"fieldPath": "originalExpiresAt", "order": "ASCENDING"}
+      ]
     },
     {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "payload.meal_id", "order": "ASCENDING"}]
-    },
-    {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "payload.ingredient_id", "order": "ASCENDING"}]
-    },
-    {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "deleted", "order": "ASCENDING"}, {"fieldPath": "payload.ingredient_id", "order": "ASCENDING"}, {"fieldPath": "payload.created_at", "order": "ASCENDING"}]
-    },
-    {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "payload.name", "order": "ASCENDING"}]
-    },
-    {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "deleted", "order": "ASCENDING"}, {"fieldPath": "payload.name", "order": "ASCENDING"}, {"fieldPath": "payload.status", "order": "ASCENDING"}, {"fieldPath": "payload.created_at", "order": "DESCENDING"}]
-    },
-    {
-      "collectionGroup": "entities", "queryScope": "COLLECTION",
-      "fields": [{"fieldPath": "kind", "order": "ASCENDING"}, {"fieldPath": "payload.activity_log_id", "order": "ASCENDING"}]
+      "collectionGroup": "chatMessageIndex", "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "conversationId", "order": "ASCENDING"},
+        {"fieldPath": "ownHistoryGeneration", "order": "ASCENDING"},
+        {"fieldPath": "sequence", "order": "DESCENDING"},
+        {"fieldPath": "originalExpiresAt", "order": "ASCENDING"}
+      ]
     },
     {
       "collectionGroup": "entities",
@@ -95,9 +266,16 @@
     }
   ],
   "fieldOverrides": [
-    {"collectionGroup": "mealHeaders", "fieldPath": "record", "indexes": []},
+    {"collectionGroup": "messages", "fieldPath": "retentionDeleteAfter", "ttl": true, "indexes": []},
+    {"collectionGroup": "chatMessageIndex", "fieldPath": "retentionDeleteAfter", "ttl": true, "indexes": []},
+    {"collectionGroup": "messageBodies", "fieldPath": "retentionDeleteAfter", "ttl": true, "indexes": []},
+    {"collectionGroup": "privateChatMessageRefs", "fieldPath": "retentionDeleteAfter", "ttl": true, "indexes": []},
+    {"collectionGroup": "chatRetentionRefs", "fieldPath": "retentionDeleteAfter", "ttl": true, "indexes": []},
+
     {"collectionGroup": "chatOperationReceipts", "fieldPath": "deleteAfter", "ttl": true, "indexes": []},
     {"collectionGroup": "familyChatNotificationJobs", "fieldPath": "deleteAfter", "ttl": true, "indexes": []},
+    {"collectionGroup": "familyMealDecisionDispatches", "fieldPath": "deleteAfter", "ttl": true, "indexes": []},
+    {"collectionGroup": "familyNotificationEvents", "fieldPath": "deleteAfter", "ttl": true, "indexes": []},
     {"collectionGroup": "familyRateLimits", "fieldPath": "deleteAfter", "ttl": true, "indexes": []}
   ]
 }

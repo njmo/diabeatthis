@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:diabeatthis/common/auth/google_account.dart';
 import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
@@ -16,7 +18,103 @@ import '../../helpers/localized_material_app.dart';
 import 'family_collection_fixtures.dart';
 
 void main() {
-  for (final change in ['account', 'source', 'removed', 'incomplete']) {
+  for (final scopeView in ['mealPlanning', 'ingredientCatalog']) {
+    test('$scopeView becomes ready without legacy commands', () async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      final client = MockClient(
+        (_) async => throw StateError('No calls expected'),
+      );
+      addTearDown(db.close);
+      addTearDown(client.close);
+      final family = FamilyPlanningController(
+        () => 'parent',
+        FamilyPlanSubmissionStore(db),
+        view: () => {'view': scopeView},
+        readMirror:
+            ({
+              required account,
+              required view,
+              required after,
+              required previousOwner,
+              required previousSource,
+            }) async {
+              expect(view, {'view': scopeView});
+              return {
+                'ownerUid': 'child',
+                'sourceId': 'source-a',
+                'records': scopeView == 'mealPlanning'
+                    ? familyCollectionFixtures()
+                    : const <Object>[],
+              };
+            },
+        readPlanStatuses:
+            ({required account, required owner, required source}) =>
+                throw StateError(
+                  'Scoped view must not read legacy command status',
+                ),
+      );
+      addTearDown(family.dispose);
+      await family.refreshAndWait();
+      expect(family.complete, isTrue);
+      expect(family.failed, isFalse);
+      if (scopeView == 'mealPlanning') {
+        expect(family.rows, contains('meals/2'));
+      } else {
+        expect(family.rows, isEmpty);
+      }
+    });
+  }
+
+  test(
+    'a mirror response started before revocation cannot restore rows',
+    () async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      final client = MockClient(
+        (_) async => throw StateError('No calls expected'),
+      );
+      addTearDown(db.close);
+      addTearDown(client.close);
+      final started = Completer<void>();
+      final response = Completer<Map<String, dynamic>>();
+      final family = FamilyPlanningController(
+        () => 'parent',
+        FamilyPlanSubmissionStore(db),
+        view: () => {'view': 'meal', 'mealId': 2},
+        readMirror:
+            ({
+              required account,
+              required view,
+              required after,
+              required previousOwner,
+              required previousSource,
+            }) {
+              started.complete();
+              return response.future;
+            },
+      );
+      addTearDown(family.dispose);
+      final refresh = family.refreshAndWait();
+      await started.future;
+      family.markUnavailable();
+      response.complete({
+        'ownerUid': 'child',
+        'sourceId': 'source-a',
+        'records': familyCollectionFixtures(),
+      });
+      await refresh;
+      expect(family.rows, isEmpty);
+      expect(family.complete, isFalse);
+      expect(family.failed, isTrue);
+    },
+  );
+
+  for (final change in [
+    'account',
+    'source',
+    'removed',
+    'incomplete',
+    'consent',
+  ]) {
     testWidgets('open family preview clears immediately on $change change', (
       tester,
     ) async {
@@ -32,7 +130,6 @@ void main() {
       );
       final family =
           FamilyPlanningController(
-              transport,
               () => uid,
               FamilyPlanSubmissionStore(db),
             )
@@ -70,7 +167,11 @@ void main() {
       if (change == 'source') family.source = 'source-b';
       if (change == 'removed') family.clear();
       if (change == 'incomplete') family.complete = false;
-      family.notifyListeners();
+      if (change == 'consent') {
+        family.markUnavailable();
+      } else {
+        family.notifyListeners();
+      }
       await tester.pumpAndSettle();
       expect(find.text('Lunch'), findsNothing);
       expect(tester.takeException(), isNull);

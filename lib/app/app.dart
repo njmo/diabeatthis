@@ -9,7 +9,7 @@ import '../common/events/data/app/execute_command_event.dart';
 import '../common/events/data/app/lifecycle_state_event.dart';
 import '../common/events/data/app/sync_data_key.dart';
 import '../common/events/data/app_event_data.dart';
-import '../common/family_chat/notifications/family_chat_notifications_runtime.dart';
+import '../common/family_sync/typed_family_mirror_ui_provider.dart';
 import '../common/l10n/application_language.dart';
 import '../common/l10n/language.dart';
 import '../common/location/residence_country_provider.dart';
@@ -25,6 +25,7 @@ import '../core/notifications/providers/notifications_controller_provider.dart';
 import '../features/caregiver/application/caregiver_ui_refresh_provider.dart';
 import '../features/dashboard/data/providers/blood_sugar_readings_list_provider.dart';
 import '../features/dashboard/data/providers/device_status_ui_provider.dart';
+import '../features/family_chat/notifications/family_chat_notifications_runtime.dart';
 import 'event/task/task_event_handler.dart';
 import 'lifecycle/app_foreground_bridge.dart';
 import 'providers/app_event_router_provider.dart';
@@ -204,6 +205,7 @@ class _MyAppState extends ConsumerState<MyApp>
   @override
   Widget build(BuildContext context) {
     ref.watch(caregiverUiRefreshProvider);
+    ref.watch(typedFamilyMirrorUiRuntimeProvider);
     final router = ref.watch(appRouterProvider);
     final selectedLanguage = ref
         .watch(applicationLanguageControllerProvider)

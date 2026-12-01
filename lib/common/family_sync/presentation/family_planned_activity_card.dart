@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/language.dart';
 import '../../presentation/widgets/activity_occurrence_view.dart';
-import 'family_plan_snapshot_view.dart';
+import 'family_plan_execution_label.dart';
 
 class FamilyPlannedActivityCard extends StatelessWidget {
   const FamilyPlannedActivityCard({
     super.key,
-    required this.payload,
+    required this.startedAt,
+    required this.status,
+    required this.recurring,
+    this.durationMinutes,
     required this.name,
     required this.locked,
     this.originalStartedAt,
@@ -18,7 +21,10 @@ class FamilyPlannedActivityCard extends StatelessWidget {
     this.onMove,
     this.onSkip,
   });
-  final Map payload;
+  final int startedAt;
+  final String status;
+  final bool recurring;
+  final int? durationMinutes;
   final int? originalStartedAt;
   final String name;
   final bool locked;
@@ -30,36 +36,25 @@ class FamilyPlannedActivityCard extends StatelessWidget {
   final VoidCallback? onSkip;
   @override
   Widget build(BuildContext context) {
+    final canChangeTime =
+        !locked && !monitoring && const {'pending', 'planned'}.contains(status);
     return ActivityOccurrenceView(
       onRetry: onRetry,
-      startedAt: payload['started_at'] as int,
+      startedAt: startedAt,
       originalStartedAt: originalStartedAt,
-      durationMinutes: payload['duration_minutes'] as int?,
-      status: payload['status'] as String,
-      recurring: payload['schedule_id'] != null,
+      durationMinutes: durationMinutes,
+      status: status,
+      recurring: recurring,
       name: name,
       statusLabel: monitoring
           ? context.lang.familyPlanMonitoring
           : requestStatusLabel ??
                 (locked
                     ? context.lang.familyPlanPending
-                    : familyPlanExecutionLabel(
-                        context,
-                        payload['status'] as String,
-                      )),
+                    : familyPlanExecutionLabel(context, status)),
       onConfirm: locked || monitoring ? null : onConfirm,
-      onSkip:
-          locked ||
-              monitoring ||
-              !['pending', 'planned'].contains(payload['status'])
-          ? null
-          : onSkip,
-      onMove:
-          locked ||
-              monitoring ||
-              !['pending', 'planned'].contains(payload['status'])
-          ? null
-          : onMove,
+      onSkip: canChangeTime ? onSkip : null,
+      onMove: canChangeTime ? onMove : null,
     );
   }
 }

@@ -1,10 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../../../../common/family_chat/presentation/family_chat_configuration.dart';
 import '../../../../../common/l10n/language.dart';
 import '../../../../../common/setup/domain/setup_feature.dart';
 import '../../../../../common/setup/domain/setup_feature_group.dart';
+import '../../../../family_chat/presentation/family_chat_configuration.dart';
 import '../setup_wizard_controller.dart';
 import '../widgets/setup_feature_group_section.dart';
 import '../widgets/setup_notice.dart';

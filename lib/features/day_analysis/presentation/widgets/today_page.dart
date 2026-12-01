@@ -2,18 +2,30 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../common/app_mode/application_permissions.dart';
 import '../../../../common/l10n/language.dart';
-import '../../../../common/presentation/day/day_history_statistics.dart';
+import '../../../../common/presentation/day/dashboard_day_view.dart';
+import '../../../../common/presentation/day/day_history_content.dart';
 import '../../data/providers/day_context_provider.dart';
 import '../../data/providers/day_meal_review_provider.dart';
 import 'day_activity_card.dart';
 import 'day_ai_button.dart';
-import 'day_date_selector.dart';
 import 'day_meals_card.dart';
 import 'day_review_section.dart';
 
 class TodayPage extends ConsumerStatefulWidget {
-  const TodayPage({super.key, this.onDateSelected, this.initialDate});
+  const TodayPage({
+    super.key,
+    this.onDateSelected,
+    this.initialDate,
+    this.todayOverride,
+    this.summary,
+    this.onSummaryRefresh,
+  });
+
+  final DateTime? todayOverride;
+  final Widget Function(DateTime date)? summary;
+  final Future<void> Function()? onSummaryRefresh;
   final ValueChanged<DateTime?>? onDateSelected;
   final DateTime? initialDate;
 
@@ -30,17 +42,51 @@ class TodayPageState extends ConsumerState<TodayPage> {
   }
 
   @override
+  void didUpdateWidget(covariant TodayPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.summary != null && oldWidget.initialDate != widget.initialDate) {
+      selectedDate = widget.initialDate;
+    }
+  }
+
+  void selectDate(DateTime? date) {
+    setState(() => selectedDate = date);
+    widget.onDateSelected?.call(date);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final today =
+        widget.todayOverride ?? DateUtils.dateOnly(clock.now().toLocal());
+    final date = selectedDate ?? today;
+    final summary = widget.summary;
+    final refreshSummary = widget.onSummaryRefresh;
+    if (summary != null && refreshSummary != null) {
+      return DashboardDayView(
+        date: date,
+        today: today,
+        onSelected: selectDate,
+        onRefresh: refreshSummary,
+        child: DashboardDayList(
+          key: ValueKey(date),
+          onRefresh: refreshSummary,
+          bottomPadding: 112,
+          children: [summary(date)],
+        ),
+      );
+    }
     final provider = selectedDate == null
         ? dayContextProvider
         : dayContextForDateProvider(selectedDate);
     final state = ref.watch(provider);
-    final today = DateUtils.dateOnly(clock.now().toLocal());
     final lang = context.lang;
+    final canReview = ref.watch(permissionsProvider).canReviewDay;
     Future<void> refresh() async {
       ref.invalidate(provider);
-      ref.invalidate(dayMealReviewProvider(selectedDate ?? today));
-      ref.invalidate(dayMealCandidatesProvider(selectedDate ?? today));
+      if (canReview) {
+        ref.invalidate(dayMealReviewProvider(selectedDate ?? today));
+        ref.invalidate(dayMealCandidatesProvider(selectedDate ?? today));
+      }
       try {
         await ref.read(provider.future);
       } catch (_) {
@@ -48,54 +94,30 @@ class TodayPageState extends ConsumerState<TodayPage> {
       }
     }
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: DayDateSelector(
-            date: selectedDate ?? today,
-            today: today,
-            onSelected: (date) {
-              setState(() => selectedDate = date);
-              widget.onDateSelected?.call(date);
-            },
-            actions: [
-              DayAiButton(date: selectedDate ?? today),
-              IconButton(
-                tooltip: lang.dayRefresh,
-                onPressed: state.isLoading ? null : refresh,
-                icon: const Icon(Icons.refresh, size: 20),
-              ),
+    return DashboardDayView(
+      date: date,
+      today: today,
+      onSelected: selectDate,
+      onRefresh: state.isLoading ? null : refresh,
+      actions: [if (canReview) DayAiButton(date: selectedDate ?? today)],
+      child: state.when(
+        skipLoadingOnRefresh: false,
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => Center(child: Text(lang.daySourceUnavailable)),
+        data: (day) => DashboardDayList(
+          key: ValueKey(day.start),
+          onRefresh: refresh,
+          bottomPadding: 24,
+          children: DayHistoryContent.sections(
+            day,
+            localSections: [
+              DayMealsCard(day: day),
+              if (canReview) DayReviewSection(date: day.start),
+              DayActivityCard(activities: day.activities),
             ],
           ),
         ),
-        Expanded(
-          child: state.when(
-            skipLoadingOnRefresh: false,
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, _) => Center(child: Text(lang.daySourceUnavailable)),
-            data: (day) => RefreshIndicator(
-              onRefresh: refresh,
-              child: ListView(
-                key: ValueKey(day.start),
-                padding: EdgeInsets.fromLTRB(
-                  12,
-                  0,
-                  12,
-                  24 + MediaQuery.paddingOf(context).bottom,
-                ),
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  ...dayHistoryStatisticCards(context, day),
-                  DayMealsCard(day: day),
-                  DayReviewSection(date: day.start),
-                  DayActivityCard(activities: day.activities),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

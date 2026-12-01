@@ -17,37 +17,42 @@ class DashboardMealTargetCard extends ConsumerWidget {
     super.key,
     required this.target,
     required this.now,
-    this.allowLocalActions = true,
+    this.canAttach = true,
+    this.canStop = true,
   });
 
   final TemporaryTarget target;
   final DateTime now;
-  final bool allowLocalActions;
+  final bool canAttach;
+  final bool canStop;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final meal = allowLocalActions
+    final meal = canAttach
         ? ref.watch(linkedTargetMealProvider(target)).asData?.value
         : null;
-    final actions = !allowLocalActions
+    final actions = !canAttach && !canStop
         ? null
         : DashboardTargetActions(
             target: target,
+            canStop: canStop,
             attachTooltip: meal == null
                 ? context.lang.dashboardAttachMeal
                 : context.lang.dashboardChangeLinkedMeal,
-            onAttach: () async {
-              final id = await showMealTargetPickerSheet(
-                context,
-                target,
-                selectedMealId: meal?.id,
-              );
-              if (id != null && context.mounted) {
-                await ref
-                    .read(dashboardStatusControllerProvider.notifier)
-                    .attachMeal(target, id);
-              }
-            },
+            onAttach: !canAttach
+                ? null
+                : () async {
+                    final id = await showMealTargetPickerSheet(
+                      context,
+                      target,
+                      selectedMealId: meal?.id,
+                    );
+                    if (id != null && context.mounted) {
+                      await ref
+                          .read(dashboardStatusControllerProvider.notifier)
+                          .attachMeal(target, id);
+                    }
+                  },
           );
     final targetValue = target.targetBottom == target.targetTop
         ? context.lang.dashboardTargetValue(target.targetTop)

@@ -12,11 +12,10 @@ bool mealStatusBlocksAnotherMealActivation(String? status) {
   return mealStatusesBlockingAnotherMealActivation.contains(status);
 }
 
-bool mealStatusReadyToSummarize(String? status) {
-  return status == 'eaten' ||
-      status == 'eaten-extra' ||
-      status == 'eaten-bolused';
-}
+const mealStatusesReadyToSummarize = {'eaten', 'eaten-extra', 'eaten-bolused'};
+
+bool mealStatusReadyToSummarize(String? status) =>
+    mealStatusesReadyToSummarize.contains(status);
 
 const mealStatusesStartingEating = {
   'eating',

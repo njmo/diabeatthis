@@ -48,14 +48,13 @@ void main() {
               nutritionConfidence: 1,
             ),
           );
-      await db.insertMealIngredient(
-        low.id,
-        ingredient,
-        null,
-        10,
-        null,
-        1,
-        null,
+      await db.mealIngredientsDao.add(
+        MealIngredientsCompanion.insert(
+          mealId: low.id,
+          ingredientId: ingredient,
+          amount: const Value(10),
+          quantityConfidence: 1,
+        ),
       );
       await db.mealDao.updateMealStatus(breakfast, 'summarized');
       await db.close();

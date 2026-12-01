@@ -6,7 +6,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers/app_lifecycle_state_provider.dart';
-import '../../../common/family_chat/notifications/family_chat_presenter_provider.dart';
+import '../../../features/family_chat/notifications/family_chat_presenter_provider.dart';
 import '../../logger/logger.dart';
 import '../controllers/local_notifications_controller.dart';
 import '../definitions/notification_definition_catalog_impl.dart';

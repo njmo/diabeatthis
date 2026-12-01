@@ -34,8 +34,13 @@ void main() {
         legacy.execute(
           'DROP TRIGGER IF EXISTS family_sync_meal_ingredients_$event',
         );
+        legacy.execute(
+          'DROP TRIGGER IF EXISTS typed_family_mirror_meal_ingredients_$event',
+        );
       }
-      legacy.execute('DROP TRIGGER meal_ingredients_summary_set_updated_at');
+      legacy.execute(
+        'DROP TRIGGER IF EXISTS meal_ingredients_summary_set_updated_at',
+      );
       legacy.execute(
         'ALTER TABLE meal_ingredients DROP COLUMN nutrition_confidence_override',
       );

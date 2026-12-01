@@ -4,18 +4,18 @@ import 'dart:convert';
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
 import 'package:diabeatthis/common/family/family_pairing_member.dart';
 import 'package:diabeatthis/common/family/family_status.dart';
-import 'package:diabeatthis/common/family_chat/application/family_chat_settings_controller.dart';
-import 'package:diabeatthis/common/family_chat/application/family_chat_settings_runtime.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_remote.dart';
-import 'package:diabeatthis/common/family_chat/data/family_chat_settings_store.dart';
-import 'package:diabeatthis/common/family_chat/domain/family_chat_preferences.dart';
+import 'package:diabeatthis/features/family_chat/application/controllers/family_chat_settings_controller.dart';
+import 'package:diabeatthis/features/family_chat/application/family_chat_settings_runtime.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
+import 'package:diabeatthis/features/family_chat/data/family_chat_settings_store.dart';
+import 'package:diabeatthis/features/family_chat/domain/family_chat_preferences.dart';
+import 'package:diabeatthis/features/family_chat/domain/family_chat_settings_access.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Counts settings traffic; serves the same config shape as the controller
 /// tests.
-class _SettingsApi implements FamilyChatApi {
+class _Settings implements FamilyChatSettingsAccess {
   final account = <String, dynamic>{
     'enabled': true,
     'revision': 0,
@@ -33,51 +33,61 @@ class _SettingsApi implements FamilyChatApi {
   Completer<void>? configEntered;
 
   @override
-  Future<Map<String, dynamic>> call(
-    String name,
-    Map<String, Object?> data, {
-    Future<bool> Function()? allowRequest,
-  }) async {
-    if (allowRequest != null && !await allowRequest()) {
-      throw const CallableFailure('cancelled');
+  Future<Map<String, dynamic>> fetchSettings(String uid) async {
+    configCalls++;
+    final gate = configGate;
+    if (gate != null) {
+      configGate = null;
+      configEntered?.complete();
+      await gate.future;
     }
-    if (name == 'getFamilyChatConfig') {
-      configCalls++;
-      final gate = configGate;
-      if (gate != null) {
-        configGate = null;
-        configEntered?.complete();
-        await gate.future;
-      }
-      return Map<String, dynamic>.from(
-        jsonDecode(
-              jsonEncode({
-                'uid': 'child',
-                'familyId': 'family',
-                'epoch': 'epoch',
-                'historyGeneration': 0,
-                'account': account,
-                'policy': policy,
-                'canManage': true,
-                'policyConfigured': true,
-                'members': [
-                  {'displayName': 'PRIVATE_ROSTER_NAME'},
-                ],
-              }),
-            )
-            as Map,
-      );
-    }
-    if (name != 'configureFamilyChat') throw StateError(name);
-    writes.add(Map.of(data));
-    final enabled = data['accountEnabled'];
-    if (enabled is bool) {
-      if (account['enabled'] == true && !enabled) account['offGeneration']++;
-      account['enabled'] = enabled;
-      account['revision']++;
-    }
-    return {'ok': true};
+    return Map<String, dynamic>.from(
+      jsonDecode(
+            jsonEncode({
+              'uid': uid,
+              'familyId': 'family',
+              'epoch': 'epoch',
+              'historyGeneration': 0,
+              'account': account,
+              'policy': policy,
+              'canManage': true,
+              'policyConfigured': true,
+              'members': [
+                {'displayName': 'PRIVATE_ROSTER_NAME'},
+              ],
+            }),
+          )
+          as Map,
+    );
   }
+
+  @override
+  Future<void> setAccountEnabled({
+    required String uid,
+    required bool enabled,
+    required int expectedRevision,
+    required Future<bool> Function() allowRequest,
+  }) async {
+    if (!await allowRequest()) throw const CallableFailure('cancelled');
+    writes.add({
+      'accountEnabled': enabled,
+      'expectedRevision': expectedRevision,
+    });
+    if (account['enabled'] == true && !enabled) account['offGeneration']++;
+    account['enabled'] = enabled;
+    account['revision']++;
+  }
+
+  @override
+  Future<void> setFamilyRetention({
+    required String uid,
+    required String familyId,
+    required String retention,
+    required int expectedRevision,
+    required bool initializeOnly,
+    required int serverNow,
+    required Future<bool> Function() allowRequest,
+  }) async => throw StateError('Unexpected retention mutation');
 }
 
 FamilyStatus _status(List<String> memberIds) => FamilyStatus(
@@ -94,17 +104,17 @@ FamilyStatus _status(List<String> memberIds) => FamilyStatus(
 
 void main() {
   late FamilyChatDatabase db;
-  late _SettingsApi api;
+  late _Settings api;
   late FamilyChatSettingsRuntime runtime;
   late DateTime now;
 
   setUp(() async {
     db = FamilyChatDatabase(NativeDatabase.memory());
-    api = _SettingsApi();
+    api = _Settings();
     now = DateTime(2026, 11, 19, 12);
     final controller = FamilyChatSettingsController(
       uid: 'child',
-      api: api,
+      settingsReader: api,
       store: FamilyChatSettingsStore(db),
       currentUid: () => 'child',
       readRevocation: () => db.fence.accountRevocation('child'),

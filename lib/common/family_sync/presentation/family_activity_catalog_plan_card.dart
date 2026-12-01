@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 
 import '../../../core/domain/model/activity.dart';
@@ -15,8 +16,25 @@ bool isActivityCatalogPlan(Map plan) => [
   'createActivity',
   'updateActivity',
   'createActivitySchedule',
-  'setActivityScheduleEnabled',
+  ...scheduleCommands,
 ].contains(plan['type']);
+
+ActivityScheduleData? _scheduleRule(FamilyAccessScope scope, Object? id) {
+  final p = scope.family.rows['activitySchedules/$id']?['payload'] as Map?;
+  if (p == null) return null;
+  return ActivityScheduleData(
+    id: p['id'] as int,
+    activityId: p['activity_id'] as int,
+    weekdays: p['weekdays'] as String,
+    startMinute: p['start_minute'] as int,
+    durationMinutes: p['duration_minutes'] as int?,
+    confirmationMode: p['confirmation_mode'] as String,
+    previousDayMinute: p['previous_day_minute'] as int,
+    validFrom: p['valid_from'] as int,
+    validUntil: p['valid_until'] as int?,
+    enabled: p['enabled'] == 1,
+  );
+}
 
 class FamilyActivityCatalogPlanCard extends StatelessWidget {
   const FamilyActivityCatalogPlanCard({
@@ -29,7 +47,7 @@ class FamilyActivityCatalogPlanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final values = plan['values'] as Map;
-    final schedulePayload = plan['type'] == 'setActivityScheduleEnabled'
+    final schedulePayload = scheduleCommands.contains(plan['type'])
         ? (scope
                   .family
                   .rows['activitySchedules/${plan['targetId']}']?['payload']
@@ -69,25 +87,39 @@ class FamilyActivityCatalogPlanCard extends StatelessWidget {
                         return;
                       }
                       final v = current['values'] as Map;
-                      if (current['type'] == 'setActivityScheduleEnabled') {
-                        final p =
+                      if (current['type'] == 'updateActivitySchedule') {
+                        final rule = _scheduleRule(scope, current['targetId']);
+                        final activity =
                             scope
                                     .family
-                                    .rows['activitySchedules/${current['targetId']}']?['payload']
+                                    .rows['activities/${rule?.activityId}']?['payload']
                                 as Map?;
-                        if (p == null) return;
-                        final rule = ActivityScheduleData(
-                          id: p['id'] as int,
-                          activityId: p['activity_id'] as int,
-                          weekdays: p['weekdays'] as String,
-                          startMinute: p['start_minute'] as int,
-                          durationMinutes: p['duration_minutes'] as int?,
-                          confirmationMode: p['confirmation_mode'] as String,
-                          previousDayMinute: p['previous_day_minute'] as int,
-                          validFrom: p['valid_from'] as int,
-                          validUntil: p['valid_until'] as int?,
-                          enabled: p['enabled'] == 1,
+                        if (rule == null || activity == null) return;
+                        final saved = v['schedule'] as Map;
+                        // Reopen the shared editor with the rejected draft
+                        // against the current rule and a fresh snapshot.
+                        showActivityScheduleSheet(
+                          context,
+                          Activity(
+                            id: rule.activityId,
+                            name: activity['name'] as String,
+                            percentagePre: activity['percentage_pre'] as int,
+                            percentagePost: activity['percentage_post'] as int,
+                            durationMinutes:
+                                activity['duration_minutes'] as int?,
+                          ),
+                          rule: rule.copyWith(
+                            durationMinutes: Value(
+                              saved['durationMinutes'] as int?,
+                            ),
+                          ),
+                          initialDraft: activityScheduleFromValues(saved),
                         );
+                        return;
+                      }
+                      if (current['type'] == 'setActivityScheduleEnabled') {
+                        final rule = _scheduleRule(scope, current['targetId']);
+                        if (rule == null) return;
                         FirebaseActivityCatalogRepository(scope)
                             .setScheduleEnabled(rule, v['enabled'] as bool)
                             .catchError((Object error) {

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -25,6 +26,8 @@ class DashboardBottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final insets = MediaQuery.paddingOf(context);
+    final horizontalInset = math.max(insets.left, insets.right);
     final destinations = [
       (context.lang.dashboardHomeTab, LucideIcons.panelsTopLeft),
       (context.lang.dashboardDayTab, LucideIcons.calendarRange),
@@ -33,18 +36,21 @@ class DashboardBottomBar extends StatelessWidget {
     ];
     return SafeArea(
       top: false,
+      minimum: EdgeInsets.symmetric(horizontal: horizontalInset),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: MediaQuery.removePadding(
           context: context,
           removeBottom: true,
+          removeLeft: true,
+          removeRight: true,
           child: CustomPaint(
             foregroundPainter: DashboardNavigationOutline(
               geometry: Scaffold.geometryOf(context),
               color: (dark ? Colors.white : Colors.black).withValues(
                 alpha: dark ? 0.08 : 0.10,
               ),
-              leftInset: 12 + MediaQuery.paddingOf(context).left,
+              leftInset: 12 + horizontalInset,
             ),
             child: BottomAppBar(
               color: colors.surfaceContainer.withValues(
@@ -56,7 +62,7 @@ class DashboardBottomBar extends StatelessWidget {
               height: dashboardBottomBarHeight(context),
               padding: const EdgeInsets.symmetric(horizontal: 2),
               shape: DashboardNavigationShape(
-                horizontalInset: 12 + MediaQuery.paddingOf(context).left,
+                horizontalInset: 12 + horizontalInset,
               ),
               notchMargin: DashboardNavigationShape.notchMargin,
               clipBehavior: Clip.antiAlias,

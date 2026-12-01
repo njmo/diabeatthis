@@ -27,17 +27,30 @@ FamilyAccessScope? caregiverMealDecisionContextScope(
   MealDecisionRemoteRequest request,
 ) {
   final scope = FamilyAccessScope(family);
-  final expectedRevision = request.data['mealRevision'];
   if (!scope.isCurrent ||
       scope.owner != request.ownerUid ||
       scope.source != request.sourceId ||
-      (expectedRevision is int &&
-          family.rows['meals/${request.mealId}']?['revision'] !=
-              expectedRevision) ||
+      !matchesCaregiverDecisionMeal(family, request) ||
       !family.complete && !family.busy) {
     return null;
   }
   return scope;
+}
+
+bool matchesCaregiverDecisionMeal(
+  FamilyPlanningController family,
+  MealDecisionRemoteRequest request,
+) {
+  final meal = family.rows['meals/${request.mealId}'];
+  final token = request.data['mealChangeToken'];
+  final consent = request.data['mirrorConsentRevision'];
+  final mirrorId = request.data['mealMirrorId'];
+  return token is String &&
+      consent is int &&
+      mirrorId is String &&
+      meal?['mirrorId'] == mirrorId &&
+      meal?['changeToken'] == token &&
+      meal?['consentRevision'] == consent;
 }
 
 /// Reads the caregiver's pinned mirror and configured history. No child request

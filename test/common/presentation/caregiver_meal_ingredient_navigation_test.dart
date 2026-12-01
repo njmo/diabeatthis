@@ -39,7 +39,7 @@ void main() {
         child: localizedMaterialApp(
           home: Scaffold(
             body: MealPageBody.controlled(
-              controller: CaregiverMealPreviewController(state),
+              controller: MealPreviewController(state),
             ),
           ),
         ),
@@ -73,7 +73,7 @@ void main() {
             child: localizedMaterialApp(
               home: Scaffold(
                 body: MealPageBody.controlled(
-                  controller: CaregiverMealPreviewController(
+                  controller: MealPreviewController(
                     state,
                     onOpenIngredient: (id) => opened = id,
                   ),

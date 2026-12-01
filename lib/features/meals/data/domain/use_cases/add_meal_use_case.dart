@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../../../common/l10n/language.dart';
 import '../../../../../core/domain/model/ingredient.dart' as domain;
 import '../../../../../core/domain/model/meal.dart';
+import '../../../../../core/domain/model/meal_plan_day.dart';
 import '../../../../../core/drift/database_impl.dart'
     show MealIngredientsCompanion;
 import '../../../../../core/drift/providers/database_provider.dart';
@@ -40,12 +41,13 @@ class AddMealUseCase with Logging {
     await _validateMealDraft(draft);
 
     final db = ref.read(databaseProvider);
+    final writer = ref.read(mealWritePortProvider);
 
     final icons = ref.read(ingredientIconServiceProvider);
     final savedIngredients = <IngredientDraft, domain.Ingredient>{};
-    final result = await db.transaction(() async {
+    final result = await writer.transaction(() async {
       if (logContent) logI('Adding ${draft.name}');
-      final meal = await insertMealDraft(db, draft);
+      final meal = await insertMealDraft(writer, draft);
       if (logContent) logI('Added ${meal.name}');
 
       for (final mealIngredient in draft.mealIngredients) {
@@ -89,20 +91,18 @@ class AddMealUseCase with Logging {
           );
         }
 
-        await db
-            .into(db.mealIngredients)
-            .insert(
-              MealIngredientsCompanion.insert(
-                mealId: meal.id,
-                ingredientId: ingredient.id,
-                portionId: Value(portion?.id),
-                amount: Value(mealIngredient.amount),
-                quantityConfidence: mealIngredient.quantityConfidence,
-                nutritionConfidenceOverride: Value(
-                  mealIngredient.nutritionConfidenceOverride,
-                ),
-              ),
-            );
+        await db.mealIngredientsDao.add(
+          MealIngredientsCompanion.insert(
+            mealId: meal.id,
+            ingredientId: ingredient.id,
+            portionId: Value(portion?.id),
+            amount: Value(mealIngredient.amount),
+            quantityConfidence: mealIngredient.quantityConfidence,
+            nutritionConfidenceOverride: Value(
+              mealIngredient.nutritionConfidenceOverride,
+            ),
+          ),
+        );
         logI('Added meal ingredient');
       }
 
@@ -133,8 +133,7 @@ class AddMealUseCase with Logging {
 
   Future<void> _validateMealDraft(MealDraft draft) async {
     if (draft.plannedDay != null &&
-        draft.plannedDay !=
-            clock.now().toLocal().toIso8601String().split('T').first) {
+        !isUpcomingMealPlanDay(draft.plannedDay, clock.now())) {
       throw ArgumentError(lang.planningInvalidDraft);
     }
     if (draft.mealIngredients.isEmpty) {

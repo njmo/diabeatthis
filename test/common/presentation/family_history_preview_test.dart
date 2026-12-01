@@ -18,6 +18,13 @@ import '../../helpers/localized_material_app.dart';
 import 'family_collection_fixtures.dart';
 
 void main() {
+  test('a history header alone cannot populate the meal preview', () {
+    final rows = familyCollectionFixtures();
+    final meal = rows.firstWhere((row) => row['kind'] == 'meals')['payload'] as Map;
+    meal.remove('updated_at');
+    expect(FamilyMealDetails(rows).build(2, 'portion'), isNull);
+  });
+
   test('family meal preview accepts an absent or integer warning flag', () {
     final rows = familyCollectionFixtures();
     final meal =
@@ -109,7 +116,7 @@ void main() {
             child: localizedMaterialApp(
               home: Scaffold(
                 body: MealPageBody.controlled(
-                  controller: CaregiverMealPreviewController(state),
+                  controller: MealPreviewController(state),
                 ),
               ),
             ),
@@ -151,7 +158,7 @@ void main() {
         child: localizedMaterialApp(
           home: Scaffold(
             body: MealPageBody.controlled(
-              controller: CaregiverMealPreviewController(state),
+              controller: MealPreviewController(state),
             ),
           ),
         ),
@@ -178,7 +185,7 @@ void main() {
           child: localizedMaterialApp(
             home: Scaffold(
               body: ActivityLogBody.controlled(
-                controller: CaregiverActivityLogPreviewController(state),
+                controller: ActivityLogPreviewController(state),
                 onTimestampSelected: (_) {},
               ),
             ),

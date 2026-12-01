@@ -5,6 +5,7 @@ import '../../features/meals/data/drafts/meal_draft.dart';
 import '../../features/portions/data/drafts/portion_draft.dart';
 import '../family_sync/presentation/models/family_ingredient_view.dart';
 import '../meal/meal_category.dart';
+import 'family_ingredient_draft_values.dart';
 
 MealDraft familyMealDraft(
   List<Map<String, dynamic>> rows,
@@ -13,6 +14,29 @@ MealDraft familyMealDraft(
   final ingredients = <MealIngredientsDraft>[];
   for (final raw in initial?['ingredients'] as List? ?? const []) {
     final item = raw as Map;
+    final inline = item['ingredient'] as Map?;
+    if (inline != null) {
+      // A retried new ingredient keeps the caregiver's reviewed values.
+      final ingredient = familyIngredientDraftFromValues(inline);
+      final factor = ingredient.isReference ? 100.0 : 1.0;
+      ingredients.add(
+        MealIngredientsDraft(
+          ingredient: ingredient,
+          catalogReviewed: true,
+          ingredientPortion: IngredientPortionDraft(
+            portion: const PortionSelection.empty(),
+            amount: factor,
+          ),
+          recordedGramsPerAmount: factor,
+          amount: (item['grams'] as num).toDouble() / factor,
+          quantityConfidence: 1,
+          entryType: 'planned',
+          consumedAmount: null,
+          consumedConfidence: null,
+        ),
+      );
+      continue;
+    }
     final row = rows
         .where(
           (r) =>

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'catalog_ingredient.dart';
 import 'ingredient_catalog_exception.dart';
 import 'ingredient_search_item.dart';
 import 'ingredient_search_normalizer.dart';
@@ -44,6 +45,11 @@ class IngredientSearchController extends ChangeNotifier {
   Timer? timer;
   int generation = 0;
   bool closed = false;
+
+  Future<CatalogIngredient> loadProduct(
+    IngredientSearchItem item, {
+    required String languageCode,
+  }) => useCase.loadProduct(item, languageCode: languageCode);
 
   void search(String query, {required String languageCode}) {
     final request = ++generation;

@@ -25,7 +25,7 @@ void main() {
           child: localizedMaterialApp(
             home: Scaffold(
               body: ActivityLogBody.controlled(
-                controller: CaregiverActivityLogPreviewController(
+                controller: ActivityLogPreviewController(
                   state,
                   onOpenActivity: () => opened++,
                 ),

@@ -5,14 +5,18 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/drift/family_sync/family_mirror_outbox.dart';
+import '../../../core/data_sources/firestore/firestore_family_entry_paths.dart';
+import '../../../core/data_sources/firestore/firestore_family_mirror_reader.dart';
+import '../../../core/drift/family_sync/family_mirror_transport_mode.dart';
+import '../../../core/drift/family_sync/typed_family_mirror_store.dart';
 import '../../../core/drift/providers/database_provider.dart';
 import '../../app_mode/application_device_mode.dart';
 import '../../auth/google_authentication_providers.dart';
 import '../../family/family_providers.dart';
 import '../../l10n/language.dart';
+import '../enable_initial_family_sharing.dart';
 import '../family_mirror_integration.dart';
-import '../publish_family_mirror_use_case.dart';
+import '../remote_database_provider.dart';
 import '../request_family_mirror_sync.dart';
 import 'family_sync_labels.dart';
 
@@ -26,18 +30,18 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
     with WidgetsBindingObserver {
   Timer? timer;
   StreamSubscription? signal;
+  StreamSubscription? publishedGrant;
+  bool refreshAfterGrantChange = false;
   bool busy = false;
   bool enabled = false;
+  bool typedTransport = false;
+  bool pendingClosure = false;
   bool failed = false;
   bool active = true;
   int revision = 0;
-  int cursor = 0;
   String? listeningUid;
   String? loadedUid;
-  String? owner;
-  String? source;
   Map<String, ({int records, int pending})> counts = {};
-  final cloudRows = <String, Map<String, dynamic>>{};
   @override
   void initState() {
     super.initState();
@@ -52,29 +56,25 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
     final uid = FirebaseAuth.instance.currentUser?.uid;
     listeningUid = uid;
     unawaited(signal?.cancel());
+    unawaited(publishedGrant?.cancel());
     if (uid != null) {
-      signal = FirebaseFirestore.instance
-          .doc('familyMirrorSignals/$uid')
-          .snapshots()
-          .listen(
-            (event) {
-              if (!event.metadata.isFromCache) unawaited(refresh());
-            },
-            onError: (Object error) {
-              if (mounted) {
-                setState(() {
-                  revision++;
-                  failed = true;
-                  cloudRows.clear();
-                  counts = {};
-                  cursor = 0;
-                  loadedUid = null;
-                });
-                timer?.cancel();
-                timer = Timer(const Duration(seconds: 15), start);
-              }
-            },
-          );
+      signal = watchFamilyMirrorSource(FirebaseFirestore.instance, uid).listen(
+        (event) {
+          if (!event.metadata.isFromCache) unawaited(refresh());
+        },
+        onError: (Object error) {
+          if (mounted) {
+            setState(() {
+              revision++;
+              failed = true;
+              counts = {};
+              loadedUid = null;
+            });
+            timer?.cancel();
+            timer = Timer(const Duration(seconds: 15), start);
+          }
+        },
+      );
     }
   }
 
@@ -87,6 +87,7 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
       revision++;
       timer?.cancel();
       unawaited(signal?.cancel());
+      unawaited(publishedGrant?.cancel());
     }
   }
 
@@ -95,6 +96,7 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
     revision++;
     timer?.cancel();
     unawaited(signal?.cancel());
+    unawaited(publishedGrant?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -108,40 +110,24 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
     setState(() => busy = true);
     try {
       final mode = await ref.read(applicationDeviceModeProvider.future);
-      final transport = ref.read(authenticatedFamilyTransportProvider);
       if (mode == ApplicationDeviceMode.patient) {
         final db = ref.read(databaseProvider);
-        var settings = await db
+        final typed = await usesTypedFamilyMirror(db);
+        final settings = await db
             .customSelect(
               'SELECT * FROM family_sync_identity WHERE singleton=1',
             )
             .getSingle();
-        if (upload) {
-          final queue = FamilyMirrorOutbox(db);
-          final consent = settings.read<int>('enabled_revision');
-          await PublishFamilyMirrorUseCase(
-            outbox: queue,
-            transport: transport,
-            currentUid: () => FirebaseAuth.instance.currentUser?.uid,
-            canSend: () => queue.enabledAt(consent),
-          )();
-          await db.customStatement(
-            'UPDATE family_sync_identity SET last_error=NULL,last_success=? WHERE singleton=1',
-            [DateTime.now().millisecondsSinceEpoch],
-          );
-          settings = await db
-              .customSelect(
-                'SELECT * FROM family_sync_identity WHERE singleton=1',
-              )
-              .getSingle();
-        }
-        reportedFailure = settings.readNullable<String>('last_error') != null;
-
-        final rows = await db
-            .customSelect(
-              'SELECT kind,SUM(CASE WHEN deleted=0 THEN 1 ELSE 0 END) AS records,SUM(CASE WHEN revision>acknowledged_revision THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN failed_revision=revision THEN 1 ELSE 0 END) AS blocked FROM family_sync_outbox GROUP BY kind',
-            )
-            .get();
+        if (upload) await requestFamilyMirrorSync(db);
+        final rows = await db.customSelect('''
+          SELECT kind, SUM(is_deleted=0) AS records,
+            SUM(is_synced=0) AS pending,
+            SUM(is_synced=0 AND rejected_token IS token) AS blocked
+          FROM typed_family_mirror_changes GROUP BY kind
+          ''').get();
+        final awaiting = await TypedFamilyMirrorStore(
+          db,
+        ).hasPendingClosure(uid);
         if (!mounted ||
             currentRevision != revision ||
             FirebaseAuth.instance.currentUser?.uid != uid) {
@@ -149,7 +135,11 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
         }
         reportedFailure =
             reportedFailure || rows.any((row) => row.read<int>('blocked') > 0);
-        enabled = settings.read<int>('enabled') == 1;
+        enabled =
+            settings.readNullable<String>('owner_uid') == uid &&
+            settings.read<int>('enabled') == 1;
+        typedTransport = typed;
+        pendingClosure = awaiting;
         counts = {
           for (final row in rows)
             row.read<String>('kind'): (
@@ -157,53 +147,68 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
               pending: row.read<int>('pending'),
             ),
         };
+      } else if (ref
+              .read(
+                remoteDatabaseProvider(ref.read(remoteDatabaseConfigProvider)),
+              )
+              ?.canPublish ==
+          true) {
+        final reader = FirestoreFamilyMirrorReader(
+          FirebaseFirestore.instance,
+          () => FirebaseAuth.instance.currentUser?.uid,
+        );
+        final published = await reader.readPublishedCounts(
+          account: uid,
+          kinds: familyMirrorIntegrations.map(
+            (integration) => integration.kind,
+          ),
+          isCurrent: () => mounted && active && currentRevision == revision,
+          observeGrant: (grant, consent) {
+            unawaited(publishedGrant?.cancel());
+            publishedGrant = grant.snapshots().listen(
+              (snapshot) {
+                if (!mounted ||
+                    !active ||
+                    snapshot.metadata.isFromCache ||
+                    FirebaseAuth.instance.currentUser?.uid != uid ||
+                    currentRevision != revision) {
+                  return;
+                }
+                final data = snapshot.data();
+                final latest = data?['enabled'] == true
+                    ? data!['consentRevision']
+                    : null;
+                if (latest == consent) return;
+                setState(() {
+                  revision++;
+                  counts = {};
+                });
+                if (busy) {
+                  refreshAfterGrantChange = true;
+                } else {
+                  unawaited(refresh());
+                }
+              },
+              onError: (Object error) {
+                if (!mounted || currentRevision != revision) return;
+                setState(() {
+                  revision++;
+                  counts = {};
+                  failed = true;
+                });
+                if (!busy) timer = Timer(const Duration(seconds: 15), start);
+              },
+            );
+          },
+        );
+        if (!mounted ||
+            currentRevision != revision ||
+            FirebaseAuth.instance.currentUser?.uid != uid) {
+          return;
+        }
+        counts = published;
       } else {
-        if (loadedUid != uid) {
-          cloudRows.clear();
-          cursor = 0;
-          owner = null;
-          source = null;
-        }
-        for (var page = 0; page < 20; page++) {
-          final data = await transport.call('fetchFamilyMirror', {
-            'after': cursor,
-          }, expectedUid: uid);
-          if (!mounted ||
-              currentRevision != revision ||
-              FirebaseAuth.instance.currentUser?.uid != uid) {
-            return;
-          }
-          final changedSource =
-              owner != data['ownerUid'] || source != data['sourceId'];
-          if (changedSource) {
-            cloudRows.clear();
-            owner = data['ownerUid'] as String;
-            source = data['sourceId'] as String?;
-            if (cursor != 0) {
-              cursor = 0;
-              continue;
-            }
-          }
-          for (final value in data['records'] as List) {
-            final row = Map<String, dynamic>.from(value as Map);
-            cloudRows['${row['kind']}/${row['id']}'] = row;
-          }
-          cursor = data['cursor'] as int;
-          if (data['hasMore'] != true) break;
-        }
-        counts = {
-          for (final integration in familyMirrorIntegrations)
-            integration.kind: (
-              records: cloudRows.values
-                  .where(
-                    (row) =>
-                        row['kind'] == integration.kind &&
-                        row['deleted'] != true,
-                  )
-                  .length,
-              pending: 0,
-            ),
-        };
+        counts = {};
       }
       if (mounted &&
           currentRevision == revision &&
@@ -219,9 +224,7 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
           failed = true;
           if (ref.read(applicationDeviceModeProvider).asData?.value ==
               ApplicationDeviceMode.caregiver) {
-            cloudRows.clear();
             counts = {};
-            cursor = 0;
           }
         });
       }
@@ -229,14 +232,45 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
       if (mounted) {
         setState(() => busy = false);
         timer?.cancel();
-        if (failed && active) timer = Timer(const Duration(seconds: 15), start);
+        if (refreshAfterGrantChange && active) {
+          refreshAfterGrantChange = false;
+          unawaited(refresh());
+        } else if ((failed || pendingClosure) && active) {
+          timer = Timer(const Duration(seconds: 15), start);
+        }
       }
+    }
+  }
+
+  Future<void> reconcileTypedConsent(String uid, bool enabled) async {
+    final db = ref.read(databaseProvider);
+    final config = ref.read(remoteDatabaseConfigProvider);
+    final remote = ref.read(remoteDatabaseProvider(config));
+    if (remote == null || !remote.canPublish) return;
+    final store = TypedFamilyMirrorStore(db);
+    try {
+      final scope = await store.readScope(uid, includeDisabled: !enabled);
+      if (scope == null) return;
+      final familyId = await remote.reconcileGrant(
+        scope: scope,
+        enabled: enabled,
+        permitted: () => store.matchesConsent(scope, enabled: enabled),
+      );
+      if (familyId != null) {
+        if (enabled && !await store.bindPublicationFamily(scope, familyId)) {
+          return;
+        }
+        await store.confirmClosure(scope);
+        await requestFamilyMirrorSync(db);
+        if (mounted) await refresh();
+      }
+    } on FirebaseException {
+      // The next worker run retries the persisted consent.
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(authenticatedFamilyTransportProvider);
     ref.listen(googleAccountProvider, (_, next) {
       final uid = next.asData?.value?.uid;
       if (next.isLoading || uid == listeningUid) return;
@@ -247,9 +281,7 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
         if (!mounted) return;
         setState(() {
           loadedUid = null;
-          cloudRows.clear();
           counts = {};
-          cursor = 0;
         });
         listeningUid = uid;
         if (uid != null) start();
@@ -263,10 +295,11 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
         ? ref.watch(secureFamilyStatusProvider(account.uid))
         : null;
     final mayDisable =
-        familyStatus != null &&
-        !familyStatus.isLoading &&
-        !familyStatus.hasError &&
-        familyStatus.asData?.value.members.isEmpty == true;
+        (loadedUid == account?.uid && typedTransport) ||
+        (familyStatus != null &&
+            !familyStatus.isLoading &&
+            !familyStatus.hasError &&
+            familyStatus.asData?.value.members.isEmpty == true);
     final visible = loadedUid == account?.uid
         ? counts
         : <String, ({int records, int pending})>{};
@@ -297,9 +330,6 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
                               .read(googleAccountProvider)
                               .asData
                               ?.value;
-                          final roster = ref.read(
-                            secureFamilyStatusProvider(account.uid),
-                          );
                           if (currentAccount?.uid != account.uid ||
                               ref
                                       .read(applicationDeviceModeProvider)
@@ -308,24 +338,78 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
                                   ApplicationDeviceMode.patient) {
                             return;
                           }
-                          if (!value &&
-                              (roster.isLoading ||
-                                  roster.hasError ||
-                                  roster.asData?.value.members.isEmpty !=
-                                      true)) {
+                          final db = ref.read(databaseProvider);
+                          final typed =
+                              value || await usesTypedFamilyMirror(db);
+                          if (!mounted ||
+                              ref
+                                      .read(googleAccountProvider)
+                                      .asData
+                                      ?.value
+                                      ?.uid !=
+                                  account.uid) {
                             return;
                           }
-                          await ref.read(databaseProvider).customStatement(
-                            'UPDATE family_sync_identity SET enabled=?,enabled_revision=enabled_revision+1 WHERE singleton=1',
-                            [value ? 1 : 0],
-                          );
-                          await requestFamilyMirrorSync(
-                            ref.read(databaseProvider),
-                          );
+                          if (!typed) {
+                            final roster = ref.read(
+                              secureFamilyStatusProvider(account.uid),
+                            );
+                            if (roster.isLoading ||
+                                roster.hasError ||
+                                roster.asData?.value.members.isEmpty != true) {
+                              return;
+                            }
+                          }
+                          if (!value) {
+                            await ref
+                                .read(patientAppDatabaseProvider)
+                                .cancelMirroringQueue();
+                            if (!mounted ||
+                                ref
+                                        .read(googleAccountProvider)
+                                        .asData
+                                        ?.value
+                                        ?.uid !=
+                                    account.uid) {
+                              return;
+                            }
+                          }
+                          if (value) {
+                            try {
+                              await EnableInitialFamilySharing(db, () async {
+                                final uid =
+                                    FirebaseAuth.instance.currentUser?.uid;
+                                return mounted && uid == account.uid
+                                    ? uid
+                                    : null;
+                              })();
+                            } on StateError {
+                              if (mounted) setState(() => failed = true);
+                              return;
+                            }
+                          } else {
+                            await TypedFamilyMirrorStore(
+                              db,
+                            ).disableSharing(account.uid);
+                            await requestFamilyMirrorSync(
+                              db,
+                              cancelPendingRun: true,
+                            );
+                          }
                           if (mounted) setState(() => enabled = value);
+                          if (mounted && typedTransport) {
+                            unawaited(
+                              reconcileTypedConsent(account.uid, value),
+                            );
+                          }
                           await refresh(upload: value);
                         },
                 ),
+              if (patient &&
+                  !enabled &&
+                  pendingClosure &&
+                  loadedUid == account.uid)
+                Text(context.lang.familySyncClosurePending),
               if (busy) const LinearProgressIndicator(),
               if (failed)
                 Padding(

@@ -59,20 +59,18 @@ void main() {
               updatedAt: Value(at),
             ),
           );
-      await db
-          .into(db.mealIngredients)
-          .insert(
-            MealIngredientsCompanion.insert(
-              mealId: meal,
-              ingredientId: ingredient,
-              portionId: Value(portion),
-              amount: const Value(2),
-              consumedAmount: const Value(2),
-              quantityConfidence: 1,
-              createdAt: Value(at),
-              updatedAt: Value(at),
-            ),
-          );
+      await db.mealIngredientsDao.add(
+        MealIngredientsCompanion.insert(
+          mealId: meal,
+          ingredientId: ingredient,
+          portionId: Value(portion),
+          amount: const Value(2),
+          consumedAmount: const Value(2),
+          quantityConfidence: 1,
+          createdAt: Value(at),
+          updatedAt: Value(at),
+        ),
+      );
       await db
           .into(db.mealSnapshot)
           .insert(

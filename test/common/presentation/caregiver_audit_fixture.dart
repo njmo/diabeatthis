@@ -11,7 +11,6 @@ class CaregiverAuditFixture {
   CaregiverAuditFixture() {
     family =
         FamilyPlanningController(
-            transport,
             () => uid,
             FamilyPlanSubmissionStore(db),
           )

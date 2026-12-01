@@ -124,9 +124,8 @@ class LowTreatmentHandoffRepository implements LowTreatmentHandoffGateway {
               ),
             );
       }
-      await (db.update(
-        db.lowTreatmentContext,
-      )..where((row) => row.mealId.equals(item.mealId))).write(
+      await db.lowTreatmentContextDao.updateContext(
+        item.mealId,
         LowTreatmentContextCompanion(recordedCarbs: Value(actualCarbs)),
       );
       await (db.update(

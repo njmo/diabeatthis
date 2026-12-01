@@ -119,9 +119,9 @@ void main() {
           now.add(const Duration(minutes: 1)),
         );
       } else {
-        await (db.delete(
-          db.activityLog,
-        )..where((row) => row.id.equals(1))).go();
+        await db.activityDao.removeActivityLog(
+          ActivityLogCompanion(id: Value(1)),
+        );
       }
       expect(
         await repository.claimStart('closed', target(), now: now),
@@ -146,7 +146,9 @@ void main() {
       await repository.createOffer(proposal('stale'), now: now);
       expect((await repository.get('stale'))!.closedAt, isNull);
       expect(await repository.claimStart('stale', target(), now: now), isFalse);
-      await (db.delete(db.activityLog)..where((row) => row.id.equals(2))).go();
+      await db.activityDao.removeActivityLog(
+        ActivityLogCompanion(id: Value(2)),
+      );
       await repository.createOffer(proposal('missing', entityId: 2), now: now);
       expect((await repository.get('missing'))!.closedAt, isNull);
       expect(
@@ -530,15 +532,11 @@ void main() {
           );
       await confirm('first', target(entityId: logId));
       final endedAt = now.add(const Duration(minutes: 20));
-      await (db.update(
-        db.activityLog,
-      )..where((row) => row.id.equals(logId))).write(
-        ActivityLogCompanion(endedAt: Value(endedAt.millisecondsSinceEpoch)),
-      );
+      await db.activityDao.finishActivityLogIfOpen(logId, now, endedAt);
       expect((await repository.latestOwnedOperation())!.closedAt, endedAt);
-      await (db.delete(
-        db.activityLog,
-      )..where((row) => row.id.equals(logId))).go();
+      await db.activityDao.removeActivityLog(
+        ActivityLogCompanion(id: Value(logId)),
+      );
       expect((await repository.latestOwnedOperation())!.closedAt, endedAt);
       expect(
         await repository.closeActivity(
@@ -571,9 +569,7 @@ void main() {
             ),
           );
       await confirm('first', target(entityId: logId));
-      await (db.delete(
-        db.activity,
-      )..where((row) => row.id.equals(activityId))).go();
+      await db.activityDao.deleteActivity(activityId);
       final operation = (await repository.latestOwnedOperation())!;
       expect(operation.closedAt, isNotNull);
       expect(operation.confirmedTarget!.entityId, logId);

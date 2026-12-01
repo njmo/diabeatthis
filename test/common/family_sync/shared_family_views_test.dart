@@ -6,6 +6,8 @@ import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/common/presentation/widgets/activity_log_card.dart';
 import 'package:diabeatthis/common/presentation/widgets/activity_occurrence_view.dart';
 import 'package:diabeatthis/common/presentation/widgets/meal_entry_card.dart';
+import 'package:diabeatthis/core/domain/model/meal.dart';
+import 'package:diabeatthis/features/activity/data/models/activity_log_summary_data.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,17 +50,16 @@ void main() {
     (tester) async {
       var confirms = 0;
       var moves = 0;
-      final payload = {
-        'started_at': DateTime.now()
-            .add(const Duration(days: 1))
-            .millisecondsSinceEpoch,
-        'duration_minutes': 30,
-        'status': 'pending',
-      };
+      final startedAt = DateTime.now()
+          .add(const Duration(days: 1))
+          .millisecondsSinceEpoch;
       await tester.pumpWidget(
         host(
           FamilyPlannedActivityCard(
-            payload: payload,
+            startedAt: startedAt,
+            status: 'pending',
+            recurring: false,
+            durationMinutes: 30,
             name: 'Walk',
             locked: false,
             onConfirm: () => confirms++,
@@ -79,7 +80,10 @@ void main() {
       await tester.pumpWidget(
         host(
           FamilyPlannedActivityCard(
-            payload: payload,
+            startedAt: startedAt,
+            status: 'pending',
+            recurring: false,
+            durationMinutes: 30,
             name: 'Walk',
             locked: false,
             monitoring: true,
@@ -98,12 +102,15 @@ void main() {
       await tester.pumpWidget(
         host(
           FamilyActivityLogCard(
-            name: 'Walk',
-            payload: {
-              'started_at': 1700000000000,
-              'ended_at': 1700001800000,
-              'notes': 'Outside',
-            },
+            activity: ActivityLogSummaryData(
+              id: 1,
+              activityId: 2,
+              activityName: 'Walk',
+              startedAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+              endedAt: DateTime.fromMillisecondsSinceEpoch(1700001800000),
+              durationMinutes: 30,
+              notes: 'Outside',
+            ),
           ),
         ),
       );
@@ -121,13 +128,12 @@ void main() {
       await tester.pumpWidget(
         host(
           FamilyPlannedMealCard(
-            payload: {
-              'name': 'Lunch',
-              'status': 'eating',
-              'purpose': 'meal',
-              'planned_at': 1700000000000,
-            },
-            history: const [],
+            meal: Meal(
+              id: 1,
+              name: 'Lunch',
+              status: 'eating',
+              plannedAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+            ),
             locked: false,
           ),
         ),

@@ -1,31 +1,29 @@
 import '../../../../core/domain/model/meal.dart';
+import '../../../history/history_day_group.dart';
 import '../models/collection_state.dart';
 import 'collection_controller.dart';
 
-abstract interface class MealsController implements CollectionController<Meal> {
-  void Function(Meal)? get open;
-  Future<bool> Function(Meal)? get delete;
-}
-
-/// Adapts an already observed local snapshot without adding another subscription.
-class PatientMealsController implements MealsController {
-  const PatientMealsController({
+class MealsController implements CollectionController<Meal> {
+  const MealsController({
     required this.state,
     required this.open,
-    required this.onLoadMore,
+    this.onLoadMore,
     required this.onRetry,
-    required this.delete,
+    this.delete,
   });
   @override
   final CollectionState<Meal> state;
-  @override
   final void Function(Meal)? open;
-  @override
   final Future<bool> Function(Meal)? delete;
-  final void Function() onLoadMore;
+  final void Function()? onLoadMore;
   final void Function() onRetry;
   @override
-  void loadMore() => onLoadMore();
+  void loadMore() => onLoadMore?.call();
   @override
   void retry() => onRetry();
+}
+
+extension MealHistoryDays on MealsController {
+  List<HistoryDayGroup<Meal>> get days =>
+      groupHistoryByDay(state.items, (meal) => meal.scheduleDate);
 }

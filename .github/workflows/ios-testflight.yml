@@ -42,6 +42,8 @@ jobs:
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
       RELEASE_VERSION: ${{ inputs.release_version }}
       BUILD_NUMBER: ${{ inputs.build_number }}
+      FAMILY_MIRROR_CUTOVER_PROJECT: diabeatthis-e634c
+      FAMILY_MIRROR_PUBLISHER_EPOCH: 3612220e6d6029f09674ab6fe1f2823a
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -225,6 +227,8 @@ jobs:
           build_log="$RUNNER_TEMP/flutter-ipa-build.log"
           if flutter --verbose build ipa --release --no-pub \
             --build-name "$RELEASE_VERSION" --build-number "$BUILD_NUMBER" \
+            --dart-define="FAMILY_MIRROR_CUTOVER_PROJECT=$FAMILY_MIRROR_CUTOVER_PROJECT" \
+            --dart-define="FAMILY_MIRROR_PUBLISHER_EPOCH=$FAMILY_MIRROR_PUBLISHER_EPOCH" \
             --export-options-plist "$RUNNER_TEMP/ExportOptions.plist" >"$build_log" 2>&1; then
             tail -25 "$build_log"
           else

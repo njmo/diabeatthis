@@ -257,6 +257,12 @@ class LocalMirrorDao extends DatabaseAccessor<DatabaseImpl>
             db.treat,
           ).insert(component.toCompanion(), mode: InsertMode.insertOrIgnore);
         }
+        await (delete(db.mealWizardLink)..where(
+              (row) =>
+                  row.localWizardId.equals(stored.localId) &
+                  row.remoteWizardId.isNull(),
+            ))
+            .go();
         await (delete(
           table,
         )..where((row) => row.localId.equals(stored.localId))).go();

@@ -42,13 +42,16 @@ class FamilyPlanStatusCard extends StatelessWidget {
       (values['plannedAt'] ?? values['startedAt'] ?? plan['createdAt']) as int,
     );
     if (meal) {
+      final day = DateTime.tryParse(values['plannedDay'] as String? ?? '');
       return MealEntryCard(
         name: name,
         status: 'planned',
-        plannedAt: values['plannedDay'] == null ? time : null,
+        plannedAt: day == null ? time : null,
         additionalMetadata: [
-          if (values['plannedDay'] != null)
-            Text(context.lang.mealPlanTodayWithoutHour),
+          if (day != null)
+            Text(
+              '${MaterialLocalizations.of(context).formatMediumDate(day)} · ${context.lang.mealPlanWithoutHour}',
+            ),
         ],
         statusLabel: label,
         onTap: rejected ? onRetry : null,
@@ -66,7 +69,8 @@ class FamilyPlanStatusCard extends StatelessWidget {
             definition?['durationMinutes'] as int?,
       ),
       now: DateTime.now(),
-      allowLocalActions: false,
+      canControlActivity: false,
+      canStopTarget: false,
       waitingLabel: label,
       trailing: rejected
           ? IconButton(
@@ -144,12 +148,15 @@ VoidCallback? familyPlanRetryForRecord(
   List<Map<String, dynamic>> plans,
   String kind,
   int id,
-  FamilyStatusEditor edit,
-) {
+  FamilyStatusEditor edit, {
+  bool Function(String operation)? allow,
+}) {
   final plan = familyPlanForRecord(plans, kind, id);
   if (plan == null || plan['status'] != 'rejected') return null;
+  final type = plan['type'] as String;
+  if (allow != null && !allow(type)) return null;
   return () => edit(
-    plan['type'] as String,
+    type,
     targetId: plan['targetId'] as int?,
     initial: Map<String, dynamic>.from(plan['values'] as Map),
   );

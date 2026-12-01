@@ -6,15 +6,17 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/data/provider/initial_configuration_provider.dart';
 import '../../../core/data/provider/shared_prefs_provider.dart';
+import '../../../core/notifications/family_push_token_retirement.dart';
+import '../../../features/family_chat/data/family_chat_database_provider.dart';
+import '../../../features/family_chat/data/family_chat_local_store_provider.dart';
+import '../../../features/family_chat/data/firestore_family_chat_reads.dart';
+import '../../../features/family_chat/data/firestore_family_push_devices.dart';
 import '../../app_mode/application_device_mode.dart';
 import '../../auth/google_authentication_providers.dart';
-import '../../auth/load_firebase_callable_identity.dart';
-import '../../backend/authenticated_callable_transport.dart';
 import '../../family/family_providers.dart';
 import '../../notifications/firebase_background_handler.dart';
 import '../meal_decision_eligibility.dart';
@@ -60,9 +62,35 @@ final mealDecisionNotificationsProvider = Provider<void>((ref) {
       }
     }
   }
+  final firestore = ref.watch(familyChatDatabaseProvider);
+  if (firestore == null) return;
   final runtime = MealDecisionNotificationsRuntime(
     enabled,
     revoke: revoke,
+    registerSdk: (uid, token, active) async {
+      String? currentUid() =>
+          ref.mounted ? FirebaseAuth.instance.currentUser?.uid : null;
+      if (currentUid() != uid) return;
+      final fence = ref.read(familyChatLocalStoreProvider).fence;
+      final scope = active
+          ? await FirestoreFamilyChatReads(
+              firestore,
+              currentUid,
+            ).fetchSettings(uid)
+          : null;
+      if (currentUid() != uid) return;
+      final sequence = await fence.nextRegistration();
+      await FirestoreFamilyPushDevices(firestore, currentUid).setRegistration(
+        channel: FamilyPushChannel.decision,
+        uid: uid,
+        installationId: sequence['installationId'] as String,
+        counter: sequence['counter'] as int,
+        token: token,
+        enabled: active,
+        familyId: scope?['familyId'] as String?,
+        epoch: scope?['epoch'] as String?,
+      );
+    },
     shouldShowForegroundPush: (requestId) {
       if (mode != ApplicationDeviceMode.caregiver) return true;
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -103,20 +131,21 @@ class MealDecisionNotificationsRuntime {
     this.revoke = true,
     this.shouldShowForegroundPush,
     this.afterForegroundPush,
+    required this.registerSdk,
   });
   final Future<void> Function(String requestId)? afterForegroundPush;
   final bool Function(String requestId)? shouldShowForegroundPush;
   final bool enabled;
   final bool revoke;
+  final Future<void> Function(String uid, String? token, bool enabled)
+  registerSdk;
   static final NotificationTokenSerialQueue tokenQueue =
       NotificationTokenSerialQueue();
-  final http.Client client = http.Client();
   StreamSubscription<User?>? authSubscription;
   StreamSubscription<String>? tokenSubscription;
   StreamSubscription<RemoteMessage>? messageSubscription;
   Timer? retry;
   bool disposed = false;
-  static String? lastUid;
   int generation = 0;
 
   void start() {
@@ -138,10 +167,7 @@ class MealDecisionNotificationsRuntime {
     tokenSubscription = FirebaseMessaging.instance.onTokenRefresh.listen(
       (_) => scheduleRegistration(),
     );
-    authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
-      final nextUid = user?.uid;
-      if (lastUid != null && lastUid != nextUid) tokenQueue.invalidate();
-      lastUid = nextUid;
+    authSubscription = FirebaseAuth.instance.authStateChanges().listen((_) {
       generation++;
       scheduleRegistration();
     });
@@ -199,11 +225,13 @@ class MealDecisionNotificationsRuntime {
           throw StateError('APNs token is still unavailable');
         }
       }
-      final token = enabled
-          ? await messaging.getToken()
-          : await storage.getString(key);
-      if (!enabled && token == null) return;
-      if (token == null) {
+      if (enabled) {
+        await FamilyPushTokenRetirement.retry(
+          messaging.deleteToken,
+        ).timeout(const Duration(seconds: 4));
+      }
+      final token = enabled ? await messaging.getToken() : null;
+      if (enabled && token == null) {
         throw StateError('Notification token unavailable');
       }
       if (disposed ||
@@ -211,21 +239,13 @@ class MealDecisionNotificationsRuntime {
           FirebaseAuth.instance.currentUser?.uid != uid) {
         return;
       }
-      final transport = AuthenticatedCallableTransport(
-        client: client,
-        projectId: Firebase.app().options.projectId,
-        identity: loadFirebaseCallableIdentity,
-        currentUid: () => FirebaseAuth.instance.currentUser?.uid,
-      );
-      await transport.call('registerMealDecisionNotifications', {
-        'enabled': enabled,
-        'token': token,
-      }, expectedUid: uid);
-      if (enabled) {
-        await storage.setString(key, token);
-      } else {
-        await storage.remove(key);
+      await registerSdk(uid, token, enabled);
+      if (disposed ||
+          generation != expectedGeneration ||
+          FirebaseAuth.instance.currentUser?.uid != uid) {
+        return;
       }
+      await storage.remove(key);
       retry?.cancel();
     } catch (_) {
       if (!disposed) {
@@ -241,6 +261,5 @@ class MealDecisionNotificationsRuntime {
     unawaited(authSubscription?.cancel());
     unawaited(tokenSubscription?.cancel());
     unawaited(messageSubscription?.cancel());
-    client.close();
   }
 }

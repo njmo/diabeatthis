@@ -1,15 +1,12 @@
-import 'dart:convert';
-
 import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart' show SqliteException;
 
+import '../../core/domain/model/meal_plan_day.dart';
 import '../../core/drift/database_impl.dart';
-import '../../core/drift/family_sync/family_mirror_outbox.dart';
-import '../../core/drift/family_sync/load_family_plan_rows.dart';
 import '../../core/drift/mappers/activity_drift_mapper.dart';
 import '../../core/drift/mappers/ingredient_drift_mapper.dart';
 import '../../features/activity/data/drafts/activity_draft.dart';
+import '../../features/activity/data/drafts/activity_schedule_draft.dart';
 import '../../features/activity/data/mappers/activity_draft_mapper.dart';
 import '../../features/activity/data/services/activity_schedule_service.dart';
 import '../../features/ingredients/data/drafts/ingredient_draft_validation.dart';
@@ -20,8 +17,13 @@ import '../activity/activity_occurrence_preparation.dart';
 import '../activity/insert_activity_session.dart';
 import '../ingredient_catalog/catalog_ingredient.dart';
 import '../ingredient_catalog/drift_selected_catalog_ingredient_store.dart';
+import '../meal/drift_meal_write_port.dart';
+import '../meal/meal_category.dart';
+import '../meal/meal_write_port.dart';
 import '../planning/activity_schedule_values.dart';
-import 'family_plan_scope.dart';
+import '../planning/family_activity_reference.dart';
+import '../planning/family_ingredient_draft_values.dart';
+import 'family_plan_record_kind.dart';
 import 'family_workflow_guard.dart';
 import 'resolve_family_activity.dart';
 
@@ -30,208 +32,12 @@ class ApplyFamilyPlanUseCase {
   final DatabaseImpl db;
   final FamilyWorkflowGuard? workflowGuard;
 
-  Future<void> call(
-    String uid,
-    Map<String, dynamic> plan, {
-    bool Function()? stillAuthorized,
-    Map<String, CatalogIngredient> catalogIngredients = const {},
-  }) => db.transaction(() async {
-    final source = await FamilyMirrorOutbox(db).sourceForOwner(uid);
-    final identity = await db
-        .customSelect(
-          'SELECT enabled,owner_uid FROM family_sync_identity WHERE singleton=1',
-        )
-        .getSingle();
-    if (source != plan['sourceId'] ||
-        identity.read<int>('enabled') != 1 ||
-        identity.readNullable<String>('owner_uid') != uid) {
-      throw StateError('Family identity changed');
-    }
-    final old = await db
-        .customSelect(
-          'SELECT operation_id FROM family_plan_journal WHERE operation_id=?',
-          variables: [Variable(plan['id'] as String)],
-        )
-        .get();
-    if (old.isNotEmpty) return;
-    if ((plan['claimUntil'] as int) <= clock.now().millisecondsSinceEpoch ||
-        stillAuthorized?.call() == false) {
-      throw StateError('Expired plan claim');
-    }
-    var outcome = 'applied';
-    final cancelIds = <int>{};
-    String? reason;
-    int? resultId;
-    final before = await db
-        .customSelect('SELECT kind,entity_id,revision FROM family_sync_outbox')
-        .get();
-    final beforeVersions = {
-      for (final row in before)
-        '${row.data['kind']}/${row.data['entity_id']}': row.read<int>(
-          'revision',
-        ),
-    };
-    final localRows = await loadFamilyPlanRows(db, plan);
-    var scope = <Map<String, dynamic>>[];
-    try {
-      scope = familyPlanScope(localRows, plan);
-      final expected =
-          [
-            for (final value in plan['expected'] as List)
-              Map<String, dynamic>.from(value as Map),
-          ]..sort(
-            (a, b) =>
-                '${a['kind']}/${a['id']}'.compareTo('${b['kind']}/${b['id']}'),
-          );
-      if (jsonEncode(familyPlanVersions(scope)) != jsonEncode(expected)) {
-        reason = 'conflict';
-      }
-    } on StateError {
-      reason = 'conflict';
-    }
-    for (final item
-        in (plan['values'] as Map)['ingredients'] as List? ?? const []) {
-      if (item['catalogId'] != null) {
-        final catalog = catalogIngredients[item['catalogId']];
-        if (catalog == null ||
-            catalog.revision != item['catalogRevision'] ||
-            await DriftSelectedCatalogIngredientStore(
-                  db,
-                ).findLocalId(catalog.identity) !=
-                null) {
-          reason = 'conflict';
-        }
-      }
-    }
-    if (plan['authorActive'] != true) reason = 'author-disconnected';
-    if (reason != null) {
-      outcome = 'rejected';
-    } else {
-      try {
-        // A nested transaction/savepoint rolls back failed domain writes while
-        // allowing a durable rejection journal in the outer transaction.
-        resultId = await db.transaction(() async {
-          final scheduleAffectedIds =
-              plan['type'] == 'setActivityScheduleEnabled'
-              ? scope
-                    .where(
-                      (r) =>
-                          r['kind'] == 'activityOccurrences' &&
-                          ((r['payload'] as Map)['started_at'] as int) >
-                              clock.now().millisecondsSinceEpoch,
-                    )
-                    .map((r) => int.parse(r['id'] as String))
-                    .toSet()
-              : null;
-          if (await monitored(
-            plan,
-            originalRows: scope,
-            affectedOccurrenceIds: scheduleAffectedIds,
-          )) {
-            throw StateError('Workflow is monitored');
-          }
-          final affected =
-              plan['type'] == 'setActivityScheduleEnabled' &&
-                  (plan['values'] as Map)['enabled'] == false
-              ? await (db.select(db.activityOccurrence)..where(
-                      (r) =>
-                          r.scheduleId.equals(plan['targetId'] as int) &
-                          r.startedAt.isBiggerThanValue(
-                            clock.now().millisecondsSinceEpoch,
-                          ),
-                    ))
-                    .get()
-              : <ActivityOccurrenceData>[];
-          final result = await applyDomainPlan(plan, catalogIngredients);
-          cancelIds.addAll(affected.map((r) => r.id));
-          if (await monitored(
-            plan,
-            originalRows: scope,
-            affectedOccurrenceIds: scheduleAffectedIds,
-          )) {
-            throw StateError('Workflow is monitored');
-          }
-          return result;
-        });
-      } on ArgumentError {
-        outcome = 'rejected';
-        reason = 'ineligible';
-      } on StateError catch (error) {
-        outcome = 'rejected';
-        reason = error.message == 'An activity is already in progress'
-            ? 'activity-running'
-            : 'ineligible';
-      } on SqliteException catch (error) {
-        if (error.resultCode != 19) rethrow;
-        outcome = 'rejected';
-        reason = 'ineligible';
-      }
-    }
-    if (outcome == 'applied') {
-      for (final id in cancelIds) {
-        await db.customStatement(
-          'INSERT OR IGNORE INTO family_plan_notification_cancellations(operation_id,occurrence_id) VALUES(?,?)',
-          [plan['id'], id],
-        );
-      }
-    }
-    final after = await db
-        .customSelect(
-          'SELECT kind,entity_id,revision,acknowledged_revision FROM family_sync_outbox',
-        )
-        .get();
-    final scopeKeys = {
-      for (final row in localRows) '${row['kind']}/${row['id']}',
-    };
-    final required = [
-      for (final row in after)
-        if (row.read<int>('revision') >
-                row.read<int>('acknowledged_revision') &&
-            (beforeVersions['${row.data['kind']}/${row.data['entity_id']}'] !=
-                    row.read<int>('revision') ||
-                scopeKeys.contains(
-                  '${row.data['kind']}/${row.data['entity_id']}',
-                )))
-          {
-            'kind': row.data['kind'],
-            'id': row.data['entity_id'],
-            'revision': row.data['revision'],
-          },
-    ];
-    if (stillAuthorized?.call() == false ||
-        (plan['claimUntil'] as int) <= clock.now().millisecondsSinceEpoch) {
-      throw StateError('Expired plan claim');
-    }
-    await db.customStatement(
-      'INSERT INTO family_plan_journal(operation_id,claim_token,owner_uid,source_id,outcome,reason,result_id,required_revisions,cancel_occurrence_id,result_bound) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      [
-        plan['id'],
-        plan['claimToken'],
-        uid,
-        source,
-        outcome,
-        reason,
-        resultId,
-        jsonEncode(required),
-        [
-                  'moveActivity',
-                  'confirmActivity',
-                  'skipActivity',
-                ].contains(plan['type']) &&
-                outcome == 'applied'
-            ? plan['targetId']
-            : null,
-        plan['type'] == 'replaceQuickTreatmentItems' ? 1 : 0,
-      ],
-    );
-  });
-
   Future<bool> monitored(
     Map<String, dynamic> plan, {
     List<Map<String, dynamic>> originalRows = const [],
     Set<int>? affectedOccurrenceIds,
   }) async {
-    if (plan['type'] == 'setActivityScheduleEnabled') {
+    if (familyPlanChangesActivitySchedule(plan['type'])) {
       if ((plan['values'] as Map)['enabled'] == true) return false;
       final sessions =
           await (db.select(db.activityOccurrence)..where(
@@ -384,13 +190,12 @@ class ApplyFamilyPlanUseCase {
     Map values,
   ) async {
     if (values['schedule'] == null) return;
-    final v = values['schedule'] as Map;
-    final draft = activityScheduleFromValues(v);
+    final (draft, duration) = _readActivityScheduleEdit(values['schedule']);
     await service.save(
       activityId: activityId,
       weekdays: draft.weekdays,
       startMinute: draft.startMinute,
-      durationMinutes: v['durationMinutes'] as int?,
+      durationMinutes: duration,
       mode: draft.confirmationMode,
       previousDayMinute: draft.previousDayMinute,
       validFrom: draft.validFrom,
@@ -399,6 +204,7 @@ class ApplyFamilyPlanUseCase {
   }
 
   Future<void> _replaceQuickTreatmentItems(List items) async {
+    if (items.length > 6) throw ArgumentError('Too many treatment shortcuts');
     final existing = await db.select(db.quickLowTreatmentItem).get();
     final retained = <int>{};
     for (final (index, raw) in items.indexed) {
@@ -406,6 +212,17 @@ class ApplyFamilyPlanUseCase {
       final id = item['id'] as int?;
       final ingredientId = item['ingredientId'] as int;
       final portionId = item['portionId'] as int?;
+      final name = item['name'];
+      final amount = item['amount'];
+      if (name is! String ||
+          name.trim().isEmpty ||
+          name.length > 60 ||
+          amount is! num ||
+          !amount.isFinite ||
+          amount <= 0 ||
+          amount > 10000) {
+        throw ArgumentError('Invalid treatment shortcut');
+      }
       final ingredient = await (db.select(
         db.ingredient,
       )..where((row) => row.id.equals(ingredientId))).getSingleOrNull();
@@ -437,8 +254,8 @@ class ApplyFamilyPlanUseCase {
       final shortcut = QuickLowTreatmentItemCompanion.insert(
         ingredientId: ingredientId,
         portionId: Value(portionId),
-        name: item['name'] as String,
-        amount: (item['amount'] as num).toDouble(),
+        name: name,
+        amount: amount.toDouble(),
         sortOrder: Value(index + 1),
       );
       if (id == null) {
@@ -447,14 +264,49 @@ class ApplyFamilyPlanUseCase {
         if (!existing.any((row) => row.id == id) || !retained.add(id)) {
           throw StateError('Shortcut changed');
         }
-        await (db.update(
-          db.quickLowTreatmentItem,
-        )..where((row) => row.id.equals(id))).write(shortcut);
+        await db.quickLowTreatmentItemDao.updateQuickLowTreatmentItem(
+          id,
+          shortcut,
+        );
       }
     }
     for (final row in existing.where((row) => !retained.contains(row.id))) {
       await db.quickLowTreatmentItemDao.deleteQuickLowTreatmentItem(row.id);
     }
+  }
+
+  Future<int> _resolveMealIngredient(
+    Map item,
+    Map<String, CatalogIngredient> catalogIngredients,
+  ) async {
+    final localId = item['ingredientId'] as int?;
+    final catalogId = item['catalogId'] as String?;
+    final catalogRevision = item['catalogRevision'];
+    final inline = item['ingredient'];
+    if (inline != null) {
+      if (localId != null ||
+          catalogId != null ||
+          catalogRevision != null ||
+          inline is! Map ||
+          !inline.keys.every(familyIngredientDraftKeys.contains)) {
+        throw ArgumentError('Invalid new ingredient in meal');
+      }
+      final draft = familyIngredientDraftFromValues(inline);
+      return (await db.createIngredient(
+        familyIngredientDraftFromValues(familyIngredientDraftValues(draft)),
+      )).id;
+    }
+    if (localId != null) {
+      if (localId <= 0 || catalogId != null || catalogRevision != null) {
+        throw ArgumentError('Invalid local meal ingredient');
+      }
+      return localId;
+    }
+    final catalog = catalogIngredients[catalogId];
+    if (catalog == null || catalog.revision != catalogRevision) {
+      throw ArgumentError('Meal ingredient catalog revision changed');
+    }
+    return DriftSelectedCatalogIngredientStore(db).mirror(catalog);
   }
 
   Future<int?> applyDomainPlan(
@@ -469,14 +321,28 @@ class ApplyFamilyPlanUseCase {
     }
     final now = clock.now().millisecondsSinceEpoch;
     final service = ActivityScheduleService(db);
-    if (type == 'setActivityScheduleEnabled') {
+    if (familyPlanChangesActivitySchedule(type)) {
       if ((v['effectiveFrom'] as int) > now) {
         throw StateError('Schedule cutoff is ahead of child clock');
       }
       final rule = await (db.select(
         db.activitySchedule,
       )..where((r) => r.id.equals(plan['targetId'] as int))).getSingle();
-      await service.setEnabled(rule, v['enabled'] as bool);
+      if (type == 'updateActivitySchedule') {
+        final (schedule, duration) = _readActivityScheduleEdit(v['schedule']);
+        await service.update(
+          rule.id,
+          weekdays: schedule.weekdays,
+          startMinute: schedule.startMinute,
+          durationMinutes: duration,
+          mode: schedule.confirmationMode,
+          previousDayMinute: schedule.previousDayMinute,
+          validFrom: schedule.validFrom,
+          validUntil: schedule.validUntil,
+        );
+      } else {
+        await service.setEnabled(rule, v['enabled'] as bool);
+      }
       return rule.id;
     }
     if ([
@@ -484,6 +350,9 @@ class ApplyFamilyPlanUseCase {
       'updateActivity',
       'createActivitySchedule',
     ].contains(type)) {
+      if (type == 'createActivitySchedule' && v['schedule'] == null) {
+        throw ArgumentError('Missing activity schedule');
+      }
       final target = plan['targetId'] as int?;
       int activityId;
       if (type == 'createActivity') {
@@ -502,51 +371,65 @@ class ApplyFamilyPlanUseCase {
         activityId = target;
         if (type == 'updateActivity') {
           final a = v['activity'] as Map;
-          await db.activityDao.updateActivity(
-            ActivityDraft.existing(
-              id: target,
-              name: a['name'] as String,
-              percentagePre: a['percentagePre'] as int,
-              percentagePost: a['percentagePost'] as int,
-              durationMinutes: a['durationMinutes'] as int?,
-            ).toDomain().toCompanion(),
+          final draft = ActivityDraft.existing(
+            id: target,
+            name: a['name'] as String,
+            percentagePre: a['percentagePre'] as int,
+            percentagePost: a['percentagePost'] as int,
+            durationMinutes: a['durationMinutes'] as int?,
           );
+          validateFamilyActivityDefinition(draft);
+          await db.activityDao.updateActivity(draft.toDomain().toCompanion());
         }
       }
       if (v['schedule'] != null) {
-        final values = v['schedule'] as Map;
-        final schedule = activityScheduleFromValues(values);
-        await service.save(
+        final (schedule, duration) = _readActivityScheduleEdit(v['schedule']);
+        final scheduleId = await service.save(
           activityId: activityId,
           weekdays: schedule.weekdays,
           startMinute: schedule.startMinute,
-          durationMinutes: values['durationMinutes'] as int?,
+          durationMinutes: duration,
           mode: schedule.confirmationMode,
           previousDayMinute: schedule.previousDayMinute,
           validFrom: schedule.validFrom,
           validUntil: schedule.validUntil,
         );
-        if (type == 'createActivitySchedule') {
-          return (await (db.select(db.activitySchedule)
-                    ..where((r) => r.activityId.equals(activityId))
-                    ..orderBy([(r) => OrderingTerm.desc(r.id)])
-                    ..limit(1))
-                  .getSingle())
-              .id;
-        }
+        if (type == 'createActivitySchedule') return scheduleId;
       }
       return activityId;
     }
     if (type == 'createMeal' || type == 'updateMeal') {
+      final name = v['name'];
+      final notes = v['notes'];
+      final ingredients = v['ingredients'];
+      if (name is! String ||
+          name.trim().isEmpty ||
+          name.length > 120 ||
+          notes is! String ||
+          notes.length > 2000 ||
+          ingredients is! List ||
+          ingredients.isEmpty ||
+          ingredients.length > 30) {
+        throw ArgumentError('Invalid planned meal');
+      }
       final plannedAt = v['plannedAt'] as int?;
       final plannedDay = v['plannedDay'] as String?;
-      final today = DateTime.fromMillisecondsSinceEpoch(
-        now,
-      ).toIso8601String().split('T').first;
-      if ((plannedAt == null ? plannedDay != today : plannedAt <= now) ||
-          (v['ingredients'] as List).isEmpty) {
-        throw StateError('Meal time expired');
+      if ((plannedAt == null
+          ? !isUpcomingMealPlanDay(
+              plannedDay,
+              DateTime.fromMillisecondsSinceEpoch(now),
+            )
+          : plannedAt <= now ||
+                plannedAt >= now + const Duration(days: 366).inMilliseconds ||
+                plannedDay != null)) {
+        throw ArgumentError('Meal time expired');
       }
+      final mealWriter = DriftMealWritePort(db);
+      final category = MealCategory.fromStorage(v['category'] as String);
+      if (category == null) throw ArgumentError('Invalid meal category');
+      final plannedTime = plannedAt == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(plannedAt);
       int id;
       if (type == 'updateMeal') {
         id = plan['targetId'] as int;
@@ -554,13 +437,14 @@ class ApplyFamilyPlanUseCase {
         if (row == null || row.status != 'planned' || row.purpose != 'meal') {
           throw StateError('Meal is no longer editable');
         }
-        await (db.update(db.meal)..where((r) => r.id.equals(id))).write(
-          MealCompanion(
-            category: Value(v['category'] as String),
-            name: Value(v['name'] as String),
-            notes: Value(v['notes'] as String),
-            plannedAt: Value(plannedAt),
-            plannedDay: Value(plannedDay),
+        await mealWriter.update(
+          id,
+          MealUpdate(
+            category: MealField(category),
+            name: name,
+            notes: MealField(notes),
+            plannedAt: MealField(plannedTime),
+            plannedDay: MealField(plannedDay),
           ),
         );
         await (db.delete(
@@ -570,24 +454,22 @@ class ApplyFamilyPlanUseCase {
           db.mealSnapshot,
         )..where((r) => r.mealId.equals(id))).go();
       } else {
-        id = await db
-            .into(db.meal)
-            .insert(
-              MealCompanion.insert(
-                category: Value(v['category'] as String),
-                name: v['name'] as String,
-                plannedAt: Value(plannedAt),
-                plannedDay: Value(plannedDay),
-                notes: Value(v['notes'] as String),
-              ),
-            );
+        final meal = await mealWriter.create(
+          MealCreation(
+            category: category,
+            name: name,
+            plannedAt: plannedTime,
+            plannedDay: plannedDay,
+            notes: notes,
+          ),
+        );
+        id = meal.id;
       }
-      for (final item in v['ingredients'] as List) {
-        final ingredientId =
-            item['ingredientId'] as int? ??
-            await DriftSelectedCatalogIngredientStore(
-              db,
-            ).mirror(catalogIngredients[item['catalogId']]!);
+      for (final item in ingredients) {
+        final ingredientId = await _resolveMealIngredient(
+          item as Map,
+          catalogIngredients,
+        );
         final ingredient = await (db.select(
           db.ingredient,
         )..where((r) => r.id.equals(ingredientId))).getSingle();
@@ -602,17 +484,15 @@ class ApplyFamilyPlanUseCase {
         }
         // Reference ingredients use a 100 g unit; custom ingredients use grams.
         final unit = ingredient.isReference == 1 ? 100.0 : 1.0;
-        await db
-            .into(db.mealIngredients)
-            .insert(
-              MealIngredientsCompanion.insert(
-                mealId: id,
-                ingredientId: ingredient.id,
-                quantityConfidence: 1,
-                amount: Value(grams / unit),
-                gramsPerPortionUsed: Value(unit),
-              ),
-            );
+        await db.mealIngredientsDao.add(
+          MealIngredientsCompanion.insert(
+            mealId: id,
+            ingredientId: ingredient.id,
+            quantityConfidence: 1,
+            amount: Value(grams / unit),
+            gramsPerPortionUsed: Value(unit),
+          ),
+        );
       }
       final totals = await db.ingredientDao.totalsForMeal(id);
       if (totals == null) throw StateError('Meal has no nutrition');
@@ -623,10 +503,19 @@ class ApplyFamilyPlanUseCase {
       return id;
     }
     if (['startActivity', 'logActivity'].contains(type)) {
-      final requested = DateTime.fromMillisecondsSinceEpoch(
-        v['startedAt'] as int,
-      );
+      final start = v['startedAt'];
+      final end = v['endedAt'];
       final immediate = type == 'startActivity';
+      if (start is! int ||
+          start <= 0 ||
+          (!immediate &&
+              (end is! int ||
+                  end <= start ||
+                  end > now ||
+                  end - start > const Duration(days: 1).inMilliseconds))) {
+        throw ArgumentError('Invalid activity interval');
+      }
+      final requested = DateTime.fromMillisecondsSinceEpoch(start);
       if (immediate &&
           (clock.now().difference(requested).inMinutes >= 5 ||
               requested.isAfter(
@@ -643,9 +532,7 @@ class ApplyFamilyPlanUseCase {
         db,
         activityId: activityId,
         start: immediate ? clock.now() : requested,
-        end: immediate
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch(v['endedAt'] as int),
+        end: immediate ? null : DateTime.fromMillisecondsSinceEpoch(end as int),
       );
       if (immediate && workflowGuard?.blocked.containsKey('activity') == true) {
         throw StateError('An activity is already in progress');
@@ -653,23 +540,23 @@ class ApplyFamilyPlanUseCase {
       return row.id;
     }
     if (type == 'planActivity') {
+      final start = v['startedAt'];
+      final duration = v['durationMinutes'];
+      if (start is! int ||
+          start <= 0 ||
+          start >= now + const Duration(days: 366).inMilliseconds ||
+          duration is! int ||
+          duration < 1 ||
+          duration > 1440) {
+        throw ArgumentError('Invalid planned activity interval');
+      }
       final activityId = await resolveFamilyActivity(db, v);
       await applyInlineSchedule(service, activityId, v);
-      await service.planOnce(
+      final row = await service.planOnce(
         activityId: activityId,
-        start: DateTime.fromMillisecondsSinceEpoch(v['startedAt'] as int),
-        durationMinutes: v['durationMinutes'] as int,
+        start: DateTime.fromMillisecondsSinceEpoch(start),
+        durationMinutes: duration,
       );
-      final row =
-          await (db.select(db.activityOccurrence)
-                ..where(
-                  (r) =>
-                      r.activityId.equals(activityId) &
-                      r.startedAt.equals(v['startedAt'] as int),
-                )
-                ..orderBy([(r) => OrderingTerm.desc(r.id)])
-                ..limit(1))
-              .getSingle();
       return row.id;
     }
     final id = plan['targetId'] as int;
@@ -682,28 +569,53 @@ class ApplyFamilyPlanUseCase {
           row.startedAt <= now) {
         throw StateError('Activity no longer eligible');
       }
-      await service.skip(id);
-      if ((await (db.select(
-            db.activityOccurrence,
-          )..where((r) => r.id.equals(id))).getSingle()).status !=
-          'skipped') {
+      if (!await service.changeOccurrence(id, ActivityOccurrenceChange.skip)) {
         throw StateError('Activity no longer eligible');
       }
       return id;
     }
     if (type == 'confirmActivity') {
-      if (await service.confirm(id) == null) {
+      if (!await service.changeOccurrence(
+        id,
+        ActivityOccurrenceChange.confirm,
+      )) {
         throw StateError('Activity no longer eligible');
       }
       return id;
     }
     if (type == 'moveActivity') {
-      await service.move(
+      final start = v['startedAt'];
+      if (start is! int ||
+          start <= now ||
+          start >= now + const Duration(days: 366).inMilliseconds) {
+        throw ArgumentError('Invalid activity start');
+      }
+      await service.changeOccurrence(
         id,
-        DateTime.fromMillisecondsSinceEpoch(v['startedAt'] as int),
+        ActivityOccurrenceChange.move,
+        start: DateTime.fromMillisecondsSinceEpoch(start),
       );
       return id;
     }
     throw ArgumentError('Unsupported family operation');
+  }
+
+  (ActivityScheduleDraft, int?) _readActivityScheduleEdit(Object? raw) {
+    if (raw is! Map) throw ArgumentError('Invalid activity schedule');
+    try {
+      final schedule = activityScheduleFromValues(raw);
+      final duration = raw['durationMinutes'] as int?;
+      if (!activityScheduleIsValid(
+        schedule,
+        duration: duration,
+        maximumDuration: 1440,
+        cloud: true,
+      )) {
+        throw ArgumentError('Invalid activity schedule');
+      }
+      return (schedule, duration);
+    } on TypeError {
+      throw ArgumentError('Invalid activity schedule');
+    }
   }
 }

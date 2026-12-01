@@ -1,5 +1,3 @@
-import 'package:clock/clock.dart';
-import 'package:drift/drift.dart' show DoUpdate, Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../common/nutrition/ingredient_confidence.dart';
@@ -231,18 +229,7 @@ class MealSnapshotController with Logging {
 
   Future<void> saveSnapshot(MealSnapshot snapshot) async {
     final db = ref.read(databaseProvider);
-    final values = snapshot.toCompanion().copyWith(
-      calculatedAt: Value(clock.now().millisecondsSinceEpoch),
-    );
-    await db
-        .into(db.mealSnapshot)
-        .insert(
-          values,
-          onConflict: DoUpdate(
-            (_) => values,
-            target: [db.mealSnapshot.mealId, db.mealSnapshot.snapshotType],
-          ),
-        );
+    await db.mealDao.saveSnapshot(snapshot.toCompanion());
   }
 
   Future<void> finalizeMealSummary(int mealId) async {}

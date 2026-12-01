@@ -1,4 +1,4 @@
-import 'package:diabeatthis/common/ingredient_catalog/widgets/ingredient_catalog_picker.dart';
+import 'package:diabeatthis/common/ingredient_catalog/widgets/ingredient_search_picker.dart';
 import 'package:diabeatthis/common/ingredient_catalog/widgets/ingredient_catalog_results.dart';
 import 'package:diabeatthis/features/meal_photo/domain/models/meal_photo_review_item.dart';
 import 'package:diabeatthis/features/meal_photo/domain/services/meal_photo_proposal_parser.dart';
@@ -6,6 +6,7 @@ import 'package:diabeatthis/features/meal_photo/presentation/widgets/meal_photo_
 import 'package:diabeatthis/features/meal_photo/presentation/widgets/meal_photo_ingredient_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'meal_photo_proposal_test.dart' as fixtures;
 import 'meal_photo_reference_prefill_test.dart' show harness;
@@ -67,7 +68,9 @@ void main() {
     'unassigned product picker opens empty without redundant name or arbitrary results',
     (tester) async {
       await tester.pumpWidget(
-        harness(const IngredientCatalogPicker(searchOnly: true)),
+        harness(
+          const ProviderScope(child: IngredientSearchPicker(searchOnly: true)),
+        ),
       );
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,

@@ -1,6 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../common/app_mode/application_permissions.dart';
 import '../../data/domain/use_cases/save_started_activity_use_case.dart';
 import '../../data/drafts/activity_log_draft.dart';
 import '../../data/models/activity_log_summary_data.dart';
@@ -32,6 +33,11 @@ class ActivityActionsController extends SerializedStatusActionController {
   });
 
   Future<void> delete(int id) => execute(() async {
+    if (!ref.read(permissionsProvider).canDeleteActivityLog) {
+      throw StateError(
+        'Activity history deletion is unavailable for this role',
+      );
+    }
     await ref.read(deleteActivityHistoryEntryProvider(id).future);
     if (ref.mounted) ref.invalidate(getPendingActivityProvider);
   });

@@ -46,9 +46,8 @@ class UpdateLowTreatmentRelationUseCase {
         ),
       );
     } else {
-      await (db.update(
-        db.lowTreatmentContext,
-      )..where((row) => row.mealId.equals(mealId))).write(
+      await db.lowTreatmentContextDao.updateContext(
+        mealId,
         LowTreatmentContextCompanion(
           relatedMealId: Value(relatedMealId),
           relatedActivityLogId: Value(activityLogId),

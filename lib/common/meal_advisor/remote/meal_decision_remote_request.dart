@@ -17,6 +17,14 @@ class MealDecisionRemoteRequest {
   DateTime get createdAt =>
       DateTime.fromMillisecondsSinceEpoch(data['createdAt'] as int);
   String? get claimedByUid => data['claimedByUid'] as String?;
+  bool canDeclineAs(String uid) {
+    if (data['requestStorage'] != 'sdk') return true;
+    final claimant = claimedByUid;
+    if (claimant != null) return claimant == uid;
+    final eligible = members;
+    return eligible.length == 1 && eligible.single['uid'] == uid;
+  }
+
   String? get claimedByName => data['claimedByName'] as String?;
   String get stage => data['stage'] as String? ?? 'context';
   bool get expired =>

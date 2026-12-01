@@ -34,15 +34,32 @@ void main() {
   setUp(() {
     repository = ControlledFamilyPairingRepository();
     final draft = familyDraft();
-    controller = SetupWizardController(
-      draft,
-      familyRepository: repository,
+    controller = SetupWizardController(draft, familyRepository: repository);
+    controller.state.moduleIndex = controller.modules.indexOf(
+      SetupModule.family,
     );
-    controller.state.moduleIndex =
-        controller.modules.indexOf(SetupModule.family);
     addTearDown(repository.dispose);
     addTearDown(controller.dispose);
   });
+
+  test(
+    'repository replacement refreshes membership without resetting setup',
+    () {
+      final refreshed = ControlledFamilyPairingRepository();
+      addTearDown(refreshed.dispose);
+      controller.simulateSignIn();
+      final step = controller.state.step;
+      final module = controller.state.moduleIndex;
+      controller.updateFamilyRepository(refreshed);
+      repository.channels[SetupDeviceMode.patient]!.add([member]);
+      expect(controller.state.paired, isFalse);
+      refreshed.channels[SetupDeviceMode.patient]!.add([member]);
+      expect(controller.state.paired, isTrue);
+      expect(controller.state.familyMembers.single, member);
+      expect(controller.state.step, step);
+      expect(controller.state.moduleIndex, module);
+    },
+  );
 
   test(
     'pairing status and displayed identity are read from membership snapshots',

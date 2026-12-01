@@ -21,7 +21,7 @@ class MealScheduleTile extends StatelessWidget {
 
   final Meal meal;
   final bool enabled;
-  final VoidCallback onOpen;
+  final VoidCallback? onOpen;
   final VoidCallback? onDelete;
   final bool showDate;
   final Widget? cardDetails;

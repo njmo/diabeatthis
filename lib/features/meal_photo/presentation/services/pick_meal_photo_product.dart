@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../common/ingredient_catalog/ingredient_catalog_providers.dart';
 import '../../../../common/ingredient_catalog/ingredient_search_item.dart';
-import '../../../../common/ingredient_catalog/widgets/ingredient_catalog_picker.dart';
+import '../../../../common/ingredient_catalog/widgets/ingredient_search_picker.dart';
 import '../../../../common/l10n/language.dart';
 import '../../../ingredients/presentation/services/select_barcode_ingredient.dart';
 import '../../data/meal_photo_barcode_candidate_factory.dart';
@@ -18,8 +19,9 @@ Future<MealPhotoCandidate?> pickMealPhotoProduct(
   final candidates = ref.read(mealPhotoCandidatesProvider);
   final language = Localizations.localeOf(context).languageCode;
   MealPhotoCandidate? scannedProduct;
-  final selected = await showIngredientCatalogPicker(
+  final selected = await showIngredientSearchPicker(
     context,
+    useCase: ref.read(unifiedIngredientSearchUseCaseProvider),
     includeReferenceIngredients: false,
     searchOnly: true,
     initialQuery: initialQuery,
