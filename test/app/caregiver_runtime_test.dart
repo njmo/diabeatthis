@@ -27,7 +27,9 @@ class RuntimeCaregiverRefresh extends RefreshCaregiverNightscoutUseCase {
   RuntimeCaregiverRefresh(super.ref);
   int calls = 0;
   @override
-  Future<CaregiverNightscoutSnapshot> call() async {
+  Future<CaregiverNightscoutSnapshot> call({
+    void Function(CaregiverNightscoutSnapshot)? onGlucose,
+  }) async {
     calls++;
     return const CaregiverNightscoutSnapshot(
       glucose: [],

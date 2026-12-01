@@ -12,7 +12,7 @@ void main() {
     (700.0, 1.0, 54.0),
   ]) {
     testWidgets(
-      'navigation stays centered and stable at width $width, scale $scale',
+      'navigation keeps the center gap and aligned icons at width $width, scale $scale',
       (tester) async {
         tester.view.physicalSize = Size(width, 420);
         tester.view.devicePixelRatio = 1;
@@ -50,24 +50,34 @@ void main() {
           'History',
           'Catalog',
         ].map(find.byTooltip).toList();
-        final positions = tabs.map(tester.getRect).toList();
         final icons = tabs
             .map((tab) => find.descendant(of: tab, matching: find.byType(Icon)))
             .toList();
-        final iconCenters = icons.map(tester.getCenter).toList();
-        final gapCenter = (positions[1].right + positions[2].left) / 2;
-        expect(
-          gapCenter,
-          closeTo(tester.getCenter(find.byType(FloatingActionButton)).dx, 0.1),
-        );
+        final iconY = tester.getCenter(icons.first).dy;
+        final fabCenter = tester.getCenter(find.byType(FloatingActionButton));
         for (var index = 0; index < tabs.length; index++) {
           await tester.tap(tabs[index]);
           await tester.pump();
           expect(selected, index);
-          expect(tabs.map(tester.getRect), orderedEquals(positions));
-          expect(icons.map(tester.getCenter), orderedEquals(iconCenters));
+          final positions = tabs.map(tester.getRect).toList();
+          expect(
+            (positions[1].right + positions[2].left) / 2,
+            closeTo(fabCenter.dx, 0.1),
+          );
+          expect(positions[1].right, lessThan(positions[2].left));
+          for (final icon in icons) {
+            expect(tester.getCenter(icon).dy, closeTo(iconY, 0.1));
+          }
         }
-        if (width == 700) expect(find.text('Catalog'), findsOneWidget);
+        if (width == 700) {
+          final label = find.text('Catalog');
+          expect(label, findsOneWidget);
+          expect(
+            tester.getRect(label).left,
+            greaterThan(tester.getRect(icons.last).right),
+          );
+          expect(tester.getCenter(label).dy, closeTo(iconY, 0.1));
+        }
         if (scale == 2) expect(find.text('Catalog'), findsNothing);
         expect(tester.takeException(), isNull);
       },

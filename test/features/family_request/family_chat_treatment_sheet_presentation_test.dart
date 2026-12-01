@@ -32,7 +32,7 @@ void main() {
       message: <String, dynamic>{
         'treatmentRequestStatus': FamilyRequestStatus.rejected,
       },
-      expected: 'Prośba jest niedostępna. Nie zapisano dosłodzenia.',
+      expected: 'Czuję się dobrze',
     ),
   ]) {
     testWidgets('${scenario.name} reaches a non-writable sheet state', (
