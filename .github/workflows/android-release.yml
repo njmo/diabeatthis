@@ -51,6 +51,7 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
+      actions: read
       contents: write
 
     env:
@@ -343,6 +344,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_CHANGELOG: ${{ secrets.DISCORD_WEBHOOK_CHANGELOG }}
           DISCORD_WEBHOOK_BETA: ${{ secrets.DISCORD_WEBHOOK_BETA }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           links=()
           if [[ "$CREATE_GITHUB_RELEASE" == true ]]; then
@@ -354,7 +356,7 @@ jobs:
           stage=beta
           [[ "$GOOGLE_PLAY_TRACK" == production ]] && stage=production
           python3 .github/scripts/discord_notify.py release android "$RELEASE_VERSION" "$RELEASE_BUILD_NUMBER" \
-            "$RUNNER_TEMP/android-release-notes" --stage "$stage" "${links[@]}"
+            "$RUNNER_TEMP/android-release-notes" --stage "$stage" --step "Announce Android release on Discord" "${links[@]}"
 
       - name: Announce Wear OS release on Discord
         if: ${{ env.RELEASE_WEAR_TO_CLOSED_TEST == 'true' && env.GOOGLE_PLAY_RELEASE_STATUS != 'draft' }}
@@ -362,6 +364,7 @@ jobs:
         env:
           DISCORD_WEBHOOK_CHANGELOG: ${{ secrets.DISCORD_WEBHOOK_CHANGELOG }}
           DISCORD_WEBHOOK_BETA: ${{ secrets.DISCORD_WEBHOOK_BETA }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           links=()
           if [[ "$CREATE_GITHUB_RELEASE" == true ]]; then
@@ -369,4 +372,4 @@ jobs:
           fi
           links+=(--link "https://play.google.com/store/apps/details?id=pl.diabeatthis.app")
           python3 .github/scripts/discord_notify.py release wear "$RELEASE_VERSION" "$((1000000 + RELEASE_BUILD_NUMBER))" \
-            "$RUNNER_TEMP/wear-release-notes" --stage beta "${links[@]}"
+            "$RUNNER_TEMP/wear-release-notes" --stage beta --step "Announce Wear OS release on Discord" "${links[@]}"

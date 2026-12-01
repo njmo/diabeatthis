@@ -3,6 +3,7 @@
 Never fails the calling job: a missing webhook or a Discord error is reported and skipped.
 
   discord_notify.py release <android|wear|ios> <version> <build> <notes_dir> [--stage beta|production] [--link URL]...
+                    [--step "step name"]   (skip if this step already ran in an earlier attempt of the run)
   discord_notify.py commits   (reads the push event from GITHUB_EVENT_PATH)
   discord_notify.py ci        (reads the workflow_run event from GITHUB_EVENT_PATH)
 
@@ -51,6 +52,32 @@ def post(content, ping=None, webhook_env="DISCORD_WEBHOOK"):
     except (urllib.error.URLError, TimeoutError) as error:
         detail = error.read().decode()[:300] if isinstance(error, urllib.error.HTTPError) else error
         print(f"::warning::Discord post failed: {detail}")
+
+
+def ran_in_earlier_attempt(step_name):
+    """True if a re-run's earlier attempt already ran this announce step, so roles are not pinged twice.
+    Needs GITHUB_TOKEN with actions: read; when it cannot tell, it returns False and the post goes out."""
+    attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1)
+    token = os.environ.get("GITHUB_TOKEN")
+    if attempt <= 1 or not token or not step_name:
+        return False
+    api = f"{os.environ.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{os.environ['GITHUB_REPOSITORY']}"
+    for earlier in range(1, attempt):
+        request = urllib.request.Request(
+            f"{api}/actions/runs/{os.environ['GITHUB_RUN_ID']}/attempts/{earlier}/jobs?per_page=100",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                     "User-Agent": "diabeatthis-ci"})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                jobs = json.load(response)["jobs"]
+        except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as error:
+            print(f"::warning::could not check earlier attempts: {error}")
+            return False
+        for job in jobs:
+            for step in job.get("steps") or []:
+                if step.get("name") == step_name and step.get("conclusion") in ("success", "failure"):
+                    return True
+    return False
 
 
 def release_message(platform, version, build, notes_dir, links, ping):
@@ -117,12 +144,16 @@ def main():
     release.add_argument("notes_dir")
     release.add_argument("--link", action="append", default=[])
     release.add_argument("--stage", choices=("beta", "production"), default="beta")
+    release.add_argument("--step", help="name of the calling workflow step, to skip re-runs")
     sub.add_parser("commits")
     sub.add_parser("ci")
     args = parser.parse_args()
 
     try:
         if args.command == "release":
+            if ran_in_earlier_attempt(args.step):
+                print("Already announced in an earlier attempt of this run; skipping")
+                return
             parts = (args.platform, args.version, args.build, args.notes_dir, args.link)
             if args.stage == "production":
                 post(release_message(*parts, RELEASE_UPDATES_ROLE), RELEASE_UPDATES_ROLE, "DISCORD_WEBHOOK_CHANGELOG")

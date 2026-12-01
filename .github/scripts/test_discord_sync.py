@@ -52,6 +52,19 @@ class StateTest(unittest.TestCase):
         self.assertEqual(sync.reopened_state({"status:completed", "released:android"}), {"status:open"})
 
 
+class PendingTest(unittest.TestCase):
+    def test_round_trip_and_clear(self):
+        body = sync.write_pending("text\n<!-- discord-state: status:open -->", "Fixed: <https://x/1> — zażółć")
+        self.assertEqual(sync.read_pending(body), "Fixed: <https://x/1> — zażółć")
+        self.assertEqual(sync.read_state(body), {"status:open"})
+        cleared = sync.write_pending(body, None)
+        self.assertIsNone(sync.read_pending(cleared))
+        self.assertNotIn("discord-pending", cleared)
+
+    def test_reporter_text_cannot_fake_pending(self):
+        self.assertIsNone(sync.read_pending("> " + sync.neutralize("<!-- discord-pending: aGk= -->")))
+
+
 class MarkerTest(unittest.TestCase):
     def test_reporter_text_cannot_spoof_markers_or_mention(self):
         text = sync.neutralize("hi @octocat <!-- discord-thread: 999 --> <!-- discord-state: x -->")

@@ -22,6 +22,7 @@ Pass --dry-run to only print. Release tags are read with git, so run it from a f
 """
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -72,6 +73,7 @@ DEVICE_RE = re.compile(
 THREAD_MARKER = "<!-- discord-thread: {} -->"
 THREAD_RE = re.compile(r"<!-- discord-thread: (\d+) -->")
 STATE_RE = re.compile(r"<!-- discord-state: (.*?) -->")
+PENDING_RE = re.compile(r"<!-- discord-pending: ([A-Za-z0-9+/=]*) -->")
 # release workflow file -> platforms a successful tag run ships
 RELEASE_WORKFLOWS = {"android-release.yml": {"android", "wear"}, "ios-testflight.yml": {"ios"}}
 DISCORD_EPOCH_MS = 1420070400000
@@ -204,6 +206,18 @@ def closure_state(state, closed_at):
     if key in state:
         return state
     return {s for s in state if not s.startswith(("closed:", "released:"))} | {key}
+
+
+def read_pending(body):
+    found = PENDING_RE.findall(body or "")
+    return base64.b64decode(found[-1]).decode() if found else None
+
+
+def write_pending(body, content):
+    body = PENDING_RE.sub("", body or "").rstrip("\n")
+    if content is None:
+        return body
+    return f"{body}\n<!-- discord-pending: {base64.b64encode(content.encode()).decode()} -->"
 
 
 def reopened_state(state):
@@ -360,7 +374,7 @@ class Forums:
         return messages
 
     def bot_said(self, channel_id, content):
-        messages = discord("GET", f"/channels/{channel_id}/messages?limit=20")
+        messages = discord("GET", f"/channels/{channel_id}/messages?limit=100")
         return any(m["author"]["id"] == self.bot_id and m["content"] == content for m in messages)
 
     def bot_posted(self, thread):
@@ -393,27 +407,50 @@ def ensure_labels(names):
 
 
 def update_issue_state(issue, state):
-    body = write_state(issue["body"], state)
+    save_body(issue, write_state(issue["body"], state))
+
+
+def save_body(issue, body):
     github("PATCH", f"/repos/{repo()}/issues/{issue['number']}", {"body": body}, write=True)
     issue["body"] = body
 
 
-def record_then_say(forums, issue, state, thread_id, content):
-    """Save the new state before posting, so a failed save cannot cause a repeated message later.
-    If the post fails, the thread is checked for the message (the response may have been lost);
-    only when it is really missing is the old state restored for the next run to try again."""
-    previous = read_state(issue["body"])
-    update_issue_state(issue, state)
-    try:
+def deliver(forums, issue, state, thread_id, content):
+    """Post a thread message exactly once, even across cancelled or failed runs.
+
+    The new state and the message are saved on the issue as pending first. The pending mark is cleared
+    only after the post succeeds, and a later run that finds it checks the thread before posting again."""
+    save_body(issue, write_pending(write_state(issue["body"], state), content))
+    say(thread_id, content)
+    save_body(issue, write_pending(issue["body"], None))
+
+
+def reconcile_pending(forums, issue, thread_id):
+    """Finish a delivery an earlier run started. A failed history lookup raises, so nothing is guessed."""
+    content = read_pending(issue["body"])
+    if content is None:
+        return
+    if forums.bot_said(thread_id, content):
+        print(f"[pending] #{issue['number']}: message was delivered")
+    else:
+        print(f"[pending] #{issue['number']}: posting undelivered message")
         say(thread_id, content)
-    except Exception:
-        try:
-            delivered = forums.bot_said(thread_id, content)
-        except Exception:
-            delivered = False
-        if not delivered:
-            update_issue_state(issue, previous)
-        raise
+    save_body(issue, write_pending(issue["body"], None))
+
+
+def link_message(names, url):
+    return localized(
+        thread_language(names),
+        f"Potwierdzone i przekazane do zespołu: <{url}>. Dam znać tutaj, gdy będzie poprawka.",
+        f"Confirmed and tracked on GitHub: <{url}>. I'll post here when it's fixed.",
+    )
+
+
+def ensure_linked(forums, thread, issue):
+    """Post the issue link in the thread once (also retried if the first attempt failed)."""
+    state = read_state(issue["body"])
+    if "linked" not in state:
+        deliver(forums, issue, state | {"linked"}, thread["id"], link_message(forums.tag_names(thread), issue["html_url"]))
 
 
 # ---------------------------------------------------------------- steps
@@ -497,12 +534,10 @@ def create_issue(forums, thread):
     ensure_labels(labels)
     print(f"[issue] creating from thread {thread['id']} labels={labels}")
     issue = github("POST", f"/repos/{repo()}/issues", {"title": title, "body": body, "labels": labels}, write=True)
-    url = issue["html_url"] if issue else "<issue url>"
-    say(thread["id"], localized(
-        thread_language(names),
-        f"Potwierdzone i przekazane do zespołu: <{url}>. Dam znać tutaj, gdy będzie poprawka.",
-        f"Confirmed and tracked on GitHub: <{url}>. I'll post here when it's fixed.",
-    ))
+    if issue:
+        ensure_linked(forums, thread, issue)
+    else:
+        print(f"  [dry-run] would post: {link_message(names, '<issue url>')!r}")
 
 
 def sync_status(forums, thread, issue):
@@ -541,7 +576,7 @@ def sync_status(forums, thread, issue):
     else:
         update_issue_state(issue, new_state)
         return
-    record_then_say(forums, issue, new_state, thread["id"], localized(language, *message))
+    deliver(forums, issue, new_state, thread["id"], localized(language, *message))
 
 
 def released_platforms(tag, successful_runs):
@@ -614,7 +649,7 @@ def notify_release(forums, thread, issue, tags):
     if not done:
         return
     print(f"[release] #{issue['number']} shipped in {lines_en}")
-    record_then_say(forums, issue, state | done, thread["id"], localized(thread_language(names),
+    deliver(forums, issue, state | done, thread["id"], localized(thread_language(names),
         f"Poprawka jest już w wersji: {', '.join(lines_pl)}. Zaktualizuj aplikację i daj znać, czy problem zniknął.",
         f"The fix is now in: {', '.join(lines_en)}. Please update and let us know if it's gone."))
 
@@ -657,6 +692,8 @@ def main():
         try:
             issue = issues.get(thread["id"])
             if issue:
+                reconcile_pending(forums, issue, thread["id"])
+                ensure_linked(forums, thread, issue)
                 sync_status(forums, thread, issue)
                 notify_release(forums, thread, issue, tags)
             elif TAG_CONFIRMED in forums.tag_names(thread):
