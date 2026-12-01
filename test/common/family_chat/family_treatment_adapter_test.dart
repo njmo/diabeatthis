@@ -16,7 +16,6 @@ import 'package:diabeatthis/features/family_chat/application/use_cases/family_ch
 import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
 import 'package:diabeatthis/features/family_chat/data/family_chat_guard_fence.dart';
 import 'package:diabeatthis/features/family_chat/domain/family_treatment_authorization.dart';
-import 'package:diabeatthis/features/family_chat/domain/family_treatment_carbs.dart';
 import 'package:diabeatthis/features/family_request/data/family_request_database_provider.dart';
 import 'package:diabeatthis/features/family_request/domain/family_request.dart';
 import 'package:diabeatthis/features/family_request/domain/family_request_database.dart';

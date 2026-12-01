@@ -120,6 +120,8 @@ final class _DashboardFirestore extends Fake implements FirebaseFirestore {
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 final class _DashboardDocumentReference extends Fake
     implements DocumentReference<Map<String, dynamic>> {
   _DashboardDocumentReference(this.firestore, this.path);
@@ -148,6 +150,8 @@ final class _DashboardDocumentReference extends Fake
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 final class _DashboardCollection extends _DashboardQuery
     implements CollectionReference<Map<String, dynamic>> {
   _DashboardCollection(super.firestore, super.path);
@@ -159,6 +163,8 @@ final class _DashboardCollection extends _DashboardQuery
   DocumentReference<Map<String, dynamic>>? get parent => null;
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _DashboardQuery extends Fake implements Query<Map<String, dynamic>> {
   _DashboardQuery(this.firestore, this.path, {this.filters = const {}, this.cursor});
 
@@ -232,6 +238,8 @@ final class _PageStream {
       controller.add(_QuerySnapshot(documents));
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 final class _DocumentSnapshot extends Fake
     implements DocumentSnapshot<Map<String, dynamic>> {
   _DocumentSnapshot(this.value);
@@ -248,6 +256,8 @@ final class _DocumentSnapshot extends Fake
   SnapshotMetadata get metadata => _SnapshotMetadata();
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 final class _QueryDocumentSnapshot extends Fake
     implements QueryDocumentSnapshot<Map<String, dynamic>> {
   _QueryDocumentSnapshot(this.id, this.value);

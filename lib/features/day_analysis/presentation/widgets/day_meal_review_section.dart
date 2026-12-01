@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/router/app_router.dart';
+import '../../../../common/app_mode/application_permissions.dart';
 import '../../../../common/l10n/language.dart';
 import '../../../../common/widgets/responsive_bottom_sheet.dart';
 import '../../../../core/domain/model/bolus_wizard.dart';
@@ -26,7 +27,9 @@ class DayMealReviewSection extends ConsumerWidget {
     final entries = ref.watch(provider);
     final review = dayMealReviewControllerProvider(date);
     final busy = ref.watch(review).isLoading;
-    final canLink = ref.watch(review.notifier).canLinkMealToCalculatorEntry;
+    final canLink = ref.watch(
+      permissionsProvider.select((value) => value.canLinkMealToCalculatorEntry),
+    );
     Future<void> refresh() async {
       ref.invalidate(dayContextProvider);
       ref.invalidate(dayContextForDateProvider(date));

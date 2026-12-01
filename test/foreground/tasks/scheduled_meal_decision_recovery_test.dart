@@ -1,8 +1,8 @@
 import 'package:clock/clock.dart';
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
-import 'package:diabeatthis/common/family/family_providers.dart';
 import 'package:diabeatthis/common/meal_advisor/meal_decision_preferences.dart';
 import 'package:diabeatthis/common/meal_advisor/meal_decision_preferences_provider.dart';
+import 'package:diabeatthis/common/meal_advisor/remote/firestore_meal_decision_inbox.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/scheduled_meal_decision_journal.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart' as drift;
 import 'package:diabeatthis/core/drift/mappers/meal_drift_mapper.dart';
@@ -18,31 +18,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/fake_runtime_harness.dart';
 
-class _DecisionTransport implements AuthenticatedCallableTransport {
+class _DecisionStore implements MealDecisionInboxReader {
   int creates = 0;
   int fetches = 0;
   Map<String, dynamic>? request;
 
+  Future<Map<String, dynamic>?> create(
+    drift.DatabaseImpl db,
+    String uid,
+    Map<String, Object?> data,
+    Future<bool> Function() allowRequest,
+  ) async {
+    expect(uid, 'child');
+    expect(await allowRequest(), isTrue);
+    creates++;
+    return request = {
+      ...data,
+      'status': 'open',
+      'deadline': clock
+          .now()
+          .add(const Duration(minutes: 5))
+          .millisecondsSinceEpoch,
+    };
+  }
+
   @override
-  Future<Map<String, dynamic>> call(
-    String function,
-    Map<String, Object?> data, {
-    String? expectedUid,
-    Future<bool> Function()? allowRequest,
-  }) async {
-    expect(expectedUid, 'child');
-    if (data['action'] == 'create') {
-      expect(await allowRequest?.call(), isTrue);
-      creates++;
-      return request = {
-        ...data,
-        'status': 'open',
-        'deadline': clock
-            .now()
-            .add(const Duration(minutes: 5))
-            .millisecondsSinceEpoch,
-      };
-    }
+  Future<Map<String, dynamic>> read(String uid) async {
+    expect(uid, 'child');
     if (++fetches == 1) throw const CallableFailure('unavailable');
     return {
       'requests': [
@@ -50,9 +52,6 @@ class _DecisionTransport implements AuthenticatedCallableTransport {
       ],
     };
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -67,12 +66,13 @@ void main() {
     final db = drift.DatabaseImpl(NativeDatabase.memory());
     addTearDown(db.close);
     var now = DateTime(2026, 11, 19, 19, 35);
-    final transport = _DecisionTransport();
+    final store = _DecisionStore();
     var reads = 0;
     final container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
-        authenticatedFamilyTransportProvider.overrideWithValue(transport),
+        scheduledMealDecisionReadProvider.overrideWithValue(store),
+        scheduledMealDecisionCreateProvider.overrideWithValue(store.create),
         scheduledMealDecisionUidProvider.overrideWithValue(
           () async => ++reads == 1 ? null : 'child',
         ),
@@ -107,8 +107,8 @@ void main() {
       await advanceToNextWait(const Duration(minutes: 5));
       await advanceToNextWait(const Duration(seconds: 30));
       expect(await result, isFalse);
-      expect(transport.creates, 1);
-      expect(transport.fetches, 2);
+      expect(store.creates, 1);
+      expect(store.fetches, 2);
     });
   });
 

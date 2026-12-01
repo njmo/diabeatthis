@@ -183,6 +183,8 @@ class _AdmissionFirestore extends Fake implements FirebaseFirestore {
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _AdmissionCollection extends Fake
     implements CollectionReference<Map<String, dynamic>> {
   _AdmissionCollection(this.path);
@@ -195,6 +197,8 @@ class _AdmissionCollection extends Fake
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _AdmissionDocumentReference extends Fake
     implements DocumentReference<Map<String, dynamic>> {
   _AdmissionDocumentReference(this.id, this.path);

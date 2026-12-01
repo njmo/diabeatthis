@@ -12,7 +12,6 @@ import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart'
 import 'package:diabeatthis/features/family_chat/data/firestore_family_chat_reads.dart';
 import 'package:diabeatthis/features/family_chat/presentation/family_chat_conversation.dart';
 import 'package:drift/native.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -389,6 +388,8 @@ class _LiveReads extends Fake implements FirestoreFamilyChatReads {
       Stream.empty();
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _LiveCollection extends Fake
     implements CollectionReference<Map<String, dynamic>> {
   _LiveCollection(this.store, this.path);
@@ -400,11 +401,12 @@ class _LiveCollection extends Fake
   @override
   DocumentReference<Map<String, dynamic>> doc([String? id]) =>
       _LiveDocument(store, '$path/${id ?? 'auto${++store._autoId}'}');
-  @override
   CollectionReference<Map<String, dynamic>> collection(String path) =>
       _LiveCollection(store, '$this.path/$path');
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _LiveDocument extends Fake
     implements DocumentReference<Map<String, dynamic>> {
   _LiveDocument(this.store, this.path);
@@ -483,6 +485,8 @@ class _LiveTransaction extends Fake implements Transaction {
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _LiveSnapshot<T extends Object?> extends Fake
     implements DocumentSnapshot<T> {
   _LiveSnapshot(this.value);
@@ -1263,7 +1267,7 @@ void main() {
       );
       await session.start();
       final scope = session.scope!;
-      final oldOperation = await _seedUnknownLegacyOperation(
+      await _seedUnknownLegacyOperation(
         db,
         scope,
         session.serverNow,

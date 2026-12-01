@@ -70,11 +70,11 @@ void main() {
                   .single['sql']
               as String;
       final triggers = legacy
-          .select(
-            "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'meal'",
-          )
-          .map((row) => row['sql'] as String)
+          .select("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")
           .toList();
+      for (final trigger in triggers) {
+        legacy.execute('DROP TRIGGER "${trigger['name']}"');
+      }
       var tableSql = originalSql.replaceFirst(
         RegExp(r'CREATE TABLE\s+"?meal"?'),
         'CREATE TABLE meal_legacy',
@@ -90,7 +90,7 @@ void main() {
         "UPDATE meal SET name = 'Dosłodzenie (2)' WHERE purpose = 'lowTreatment'",
       );
       for (final trigger in triggers) {
-        legacy.execute(trigger);
+        legacy.execute(trigger['sql'] as String);
       }
       legacy.execute('PRAGMA user_version = 33');
       legacy.close();

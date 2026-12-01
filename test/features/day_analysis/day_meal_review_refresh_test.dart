@@ -1,3 +1,4 @@
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
 import 'package:diabeatthis/core/domain/model/bolus_wizard.dart' as domain;
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
@@ -43,6 +44,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
+        permissionsProvider.overrideWithValue(ApplicationPermissions.child),
         dayContextForDateProvider(
           date,
         ).overrideWith((ref) => build(date: date)),

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
 import 'package:diabeatthis/features/family_chat/application/controllers/family_chat_session.dart';
 import 'package:diabeatthis/features/family_chat/application/use_cases/queue_family_chat_message.dart';
@@ -36,8 +35,6 @@ FamilyChatSession _session(
   isCurrentAccount: () => true,
   chatReader: reads,
 );
-
-void _attach(_Reads reads) => reads.attach();
 
 Future<void> _waitForStore(
   FamilyChatTestFirestoreStore store,

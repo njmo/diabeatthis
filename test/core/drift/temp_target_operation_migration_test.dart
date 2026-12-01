@@ -5,7 +5,7 @@ import 'package:diabeatthis/common/temporary_targets/temp_target_proposal.dart';
 import 'package:diabeatthis/core/data_sources/nightscout/temporary_targets/temp_target_operation_repository.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart'
     hide TempTargetOperation;
-import 'package:drift/drift.dart' show MigrationStrategy, Value;
+import 'package:drift/drift.dart' show MigrationStrategy;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 

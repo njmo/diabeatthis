@@ -121,6 +121,12 @@ void main() {
         await db.customStatement(
           'DROP TRIGGER IF EXISTS family_sync_meal_$event',
         );
+        await db.customStatement(
+          'DROP TRIGGER IF EXISTS typed_family_mirror_meal_$event',
+        );
+        await db.customStatement(
+          'DROP TRIGGER IF EXISTS meal_decision_meal_$event',
+        );
       }
       await db.customStatement('ALTER TABLE meal DROP COLUMN category');
       await db.migration.onUpgrade(Migrator(db), 40, 41);

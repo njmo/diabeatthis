@@ -43,7 +43,10 @@ void main() {
         .insert(PortionCompanion.insert(name: 'piece', unitHint: 'g'));
     await db.insertIngredientPortion(ingredientId, portionId, 5);
     container = ProviderContainer(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        primaryDatabaseProvider.overrideWithValue(db),
+      ],
     );
   });
 

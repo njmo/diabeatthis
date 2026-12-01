@@ -871,6 +871,8 @@ class _ConversationFirestore extends Fake implements FirebaseFirestore {
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _ConversationDocument extends Fake
     implements DocumentReference<Map<String, dynamic>> {
   _ConversationDocument(this.store, this.path);
@@ -901,6 +903,8 @@ class _ConversationDocument extends Fake
       _ConversationCollection(store, '${this.path}/$path');
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _ConversationCollection extends Fake
     implements CollectionReference<Map<String, dynamic>> {
   _ConversationCollection(this.store, this.path);
@@ -973,6 +977,8 @@ class _ConversationTransaction extends Fake implements Transaction {
   void commit() => store.commitWrites(writes);
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _ConversationSnapshot<T extends Object?> extends Fake
     implements DocumentSnapshot<T> {
   _ConversationSnapshot(this.value);

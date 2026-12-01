@@ -37,6 +37,9 @@ void main() {
         legacy.execute(
           'DROP TRIGGER IF EXISTS typed_family_mirror_meal_ingredients_$event',
         );
+        legacy.execute(
+          'DROP TRIGGER IF EXISTS meal_decision_ingredients_$event',
+        );
       }
       legacy.execute(
         'DROP TRIGGER IF EXISTS meal_ingredients_summary_set_updated_at',

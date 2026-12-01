@@ -43,7 +43,7 @@ void main() {
     expect(find.text('Wyszukaj składnik'), findsNothing);
   });
   for (final width in [320.0, 390.0]) {
-    testWidgets('patient menu fits four actions in one row at $width', (
+    testWidgets('patient menu fits four actions in two rows at $width', (
       tester,
     ) async {
       tester.view.physicalSize = Size(width, 850);
@@ -83,8 +83,9 @@ void main() {
       expect(fourth.width, closeTo(first.width, 0.01));
       expect(second.top, closeTo(first.top, 0.01));
       expect(fourth.top, closeTo(third.top, 0.01));
-      expect(third.top, closeTo(first.top, 0.01));
-      expect(first.width, closeTo((fourth.right - first.left - 24) / 4, 0.01));
+      expect(third.top, greaterThan(first.bottom));
+      expect(third.left, closeTo(first.left, 0.01));
+      expect(fourth.left, closeTo(second.left, 0.01));
       expect(tester.takeException(), isNull);
     });
   }

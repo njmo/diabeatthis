@@ -4,7 +4,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
 import 'package:diabeatthis/features/family_chat/application/controllers/family_chat_session.dart';
 import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/features/family_chat/data/family_chat_guard_fence.dart';
 import 'package:diabeatthis/features/family_chat/data/firestore_family_chat_receipts.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';

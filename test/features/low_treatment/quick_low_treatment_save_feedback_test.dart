@@ -55,6 +55,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
+          primaryDatabaseProvider.overrideWithValue(db),
           lowTreatmentContextControllerProvider.overrideWith(
             () => LowTreatmentContextController(
               historicalAt: DateTime(2026, 10, 31),

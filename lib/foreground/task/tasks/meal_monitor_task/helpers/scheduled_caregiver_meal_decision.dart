@@ -97,6 +97,27 @@ final scheduledMealDecisionReadProvider = Provider<MealDecisionInboxReader>((
   );
 });
 
+final scheduledMealDecisionCreateProvider = Provider((ref) {
+  return (
+    DatabaseImpl db,
+    String uid,
+    Map<String, Object?> values,
+    Future<bool> Function() allowRequest,
+  ) {
+    final inbox = ref.read(scheduledMealDecisionReadProvider);
+    if (inbox is! FirestoreMealDecisionInbox) {
+      throw StateError('Firestore decision inbox unavailable');
+    }
+    return createSdkMealDecision(
+      db: db,
+      gateway: inbox.sdk,
+      uid: uid,
+      values: values,
+      allowRequest: allowRequest,
+    );
+  };
+});
+
 /// Returns false when the monitor should proceed with the local advisor.
 Future<bool> _runScheduledCaregiverMealDecision(
   RuntimeContext context,
@@ -256,17 +277,9 @@ Future<bool> _runScheduledCaregiverMealDecision(
             await isCurrent() &&
             await _stillUsesCaregiverDecision(context) &&
             !await _mealIsBlocked(context, meal.id);
-        final inbox = context.container.read(scheduledMealDecisionReadProvider);
-        if (inbox is! FirestoreMealDecisionInbox) {
-          throw StateError('Firestore decision inbox unavailable');
-        }
-        request = await createSdkMealDecision(
-          db: db,
-          gateway: inbox.sdk,
-          uid: uid,
-          values: values,
-          allowRequest: allowRequest,
-        );
+        request = await context.container.read(
+          scheduledMealDecisionCreateProvider,
+        )(db, uid, values, allowRequest);
         if (request == null) {
           await journal.complete(meal.id, plannedAt);
           return preferences.timeoutFallback != MealDecisionTimeoutFallback.app;

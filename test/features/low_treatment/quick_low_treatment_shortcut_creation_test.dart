@@ -49,6 +49,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
+        primaryDatabaseProvider.overrideWithValue(db),
         ingredientIconClientProvider.overrideWithValue(ShortcutIconClient()),
       ],
     );

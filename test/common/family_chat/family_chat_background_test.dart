@@ -11,7 +11,6 @@ import 'package:diabeatthis/core/notifications/mappers/android_notification_deta
 import 'package:diabeatthis/features/family_chat/application/controllers/family_chat_session.dart';
 import 'package:diabeatthis/features/family_chat/application/family_chat_background.dart';
 import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
-import 'package:diabeatthis/features/family_chat/data/family_chat_guard_fence.dart';
 import 'package:diabeatthis/features/family_chat/data/family_chat_notification_platform.dart';
 import 'package:diabeatthis/features/family_chat/data/firestore_family_chat_reads.dart';
 import 'package:diabeatthis/features/family_chat/data/firestore_family_chat_receipts.dart';

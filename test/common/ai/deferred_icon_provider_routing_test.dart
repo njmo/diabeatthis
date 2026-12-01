@@ -69,6 +69,7 @@ void main() {
             retry: (_, _) => null,
             overrides: [
               databaseProvider.overrideWithValue(db),
+              primaryDatabaseProvider.overrideWithValue(db),
               ingredientIconServiceProvider.overrideWith((ref) {
                 if (switched && failNewService) {
                   throw StateError('Selected provider is unavailable');

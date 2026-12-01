@@ -1,4 +1,5 @@
 import 'package:clock/clock.dart';
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/common/monitoring/activity_monitoring_phase.dart';
 import 'package:diabeatthis/common/widgets/status_info_card.dart';
@@ -636,6 +637,9 @@ void main() {
         harness = await ForegroundUiHarness.create(
           meals: false,
           activities: true,
+          uiOverrides: [
+            permissionsProvider.overrideWithValue(ApplicationPermissions.child),
+          ],
         );
         final activityId = await harness.uiDb
             .into(harness.uiDb.activity)

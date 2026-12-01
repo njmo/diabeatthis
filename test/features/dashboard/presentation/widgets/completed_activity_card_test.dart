@@ -1,3 +1,4 @@
+import 'package:diabeatthis/common/app_mode/application_permissions.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/core/domain/model/temporary_target.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart'
@@ -40,6 +41,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
+          permissionsProvider.overrideWithValue(ApplicationPermissions.child),
           timeNowProvider.overrideWithValue(AsyncData(now)),
           dashboardTargetControlEnabledProvider.overrideWithValue(false),
         ],

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart' show FutureProvider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../../common/nutrition/confidence_level.dart';
@@ -106,8 +107,13 @@ class IngredientPortionAmountDraftNotifier
   void setValue(double amount) => state = amount < 0 ? 0 : amount;
 }
 
-@riverpod
-Future<domain.Ingredient> insertIngredient(
+final insertIngredientProvider = FutureProvider.autoDispose
+    .family<domain.Ingredient, IngredientDraft>(
+      _insertIngredient,
+      dependencies: [createIngredientUseCaseProvider],
+    );
+
+Future<domain.Ingredient> _insertIngredient(
   Ref ref,
   IngredientDraft ingredient,
 ) async {

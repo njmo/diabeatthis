@@ -263,6 +263,8 @@ class _HistoryFirestore extends Fake implements FirebaseFirestore {
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _HistoryCollection extends Fake
     implements CollectionReference<Map<String, dynamic>> {
   _HistoryCollection(this.store, this.path);
@@ -277,11 +279,12 @@ class _HistoryCollection extends Fake
   DocumentReference<Map<String, dynamic>> doc([String? id]) =>
       _HistoryDocument(store, '$path/${id ?? 'auto${store.documents.length}'}');
 
-  @override
   CollectionReference<Map<String, dynamic>> collection(String path) =>
       _HistoryCollection(store, '${this.path}/$path');
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _HistoryDocument extends Fake
     implements DocumentReference<Map<String, dynamic>> {
   _HistoryDocument(this.store, this.path);
@@ -361,6 +364,8 @@ class _HistoryTransaction extends Fake implements Transaction {
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _HistorySnapshot<T extends Object?> extends Fake
     implements DocumentSnapshot<T> {
   _HistorySnapshot(this.value);

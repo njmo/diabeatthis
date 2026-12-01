@@ -30,6 +30,8 @@ class _ChildAccountFirestore extends Fake implements FirebaseFirestore {
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _ChildAccountReference extends Fake
     implements DocumentReference<Map<String, dynamic>> {
   @override
@@ -41,6 +43,8 @@ class _ChildAccountReference extends Fake
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _ChildAccountSnapshot extends Fake
     implements DocumentSnapshot<Map<String, dynamic>> {
   @override

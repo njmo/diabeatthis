@@ -464,6 +464,8 @@ class FamilyChatTestFirestoreReads extends Fake
       Stream.empty();
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _ChatCollection extends Fake
     implements CollectionReference<Map<String, dynamic>> {
   _ChatCollection(this.store, this.path);
@@ -475,11 +477,12 @@ class _ChatCollection extends Fake
   @override
   DocumentReference<Map<String, dynamic>> doc([String? id]) =>
       _ChatDocument(store, '$path/${id ?? 'auto${++store._autoId}'}');
-  @override
   CollectionReference<Map<String, dynamic>> collection(String path) =>
       _ChatCollection(store, '${this.path}/$path');
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _ChatDocument extends Fake
     implements DocumentReference<Map<String, dynamic>> {
   _ChatDocument(this.store, this.path);
@@ -567,6 +570,8 @@ class _ChatTransaction extends Fake implements Transaction {
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _ChatSnapshot<T extends Object?> extends Fake
     implements DocumentSnapshot<T> {
   _ChatSnapshot(this.value, {this.id = ''});

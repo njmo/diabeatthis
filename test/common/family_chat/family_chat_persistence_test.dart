@@ -64,14 +64,14 @@ class _MemoryFirestore extends Fake implements FirebaseFirestore {
     int maxAttempts = 5,
   }) async {
     final failure = transactionFailure;
-    if (failure != null) throw failure!;
+    if (failure != null) throw failure;
     return transactionHandler(_MemoryTransaction(this));
   }
 
   Future<void> commit(List<({String path, Map<String, dynamic> data})> writes) {
     commitCount++;
     final early = beforeCommitFailure;
-    if (early != null) throw early!;
+    if (early != null) throw early;
     for (final write in writes) {
       final normalized = _normalize(write.data) as Map<String, dynamic>;
       final conversation = _conversationForPath(write.path);
@@ -89,7 +89,7 @@ class _MemoryFirestore extends Fake implements FirebaseFirestore {
     }
     changes.add(messageRows);
     final late = afterCommitFailure;
-    if (late != null) throw late!;
+    if (late != null) throw late;
     if (!offlineWrites) return Future<void>.value();
     final pending = Completer<void>();
     pendingWrites.add(pending);
@@ -148,6 +148,8 @@ class _MemoryFirestore extends Fake implements FirebaseFirestore {
   }
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _MemoryCollection extends Fake
     implements CollectionReference<Map<String, dynamic>> {
   _MemoryCollection(this.firestore, this.path);
@@ -163,6 +165,8 @@ class _MemoryCollection extends Fake
       _MemoryDocument(firestore, '$path/${id ?? 'auto${++firestore._autoId}'}');
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _MemoryDocument extends Fake
     implements DocumentReference<Map<String, dynamic>> {
   _MemoryDocument(this.owner, this.path);
@@ -192,6 +196,8 @@ class _MemoryDocument extends Fake
   );
 }
 
+// Test double for an SDK type with no public constructor.
+// ignore: subtype_of_sealed_class
 class _MemorySnapshot<T extends Object?> extends Fake
     implements DocumentSnapshot<T> {
   _MemorySnapshot(
