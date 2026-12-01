@@ -196,6 +196,16 @@ def write_state(body, state):
     return f"{body}\n<!-- discord-state: {','.join(sorted(state))} -->"
 
 
+def closure_state(state, closed_at):
+    """State for the issue's current closure: a closure not seen before starts its release notices over."""
+    if not closed_at:
+        return state
+    key = f"closed:{closed_at}"
+    if key in state:
+        return state
+    return {s for s in state if not s.startswith(("closed:", "released:"))} | {key}
+
+
 def reopened_state(state):
     """State after a reopen: release notices belong to the earlier fix, so they start over."""
     return {s for s in state if not s.startswith(("status:", "released:"))} | {"status:open"}
@@ -243,17 +253,22 @@ def workaround(body, language):
     return found.get("en") or found.get("pl")
 
 
+KNOWN_ISSUE_TITLES = {"pl": "# Znane problemy", "en": "# Known issues", "both": "# Znane problemy / Known issues"}
+
+
 def render_known_issues(issues, language):
-    header = {
-        "pl": "# Znane problemy\nLista aktualizuje się automatycznie z GitHuba.",
-        "en": "# Known issues\nThis list updates automatically from GitHub.",
-        "both": "# Znane problemy / Known issues\nAktualizowane automatycznie z GitHuba / Updated automatically from GitHub.",
+    """Known-issues messages; each starts with the title so the sync can find its own messages."""
+    title = KNOWN_ISSUE_TITLES[language]
+    subtitle = {
+        "pl": "Lista aktualizuje się automatycznie z GitHuba.",
+        "en": "This list updates automatically from GitHub.",
+        "both": "Aktualizowane automatycznie z GitHuba / Updated automatically from GitHub.",
     }[language]
     if not issues:
         empty = {"pl": "Obecnie nie ma znanych problemów.", "en": "There are no known issues right now.",
                  "both": "Brak znanych problemów / No known issues right now."}[language]
-        return [f"{header}\n\n{empty}"]
-    blocks = [f"{header}\n"]
+        return [f"{title}\n{subtitle}\n\n{empty}"]
+    blocks = []
     for issue in issues:
         platforms = [LABEL_PLATFORMS[label["name"]] for label in issue["labels"] if label["name"] in LABEL_PLATFORMS]
         block = f"• [#{issue['number']} {issue['title']}](<{issue['html_url']}>)"
@@ -263,7 +278,17 @@ def render_known_issues(issues, language):
         if fix:
             block += f"\n  {'Obejście' if language == 'pl' else 'Workaround'}: {fix}"
         blocks.append(block)
-    return chunk_lines(blocks)
+    reserve = len(title) + len(subtitle) + len(" (99/99)") + 3
+    bodies = chunk_lines(blocks, MAX_MESSAGE - reserve)
+    count = len(bodies)
+    return [f"{title}{f' ({i + 1}/{count})' if count > 1 else ''}\n{subtitle}\n\n{body}"
+            for i, body in enumerate(bodies)]
+
+
+def is_known_issues_message(content, language):
+    title = KNOWN_ISSUE_TITLES[language]
+    first = (content or "").split("\n", 1)[0]
+    return first == title or re.fullmatch(re.escape(title) + r" \(\d+/\d+\)", first) is not None
 
 
 # ---------------------------------------------------------------- Discord state
@@ -324,6 +349,20 @@ class Forums:
         discord("PATCH", f"/channels/{thread['id']}", body, write=True)
         thread["applied_tags"] = wanted
 
+    def history(self, channel_id, pages=10):
+        messages, before = [], ""
+        for _ in range(pages):
+            batch = discord("GET", f"/channels/{channel_id}/messages?limit=100{before}")
+            messages += batch
+            if len(batch) < 100:
+                break
+            before = f"&before={batch[-1]['id']}"
+        return messages
+
+    def bot_said(self, channel_id, content):
+        messages = discord("GET", f"/channels/{channel_id}/messages?limit=20")
+        return any(m["author"]["id"] == self.bot_id and m["content"] == content for m in messages)
+
     def bot_posted(self, thread):
         messages = discord("GET", f"/channels/{thread['id']}/messages?limit=50")
         # the starter message (same id as the thread) is the report itself, not a bot reply
@@ -347,7 +386,7 @@ def tracked_issues():
 
 
 def ensure_labels(names):
-    existing = {label["name"] for label in github("GET", f"/repos/{repo()}/labels?per_page=100")}
+    existing = {label["name"] for label in github_pages(f"/repos/{repo()}/labels?sort=name")}
     for name in sorted(set(names) - existing):
         color = "5865F2" if name == TRACKING_LABEL else "F1C40F" if name == "beta" else "BFD4F2"
         github("POST", f"/repos/{repo()}/labels", {"name": name, "color": color}, write=True)
@@ -359,15 +398,21 @@ def update_issue_state(issue, state):
     issue["body"] = body
 
 
-def record_then_say(issue, state, thread_id, content):
+def record_then_say(forums, issue, state, thread_id, content):
     """Save the new state before posting, so a failed save cannot cause a repeated message later.
-    If the post fails, the old state is restored and the next run tries again."""
+    If the post fails, the thread is checked for the message (the response may have been lost);
+    only when it is really missing is the old state restored for the next run to try again."""
     previous = read_state(issue["body"])
     update_issue_state(issue, state)
     try:
         say(thread_id, content)
     except Exception:
-        update_issue_state(issue, previous)
+        try:
+            delivered = forums.bot_said(thread_id, content)
+        except Exception:
+            delivered = False
+        if not delivered:
+            update_issue_state(issue, previous)
         raise
 
 
@@ -379,7 +424,7 @@ def template_guard(forums, thread):
         return
     names = forums.tag_names(thread)
     if not names & STATUS_TAGS and len(thread.get("applied_tags", [])) < MAX_APPLIED_TAGS:
-        print(f"[guard] {thread['name']}: tag New")
+        print(f"[guard] thread {thread['id']}: tag New")
         forums.set_status(thread, TAG_NEW)
     if TAG_CONFIRMED in names or forums.bot_posted(thread):
         return
@@ -389,7 +434,7 @@ def template_guard(forums, thread):
         return
     pl = {"version": "wersję aplikacji (np. 1.0.17)", "device": "model telefonu lub zegarka i wersję Androida/iOS"}
     en = {"version": "the app version (e.g. 1.0.17)", "device": "your phone or watch model and Android/iOS version"}
-    print(f"[guard] {thread['name']}: asking for {missing}")
+    print(f"[guard] thread {thread['id']}: asking for {missing}")
     say(thread["id"], localized(
         thread_language(names),
         f"Dzięki za zgłoszenie! Dopisz proszę {' oraz '.join(pl[m] for m in missing)}. To bardzo przyspiesza naprawę.",
@@ -421,7 +466,7 @@ def create_issue(forums, thread):
         print(f"::warning::thread {thread['id']}: {reason}; remove and re-apply the tag to publish")
         return
     if reason:
-        print(f"[issue] {thread['name']!r}: {reason}; asking staff to confirm again")
+        print(f"[issue] thread {thread['id']}: {reason}; asking staff to confirm again")
         forums.set_status(thread, TAG_NEW)
         say(thread["id"], localized(
             thread_language(names),
@@ -450,7 +495,7 @@ def create_issue(forums, thread):
         "<!-- discord-state: status:open -->",
     ])
     ensure_labels(labels)
-    print(f"[issue] creating from thread {thread['name']!r} labels={labels}")
+    print(f"[issue] creating from thread {thread['id']} labels={labels}")
     issue = github("POST", f"/repos/{repo()}/issues", {"title": title, "body": body, "labels": labels}, write=True)
     url = issue["html_url"] if issue else "<issue url>"
     say(thread["id"], localized(
@@ -465,8 +510,12 @@ def sync_status(forums, thread, issue):
     language = thread_language(names)
     state = read_state(issue["body"])
     current = "status:open" if issue["state"] == "open" else f"status:{issue.get('state_reason') or 'completed'}"
+    closure = closure_state(state, issue.get("closed_at") if issue["state"] == "closed" else None)
     if current in state:
+        if closure != state:  # reopened and closed again between two syncs
+            update_issue_state(issue, closure)
         return
+    state = closure
     previous = next((s for s in state if s.startswith("status:")), "status:open")
     url = issue["html_url"]
     new_state = (state - {previous}) | {current}
@@ -492,7 +541,7 @@ def sync_status(forums, thread, issue):
     else:
         update_issue_state(issue, new_state)
         return
-    record_then_say(issue, new_state, thread["id"], localized(language, *message))
+    record_then_say(forums, issue, new_state, thread["id"], localized(language, *message))
 
 
 def released_platforms(tag, successful_runs):
@@ -522,7 +571,7 @@ def tags_containing(sha):
 
 
 def closing_commit(issue):
-    events = github("GET", f"/repos/{repo()}/issues/{issue['number']}/events?per_page=100")
+    events = github_pages(f"/repos/{repo()}/issues/{issue['number']}/events?sort=created")
     closes = [e for e in events if e["event"] == "closed"]
     return closes[-1].get("commit_id") if closes else None
 
@@ -565,7 +614,7 @@ def notify_release(forums, thread, issue, tags):
     if not done:
         return
     print(f"[release] #{issue['number']} shipped in {lines_en}")
-    record_then_say(issue, state | done, thread["id"], localized(thread_language(names),
+    record_then_say(forums, issue, state | done, thread["id"], localized(thread_language(names),
         f"Poprawka jest już w wersji: {', '.join(lines_pl)}. Zaktualizuj aplikację i daj znać, czy problem zniknął.",
         f"The fix is now in: {', '.join(lines_en)}. Please update and let us know if it's gone."))
 
@@ -578,8 +627,8 @@ def sync_known_issues(forums):
         if not language or channel["type"] != 0:
             continue
         chunks = render_known_issues(issues, language)
-        mine = [m for m in discord("GET", f"/channels/{channel['id']}/messages?limit=100")
-                if m["author"]["id"] == forums.bot_id]
+        mine = [m for m in forums.history(channel["id"])
+                if m["author"]["id"] == forums.bot_id and is_known_issues_message(m["content"], language)]
         mine.sort(key=lambda m: int(m["id"]))
         for index, content in enumerate(chunks):
             message = {"content": content, "allowed_mentions": {"parse": []}, "flags": 4}
@@ -616,7 +665,7 @@ def main():
                 template_guard(forums, thread)
         except Exception as error:  # one broken thread must not stop the others
             failures += 1
-            print(f"::warning::thread {thread['id']} ({thread.get('name')}): {error}")
+            print(f"::warning::thread {thread['id']}: {error}")
     try:
         sync_known_issues(forums)
     except Exception as error:

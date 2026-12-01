@@ -41,6 +41,13 @@ class StateTest(unittest.TestCase):
     def test_missing_marker_is_added(self):
         self.assertEqual(sync.read_state(sync.write_state("text", {"status:open"})), {"status:open"})
 
+    def test_new_closure_restarts_release_notices(self):
+        state = {"status:completed", "closed:2026-01-01T00:00:00Z", "released:android"}
+        self.assertEqual(sync.closure_state(state, "2026-01-01T00:00:00Z"), state)
+        self.assertEqual(sync.closure_state(state, "2026-02-01T00:00:00Z"),
+                         {"status:completed", "closed:2026-02-01T00:00:00Z"})
+        self.assertEqual(sync.closure_state({"status:open"}, None), {"status:open"})
+
     def test_reopen_clears_release_notices(self):
         self.assertEqual(sync.reopened_state({"status:completed", "released:android"}), {"status:open"})
 
@@ -127,6 +134,12 @@ class KnownIssuesTest(unittest.TestCase):
         self.assertTrue(all(len(chunk) <= 2000 for chunk in chunks))
         joined = "\n".join(chunks)
         self.assertTrue(all(f"[#{n} " in joined for n in range(40)))
+        self.assertTrue(all(sync.is_known_issues_message(chunk, "both") for chunk in chunks))
+
+    def test_managed_messages_are_recognised(self):
+        self.assertTrue(sync.is_known_issues_message(sync.render_known_issues([], "pl")[0], "pl"))
+        self.assertTrue(sync.is_known_issues_message("# Known issues (2/3)\nx", "en"))
+        self.assertFalse(sync.is_known_issues_message("Welcome to the known issues channel", "en"))
 
 
 if __name__ == "__main__":
