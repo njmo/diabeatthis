@@ -52,6 +52,7 @@ jobs:
 
     permissions:
       actions: read
+      checks: read
       contents: write
 
     env:
@@ -356,7 +357,7 @@ jobs:
           stage=beta
           [[ "$GOOGLE_PLAY_TRACK" == production ]] && stage=production
           python3 .github/scripts/discord_notify.py release android "$RELEASE_VERSION" "$RELEASE_BUILD_NUMBER" \
-            "$RUNNER_TEMP/android-release-notes" --stage "$stage" --step "Announce Android release on Discord" "${links[@]}"
+            "$RUNNER_TEMP/android-release-notes" --stage "$stage" "${links[@]}"
 
       - name: Announce Wear OS release on Discord
         if: ${{ env.RELEASE_WEAR_TO_CLOSED_TEST == 'true' && env.GOOGLE_PLAY_RELEASE_STATUS != 'draft' }}
@@ -372,4 +373,4 @@ jobs:
           fi
           links+=(--link "https://play.google.com/store/apps/details?id=pl.diabeatthis.app")
           python3 .github/scripts/discord_notify.py release wear "$RELEASE_VERSION" "$((1000000 + RELEASE_BUILD_NUMBER))" \
-            "$RUNNER_TEMP/wear-release-notes" --stage beta --step "Announce Wear OS release on Discord" "${links[@]}"
+            "$RUNNER_TEMP/wear-release-notes" --stage beta "${links[@]}"

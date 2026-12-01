@@ -29,6 +29,7 @@ on:
 
 permissions:
   actions: read
+  checks: read
   contents: read
 
 jobs:
@@ -354,5 +355,4 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 .github/scripts/discord_notify.py release ios "$RELEASE_VERSION" "$BUILD_NUMBER" \
-            "$RUNNER_TEMP/ios-release-notes" --stage beta --step "Announce TestFlight build on Discord" \
-            --link "https://testflight.apple.com/join/tkaDcf9a"
+            "$RUNNER_TEMP/ios-release-notes" --stage beta --link "https://testflight.apple.com/join/tkaDcf9a"

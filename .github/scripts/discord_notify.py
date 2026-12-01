@@ -3,7 +3,8 @@
 Never fails the calling job: a missing webhook or a Discord error is reported and skipped.
 
   discord_notify.py release <android|wear|ios> <version> <build> <notes_dir> [--stage beta|production] [--link URL]...
-                    [--step "step name"]   (skip if this step already ran in an earlier attempt of the run)
+      A re-run attempt skips the webhooks that an earlier attempt of the same run already delivered to
+      (tracked with a notice annotation per webhook; needs GITHUB_TOKEN with actions: read, checks: read).
   discord_notify.py commits   (reads the push event from GITHUB_EVENT_PATH)
   discord_notify.py ci        (reads the workflow_run event from GITHUB_EVENT_PATH)
 
@@ -32,7 +33,7 @@ def post(content, ping=None, webhook_env="DISCORD_WEBHOOK"):
     url = os.environ.get(webhook_env, "").strip()
     if not url:
         print(f"{webhook_env} is not set; skipping Discord post")
-        return
+        return False
     if len(content) > MAX_MESSAGE:
         content = content[: MAX_MESSAGE - 1] + "…"
     body = {
@@ -49,35 +50,51 @@ def post(content, ping=None, webhook_env="DISCORD_WEBHOOK"):
     try:
         with urllib.request.urlopen(request, timeout=20):
             print("Posted to Discord")
+            return True
     except (urllib.error.URLError, TimeoutError) as error:
         detail = error.read().decode()[:300] if isinstance(error, urllib.error.HTTPError) else error
         print(f"::warning::Discord post failed: {detail}")
-
-
-def ran_in_earlier_attempt(step_name):
-    """True if a re-run's earlier attempt already ran this announce step, so roles are not pinged twice.
-    Needs GITHUB_TOKEN with actions: read; when it cannot tell, it returns False and the post goes out."""
-    attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1)
-    token = os.environ.get("GITHUB_TOKEN")
-    if attempt <= 1 or not token or not step_name:
         return False
+
+
+DELIVERED_TITLE = "Discord announcement delivered"
+
+
+def github_get(url):
+    request = urllib.request.Request(url, headers={
+        "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}", "Accept": "application/vnd.github+json",
+        "User-Agent": "diabeatthis-ci"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
+def delivered_in_earlier_attempts():
+    """Delivery keys announced by earlier attempts of this run (re-runs), read from their notice annotations.
+    When it cannot tell, it returns an empty set and the posts go out."""
+    attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1)
+    if attempt <= 1 or not os.environ.get("GITHUB_TOKEN"):
+        return set()
     api = f"{os.environ.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{os.environ['GITHUB_REPOSITORY']}"
-    for earlier in range(1, attempt):
-        request = urllib.request.Request(
-            f"{api}/actions/runs/{os.environ['GITHUB_RUN_ID']}/attempts/{earlier}/jobs?per_page=100",
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-                     "User-Agent": "diabeatthis-ci"})
-        try:
-            with urllib.request.urlopen(request, timeout=20) as response:
-                jobs = json.load(response)["jobs"]
-        except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as error:
-            print(f"::warning::could not check earlier attempts: {error}")
-            return False
-        for job in jobs:
-            for step in job.get("steps") or []:
-                if step.get("name") == step_name and step.get("conclusion") in ("success", "failure"):
-                    return True
-    return False
+    delivered = set()
+    try:
+        for earlier in range(1, attempt):
+            jobs = github_get(f"{api}/actions/runs/{os.environ['GITHUB_RUN_ID']}/attempts/{earlier}/jobs?per_page=100")
+            for job in jobs["jobs"]:
+                for note in github_get(f"{job['check_run_url']}/annotations?per_page=100"):
+                    if note.get("title") == DELIVERED_TITLE:
+                        delivered.add(note.get("message", "").strip())
+    except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as error:
+        print(f"::warning::could not check earlier attempts: {error}")
+    return delivered
+
+
+def announce(content, ping, webhook_env, key, delivered):
+    """Post one announcement unless an earlier attempt delivered it; record a successful delivery."""
+    if key in delivered:
+        print(f"{key}: already delivered in an earlier attempt; skipping")
+        return
+    if post(content, ping, webhook_env):
+        print(f"::notice title={DELIVERED_TITLE}::{key}")
 
 
 def release_message(platform, version, build, notes_dir, links, ping):
@@ -144,22 +161,22 @@ def main():
     release.add_argument("notes_dir")
     release.add_argument("--link", action="append", default=[])
     release.add_argument("--stage", choices=("beta", "production"), default="beta")
-    release.add_argument("--step", help="name of the calling workflow step, to skip re-runs")
     sub.add_parser("commits")
     sub.add_parser("ci")
     args = parser.parse_args()
 
     try:
         if args.command == "release":
-            if ran_in_earlier_attempt(args.step):
-                print("Already announced in an earlier attempt of this run; skipping")
-                return
             parts = (args.platform, args.version, args.build, args.notes_dir, args.link)
+            delivered = delivered_in_earlier_attempts()
+            key = f"{args.platform} {args.build}"
             if args.stage == "production":
-                post(release_message(*parts, RELEASE_UPDATES_ROLE), RELEASE_UPDATES_ROLE, "DISCORD_WEBHOOK_CHANGELOG")
+                announce(release_message(*parts, RELEASE_UPDATES_ROLE), RELEASE_UPDATES_ROLE,
+                         "DISCORD_WEBHOOK_CHANGELOG", f"{key} changelog", delivered)
             else:
-                post(release_message(*parts, None), None, "DISCORD_WEBHOOK_CHANGELOG")
-                post(release_message(*parts, BETA_UPDATES_ROLE), BETA_UPDATES_ROLE, "DISCORD_WEBHOOK_BETA")
+                announce(release_message(*parts, None), None, "DISCORD_WEBHOOK_CHANGELOG", f"{key} changelog", delivered)
+                announce(release_message(*parts, BETA_UPDATES_ROLE), BETA_UPDATES_ROLE,
+                         "DISCORD_WEBHOOK_BETA", f"{key} beta", delivered)
             return
         message = commits_message(event()) if args.command == "commits" else ci_message(event())
         if message:
