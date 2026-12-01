@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart' show FutureProvider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../../common/nutrition/confidence_level.dart';
@@ -10,7 +9,6 @@ import '../../../../core/domain/model/ingredient.dart' as domain;
 import '../../../../core/domain/model/portion.dart' as domain;
 import '../../../../core/drift/mappers/ingredient_drift_mapper.dart';
 import '../../../../core/drift/providers/database_provider.dart';
-import '../../application/create_ingredient_use_case.dart';
 import '../drafts/ingredient_draft.dart';
 import '../icons/ingredient_icon_provider.dart';
 import '../models/ingredient_photo_search_result.dart';
@@ -107,27 +105,21 @@ class IngredientPortionAmountDraftNotifier
   void setValue(double amount) => state = amount < 0 ? 0 : amount;
 }
 
-final insertIngredientProvider = FutureProvider.autoDispose
-    .family<domain.Ingredient, IngredientDraft>(
-      _insertIngredient,
-      dependencies: [createIngredientUseCaseProvider],
-    );
-
-Future<domain.Ingredient> _insertIngredient(
+/// Saves an ingredient inside the child's local meal or template transaction.
+@riverpod
+Future<domain.Ingredient> insertIngredient(
   Ref ref,
   IngredientDraft ingredient,
 ) async {
   final db = ref.watch(databaseProvider);
   final icons = ref.read(ingredientIconServiceProvider);
-  final saved = await ref
-      .read(createIngredientUseCaseProvider)
-      .call(
-        ingredient.copyWith(
-          iconAssetPath:
-              ingredient.iconAssetPath ??
-              icons.cached(ingredient.name, ingredient.brand),
-        ),
-      );
+  final saved = await db.createIngredient(
+    ingredient.copyWith(
+      iconAssetPath:
+          ingredient.iconAssetPath ??
+          icons.cached(ingredient.name, ingredient.brand),
+    ),
+  );
   if (saved.iconAssetPath == null && ref.mounted) {
     try {
       final currentIcons = ref.read(ingredientIconServiceProvider);
