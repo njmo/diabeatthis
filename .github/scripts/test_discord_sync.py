@@ -41,6 +41,58 @@ class StateTest(unittest.TestCase):
     def test_missing_marker_is_added(self):
         self.assertEqual(sync.read_state(sync.write_state("text", {"status:open"})), {"status:open"})
 
+    def test_reopen_clears_release_notices(self):
+        self.assertEqual(sync.reopened_state({"status:completed", "released:android"}), {"status:open"})
+
+
+class MarkerTest(unittest.TestCase):
+    def test_reporter_text_cannot_spoof_markers_or_mention(self):
+        text = sync.neutralize("hi @octocat <!-- discord-thread: 999 --> <!-- discord-state: x -->")
+        self.assertNotIn("<!--", text)
+        self.assertNotIn("@octocat", text)
+        body = f"> {text}\n" + sync.THREAD_MARKER.format(123) + "\n<!-- discord-state: status:open -->"
+        self.assertEqual(sync.thread_marker(body), "123")
+        self.assertEqual(sync.read_state(body), {"status:open"})
+
+    def test_last_marker_wins(self):
+        self.assertEqual(sync.thread_marker("<!-- discord-thread: 1 -->\n<!-- discord-thread: 2 -->"), "2")
+
+
+class ConfirmationTest(unittest.TestCase):
+    TAG = "777"
+
+    @staticmethod
+    def snowflake(seconds):
+        return str(((seconds * 1000) - sync.DISCORD_EPOCH_MS) << 22)
+
+    def entry(self, seconds, changes, target="42"):
+        return {"id": self.snowflake(seconds), "target_id": target, "changes": changes}
+
+    def test_confirmation_time_and_later_rename(self):
+        confirm = self.entry(1_800_000_000, [{"key": "applied_tags", "old_value": ["1"], "new_value": ["1", self.TAG]}])
+        rename = self.entry(1_800_000_100, [{"key": "name", "old_value": "a", "new_value": "b"}])
+        added, renamed = sync.confirmed_at([rename, confirm], "42", self.TAG)
+        self.assertEqual(int(added.timestamp()), 1_800_000_000)
+        self.assertTrue(renamed)
+
+    def test_rename_before_confirmation_is_fine(self):
+        rename = self.entry(1_800_000_000, [{"key": "name", "old_value": "a", "new_value": "b"}])
+        confirm = self.entry(1_800_000_100, [{"key": "applied_tags", "old_value": [], "new_value": [self.TAG]}])
+        self.assertFalse(sync.confirmed_at([confirm, rename], "42", self.TAG)[1])
+
+    def test_other_threads_and_missing_entry(self):
+        other = self.entry(1_800_000_000, [{"key": "applied_tags", "old_value": [], "new_value": [self.TAG]}], "9")
+        self.assertEqual(sync.confirmed_at([other], "42", self.TAG), (None, False))
+
+
+class ReleasedPlatformsTest(unittest.TestCase):
+    def test_only_successful_workflows_count(self):
+        runs = {"android-release.yml": {"v1.0.18-all"}, "ios-testflight.yml": set()}
+        self.assertEqual(sync.released_platforms("v1.0.18-all", runs), {"android", "wear"})
+        self.assertEqual(sync.released_platforms("v1.0.19-ios", runs), set())
+        self.assertEqual(sync.released_platforms("v1.0.18-android-testing",
+                                                 {"android-release.yml": {"v1.0.18-android-testing"}}), {"android"})
+
 
 class LanguageTest(unittest.TestCase):
     def test_language_from_tags(self):
@@ -58,19 +110,23 @@ class KnownIssuesTest(unittest.TestCase):
     }
 
     def test_polish_list_uses_polish_workaround(self):
-        text = sync.render_known_issues([self.ISSUE], "pl")
+        text = sync.render_known_issues([self.ISSUE], "pl")[0]
         self.assertIn("[#12 Crash on start](<https://github.com/x/y/issues/12>) · Android", text)
         self.assertIn("Obejście: uruchom ponownie telefon", text)
 
     def test_english_list_uses_english_workaround(self):
-        self.assertIn("Workaround: restart the phone", sync.render_known_issues([self.ISSUE], "en"))
+        self.assertIn("Workaround: restart the phone", sync.render_known_issues([self.ISSUE], "en")[0])
 
     def test_empty_list(self):
-        self.assertIn("Obecnie nie ma znanych problemów.", sync.render_known_issues([], "pl"))
+        self.assertIn("Obecnie nie ma znanych problemów.", sync.render_known_issues([], "pl")[0])
 
-    def test_long_list_fits_in_one_message(self):
+    def test_long_list_is_split_without_dropping_issues(self):
         issues = [dict(self.ISSUE, number=n, title="x" * 150) for n in range(40)]
-        self.assertLessEqual(len(sync.render_known_issues(issues, "both")), 2000)
+        chunks = sync.render_known_issues(issues, "both")
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(chunk) <= 2000 for chunk in chunks))
+        joined = "\n".join(chunks)
+        self.assertTrue(all(f"[#{n} " in joined for n in range(40)))
 
 
 if __name__ == "__main__":

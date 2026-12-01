@@ -7,16 +7,18 @@ state lives in hidden markers inside the GitHub issue body, so no database is ne
    device is missing, one bot reply asking for it.
 2. Thread -> issue: once staff applies the moderated "Confirmed" tag, the thread becomes a
    GitHub issue (labels from tags) and the thread gets the issue link. Staff review comes
-   first because the repository is public and reports may contain medical data.
+   first because the repository is public and reports may contain medical data, so a report
+   whose title or text changed after the tag was applied (per the audit log) loses the tag
+   and has to be confirmed again.
 3. Issue status -> thread: closing (fixed / duplicate / not planned) or reopening an issue
    updates the thread tags and tells the reporter.
-4. "Fixed in version X": when a release tag that contains the fix appears, the thread is told
-   which platform build has it.
-5. Known issues: open issues labelled known-issue are rendered into one bot message in each
+4. "Fixed in version X": when a release tag that contains the closing commit has a successful
+   release workflow run, the thread is told which platform build has it.
+5. Known issues: open issues labelled known-issue are rendered into bot messages in each
    known-issues channel, edited in place.
 
-Environment: DISCORD_BOT_TOKEN, GITHUB_TOKEN, GITHUB_REPOSITORY. Pass --dry-run to only print.
-Release tags are read with git, so run it from a checkout that has tags.
+Environment: DISCORD_BOT_TOKEN (bot needs View Audit Log), GITHUB_TOKEN, GITHUB_REPOSITORY.
+Pass --dry-run to only print. Release tags are read with git, so run it from a full checkout.
 """
 
 import argparse
@@ -68,7 +70,14 @@ DEVICE_RE = re.compile(
     re.I,
 )
 THREAD_MARKER = "<!-- discord-thread: {} -->"
+THREAD_RE = re.compile(r"<!-- discord-thread: (\d+) -->")
 STATE_RE = re.compile(r"<!-- discord-state: (.*?) -->")
+# release workflow file -> platforms a successful tag run ships
+RELEASE_WORKFLOWS = {"android-release.yml": {"android", "wear"}, "ios-testflight.yml": {"ios"}}
+DISCORD_EPOCH_MS = 1420070400000
+AUDIT_THREAD_UPDATE = 111
+AUDIT_PAGES = 10
+MAX_MESSAGE = 2000
 
 DRY_RUN = False
 
@@ -117,6 +126,18 @@ def say(thread_id, content):
             {"content": content, "allowed_mentions": {"parse": []}, "flags": 4}, write=True)
 
 
+def github_pages(path, limit=None):
+    """All items of a paginated GitHub list endpoint (path must already have a query string)."""
+    items, page = [], 1
+    while True:
+        batch = github("GET", f"{path}&per_page=100&page={page}")
+        batch = batch.get("workflow_runs", []) if isinstance(batch, dict) else batch
+        items += batch
+        if len(batch) < 100 or (limit and page >= limit):
+            return items
+        page += 1
+
+
 # ---------------------------------------------------------------- pure helpers (unit tested)
 
 def thread_language(tag_names):
@@ -154,14 +175,63 @@ def tag_version(tag):
     return tuple(int(part) for part in re.match(r"v(\d+)\.(\d+)\.(\d+)", tag).groups())
 
 
+def neutralize(text):
+    """Make reporter text inert in a GitHub issue: no hidden markers, no @mention notifications."""
+    return text.replace("<!--", "&lt;!--").replace("-->", "--&gt;").replace("@", "@\u200b")
+
+
+def thread_marker(body):
+    """Thread id from the bot-written marker (the last one; imported text is neutralized)."""
+    found = THREAD_RE.findall(body or "")
+    return found[-1] if found else None
+
+
 def read_state(body):
-    match = STATE_RE.search(body or "")
-    return set(filter(None, match.group(1).split(","))) if match else set()
+    found = STATE_RE.findall(body or "")
+    return set(filter(None, found[-1].split(","))) if found else set()
 
 
 def write_state(body, state):
-    marker = f"<!-- discord-state: {','.join(sorted(state))} -->"
-    return STATE_RE.sub(marker, body) if STATE_RE.search(body) else f"{body}\n{marker}"
+    body = STATE_RE.sub("", body or "").rstrip("\n")
+    return f"{body}\n<!-- discord-state: {','.join(sorted(state))} -->"
+
+
+def reopened_state(state):
+    """State after a reopen: release notices belong to the earlier fix, so they start over."""
+    return {s for s in state if not s.startswith(("status:", "released:"))} | {"status:open"}
+
+
+def snowflake_time(snowflake):
+    return datetime.fromtimestamp(((int(snowflake) >> 22) + DISCORD_EPOCH_MS) / 1000, timezone.utc)
+
+
+def confirmed_at(entries, thread_id, confirmed_tag):
+    """When the Confirmed tag was last added to a thread, and whether its title changed afterwards."""
+    added, renamed = None, []
+    for entry in entries:
+        if entry.get("target_id") != thread_id:
+            continue
+        when = snowflake_time(entry["id"])
+        for change in entry.get("changes") or []:
+            if change.get("key") == "applied_tags":
+                if confirmed_tag in (change.get("new_value") or []) and confirmed_tag not in (change.get("old_value") or []):
+                    added = max(added, when) if added else when
+            elif change.get("key") == "name":
+                renamed.append(when)
+    return added, any(added and when > added for when in renamed)
+
+
+def chunk_lines(lines, limit=MAX_MESSAGE):
+    """Split lines into messages of at most limit characters, keeping each issue's lines together."""
+    chunks, current = [], ""
+    for block in lines:
+        block = block if len(block) <= limit else block[: limit - 1] + "…"
+        candidate = f"{current}\n{block}" if current else block
+        if len(candidate) > limit:
+            chunks.append(current)
+            candidate = block
+        current = candidate
+    return chunks + [current] if current else chunks
 
 
 def workaround(body, language):
@@ -182,19 +252,18 @@ def render_known_issues(issues, language):
     if not issues:
         empty = {"pl": "Obecnie nie ma znanych problemów.", "en": "There are no known issues right now.",
                  "both": "Brak znanych problemów / No known issues right now."}[language]
-        return f"{header}\n\n{empty}"
-    lines = [header, ""]
+        return [f"{header}\n\n{empty}"]
+    blocks = [f"{header}\n"]
     for issue in issues:
         platforms = [LABEL_PLATFORMS[label["name"]] for label in issue["labels"] if label["name"] in LABEL_PLATFORMS]
-        line = f"• [#{issue['number']} {issue['title']}](<{issue['html_url']}>)"
+        block = f"• [#{issue['number']} {issue['title']}](<{issue['html_url']}>)"
         if platforms:
-            line += f" · {', '.join(platforms)}"
-        lines.append(line)
+            block += f" · {', '.join(platforms)}"
         fix = workaround(issue.get("body"), "pl" if language == "pl" else "en")
         if fix:
-            lines.append(f"  {'Obejście' if language == 'pl' else 'Workaround'}: {fix}")
-    text = "\n".join(lines)
-    return text if len(text) <= 2000 else text[:1990].rsplit("\n", 1)[0] + "\n…"
+            block += f"\n  {'Obejście' if language == 'pl' else 'Workaround'}: {fix}"
+        blocks.append(block)
+    return chunk_lines(blocks)
 
 
 # ---------------------------------------------------------------- Discord state
@@ -214,10 +283,29 @@ class Forums:
             if thread.get("parent_id") in self.forums:
                 found[thread["id"]] = thread
         for forum_id in self.forums:
-            archived = discord("GET", f"/channels/{forum_id}/threads/archived/public?limit=50")
-            for thread in archived["threads"]:
-                found.setdefault(thread["id"], thread)
+            before = ""
+            while True:
+                archived = discord("GET", f"/channels/{forum_id}/threads/archived/public?limit=100{before}")
+                for thread in archived["threads"]:
+                    found.setdefault(thread["id"], thread)
+                if not archived.get("has_more") or not archived["threads"]:
+                    break
+                oldest = min(t["thread_metadata"]["archive_timestamp"] for t in archived["threads"])
+                before = "&before=" + urllib.parse.quote(oldest)
         return list(found.values())
+
+    def audit_entries(self):
+        """Recent thread-update audit log entries (tag and title changes), fetched once per run."""
+        if getattr(self, "_audit", None) is None:
+            entries, before = [], ""
+            for _ in range(AUDIT_PAGES):
+                page = discord("GET", f"/guilds/{GUILD}/audit-logs?action_type={AUDIT_THREAD_UPDATE}&limit=100{before}")
+                entries += page["audit_log_entries"]
+                if len(page["audit_log_entries"]) < 100:
+                    break
+                before = f"&before={page['audit_log_entries'][-1]['id']}"
+            self._audit = entries
+        return self._audit
 
     def tag_names(self, thread):
         return {self.tags[thread["parent_id"]].get(tid) for tid in thread.get("applied_tags", [])} - {None}
@@ -249,16 +337,13 @@ def thread_link(thread_id):
 # ---------------------------------------------------------------- GitHub state
 
 def tracked_issues():
-    issues, page = {}, 1
-    while True:
-        batch = github("GET", f"/repos/{repo()}/issues?labels={TRACKING_LABEL}&state=all&per_page=100&page={page}")
-        for issue in batch:
-            match = re.search(r"<!-- discord-thread: (\d+) -->", issue.get("body") or "")
-            if match and "pull_request" not in issue:
-                issues[match.group(1)] = issue
-        if len(batch) < 100:
-            return issues
-        page += 1
+    """Issues linked to a thread, found by marker so removing the discord label cannot unlink them."""
+    issues = {}
+    for issue in github_pages(f"/repos/{repo()}/issues?state=all&sort=created&direction=asc"):
+        thread_id = thread_marker(issue.get("body"))
+        if thread_id and "pull_request" not in issue:
+            issues.setdefault(thread_id, issue)  # the oldest issue wins if a thread was ever linked twice
+    return issues
 
 
 def ensure_labels(names):
@@ -272,6 +357,18 @@ def update_issue_state(issue, state):
     body = write_state(issue["body"], state)
     github("PATCH", f"/repos/{repo()}/issues/{issue['number']}", {"body": body}, write=True)
     issue["body"] = body
+
+
+def record_then_say(issue, state, thread_id, content):
+    """Save the new state before posting, so a failed save cannot cause a repeated message later.
+    If the post fails, the old state is restored and the next run tries again."""
+    previous = read_state(issue["body"])
+    update_issue_state(issue, state)
+    try:
+        say(thread_id, content)
+    except Exception:
+        update_issue_state(issue, previous)
+        raise
 
 
 # ---------------------------------------------------------------- steps
@@ -300,17 +397,46 @@ def template_guard(forums, thread):
     ))
 
 
+def changed_since_confirmed(forums, thread, starter):
+    """None if the report is unchanged since staff confirmed it, otherwise the reason it needs a new review."""
+    confirmed_tag = forums.tag_ids[thread["parent_id"]][TAG_CONFIRMED]
+    added, renamed = confirmed_at(forums.audit_entries(), thread["id"], confirmed_tag)
+    if not added:
+        return "no audit log entry for the Confirmed tag"
+    edited = starter.get("edited_timestamp")
+    if edited and datetime.fromisoformat(edited) > added:
+        return "text edited after confirmation"
+    if renamed:
+        return "title changed after confirmation"
+    return None
+
+
 def create_issue(forums, thread):
     names = forums.tag_names(thread)
     forum = forums.forums[thread["parent_id"]]["name"]
     starter = discord("GET", f"/channels/{thread['id']}/messages/{thread['id']}")
+    reason = changed_since_confirmed(forums, thread, starter)
+    if reason == "no audit log entry for the Confirmed tag":
+        # fail closed: without proof of when staff reviewed it, nothing is published
+        print(f"::warning::thread {thread['id']}: {reason}; remove and re-apply the tag to publish")
+        return
+    if reason:
+        print(f"[issue] {thread['name']!r}: {reason}; asking staff to confirm again")
+        forums.set_status(thread, TAG_NEW)
+        say(thread["id"], localized(
+            thread_language(names),
+            "Zgłoszenie zmieniło się po potwierdzeniu, więc zespół sprawdzi je jeszcze raz przed publikacją.",
+            "The report changed after it was confirmed, so the team will review it again before publishing.",
+        ))
+        return
     labels = [TRACKING_LABEL, "bug"] + [TAG_LABELS[n] for n in sorted(names) if n in TAG_LABELS]
     if BUG_FORUMS[forum]:
         labels.append("beta")
-    content = starter.get("content", "").strip() or "_(brak treści / no text)_"
+    content = neutralize(starter.get("content", "").strip()) or "_(brak treści / no text)_"
+    title = neutralize(thread["name"])
     attachments = starter.get("attachments", [])
     body = "\n".join([
-        f"**Zgłoszenie z Discorda / Reported on Discord:** [{forum} → {thread['name']}]({thread_link(thread['id'])})",
+        f"**Zgłoszenie z Discorda / Reported on Discord:** [{forum} → {title}]({thread_link(thread['id'])})",
         f"**Tagi / Tags:** {', '.join(sorted(names)) or '—'}",
         "",
         "---",
@@ -325,7 +451,7 @@ def create_issue(forums, thread):
     ])
     ensure_labels(labels)
     print(f"[issue] creating from thread {thread['name']!r} labels={labels}")
-    issue = github("POST", f"/repos/{repo()}/issues", {"title": thread["name"], "body": body, "labels": labels}, write=True)
+    issue = github("POST", f"/repos/{repo()}/issues", {"title": title, "body": body, "labels": labels}, write=True)
     url = issue["html_url"] if issue else "<issue url>"
     say(thread["id"], localized(
         thread_language(names),
@@ -343,32 +469,51 @@ def sync_status(forums, thread, issue):
         return
     previous = next((s for s in state if s.startswith("status:")), "status:open")
     url = issue["html_url"]
+    new_state = (state - {previous}) | {current}
     print(f"[status] #{issue['number']} {previous} -> {current}")
     if current == "status:completed":
         forums.set_status(thread, TAG_FIXED)
-        say(thread["id"], localized(language,
-            f"Naprawione w kodzie (<{url}>). Dam znać, w której wersji pojawi się poprawka.",
-            f"Fixed in code (<{url}>). I'll post which build ships the fix."))
+        if closing_commit(issue):
+            message = (f"Naprawione w kodzie (<{url}>). Dam znać, w której wersji pojawi się poprawka.",
+                       f"Fixed in code (<{url}>). I'll post which build ships the fix.")
+        else:
+            message = (f"Oznaczone jako naprawione: <{url}>.", f"Marked as fixed: <{url}>.")
     elif current == "status:duplicate":
         forums.set_status(thread, TAG_DUPLICATE)
-        say(thread["id"], localized(language, f"Oznaczone jako duplikat: <{url}>.", f"Marked as a duplicate: <{url}>."))
+        message = (f"Oznaczone jako duplikat: <{url}>.", f"Marked as a duplicate: <{url}>.")
     elif current == "status:not_planned":
         forums.set_status(thread, None)
-        say(thread["id"], localized(language,
-            f"Zamknięte bez zmian w kodzie: <{url}>. Szczegóły w issue.",
-            f"Closed without a code change: <{url}>. See the issue for details."))
+        message = (f"Zamknięte bez zmian w kodzie: <{url}>. Szczegóły w issue.",
+                   f"Closed without a code change: <{url}>. See the issue for details.")
     elif current == "status:open" and previous != "status:open":
         forums.set_status(thread, TAG_CONFIRMED)
-        say(thread["id"], localized(language, f"Zgłoszenie otwarte ponownie: <{url}>.", f"Reopened: <{url}>."))
-    update_issue_state(issue, (state - {previous}) | {current})
+        new_state = reopened_state(state)
+        message = (f"Zgłoszenie otwarte ponownie: <{url}>.", f"Reopened: <{url}>.")
+    else:
+        update_issue_state(issue, new_state)
+        return
+    record_then_say(issue, new_state, thread["id"], localized(language, *message))
+
+
+def released_platforms(tag, successful_runs):
+    """Platforms a tag actually shipped to: its suffix's platforms whose release workflow succeeded."""
+    shipped = set()
+    for workflow, platforms in RELEASE_WORKFLOWS.items():
+        if tag in successful_runs.get(workflow, set()):
+            shipped |= platforms
+    return tag_platforms(tag) & shipped
 
 
 def release_tags():
-    """[(tag, created_unix)] for release tags that reach testers, oldest version first."""
-    out = subprocess.run(["git", "for-each-ref", "--format=%(refname:short) %(creatordate:unix)", "refs/tags/v*"],
-                         capture_output=True, text=True, check=True).stdout
-    tags = [(name, int(ts)) for name, ts in (line.split() for line in out.splitlines()) if tag_platforms(name)]
-    return sorted(tags, key=lambda item: (tag_version(item[0]), item[1]))
+    """[(tag, platforms)] for release tags whose release workflow succeeded, oldest version first."""
+    out = subprocess.run(["git", "tag", "--list", "v*"], capture_output=True, text=True, check=True).stdout
+    successful = {
+        workflow: {run["head_branch"] for run in github_pages(
+            f"/repos/{repo()}/actions/workflows/{workflow}/runs?event=push&status=success", limit=5)}
+        for workflow in RELEASE_WORKFLOWS
+    }
+    tags = [(tag, released_platforms(tag, successful)) for tag in out.split()]
+    return sorted(((tag, platforms) for tag, platforms in tags if platforms), key=lambda item: tag_version(item[0]))
 
 
 def tags_containing(sha):
@@ -392,15 +537,17 @@ def notify_release(forums, thread, issue, tags):
     if not pending:
         return
     sha = closing_commit(issue)
-    containing = tags_containing(sha) if sha else None
-    closed_at = datetime.fromisoformat(issue["closed_at"].replace("Z", "+00:00")).timestamp()
+    if not sha:
+        return  # closed by hand: no commit to look for in releases
+    containing = tags_containing(sha)
+    if containing is None:
+        print(f"::warning::#{issue['number']}: closing commit {sha[:7]} is not in this checkout")
+        return
     shipped = {}
-    for tag, created in tags:
-        included = tag in containing if containing is not None else created >= closed_at
-        if not included:
-            continue
-        for platform in tag_platforms(tag):
-            shipped.setdefault(platform, tag)
+    for tag, platforms in tags:
+        if tag in containing:
+            for platform in platforms:
+                shipped.setdefault(platform, tag)
     lines_pl, lines_en, done = [], [], set()
     for platform in sorted(pending):
         if platform == "any":
@@ -418,33 +565,32 @@ def notify_release(forums, thread, issue, tags):
     if not done:
         return
     print(f"[release] #{issue['number']} shipped in {lines_en}")
-    say(thread["id"], localized(thread_language(names),
+    record_then_say(issue, state | done, thread["id"], localized(thread_language(names),
         f"Poprawka jest już w wersji: {', '.join(lines_pl)}. Zaktualizuj aplikację i daj znać, czy problem zniknął.",
         f"The fix is now in: {', '.join(lines_en)}. Please update and let us know if it's gone."))
-    update_issue_state(issue, state | done)
 
 
 def sync_known_issues(forums):
-    issues = github("GET", f"/repos/{repo()}/issues?labels={KNOWN_ISSUE_LABEL}&state=open&per_page=50")
+    issues = github_pages(f"/repos/{repo()}/issues?labels={KNOWN_ISSUE_LABEL}&state=open")
     issues = sorted((i for i in issues if "pull_request" not in i), key=lambda i: i["number"])
     for channel in forums.channels:
         language = KNOWN_ISSUE_CHANNELS.get(channel["name"])
         if not language or channel["type"] != 0:
             continue
-        content = render_known_issues(issues, language)
-        mine = [m for m in discord("GET", f"/channels/{channel['id']}/messages?limit=50")
+        chunks = render_known_issues(issues, language)
+        mine = [m for m in discord("GET", f"/channels/{channel['id']}/messages?limit=100")
                 if m["author"]["id"] == forums.bot_id]
         mine.sort(key=lambda m: int(m["id"]))
-        if not mine:
-            print(f"[known] posting list in {channel['name']}")
-            discord("POST", f"/channels/{channel['id']}/messages",
-                    {"content": content, "allowed_mentions": {"parse": []}, "flags": 4}, write=True)
-            continue
-        if mine[0]["content"] != content:
-            print(f"[known] updating list in {channel['name']}")
-            discord("PATCH", f"/channels/{channel['id']}/messages/{mine[0]['id']}", {"content": content, "flags": 4},
-                    write=True)
-        for extra in mine[1:]:
+        for index, content in enumerate(chunks):
+            message = {"content": content, "allowed_mentions": {"parse": []}, "flags": 4}
+            if index < len(mine):
+                if mine[index]["content"] != content:
+                    print(f"[known] updating list part {index + 1} in {channel['name']}")
+                    discord("PATCH", f"/channels/{channel['id']}/messages/{mine[index]['id']}", message, write=True)
+            else:
+                print(f"[known] posting list part {index + 1} in {channel['name']}")
+                discord("POST", f"/channels/{channel['id']}/messages", message, write=True)
+        for extra in mine[len(chunks):]:
             discord("DELETE", f"/channels/{channel['id']}/messages/{extra['id']}", write=True)
 
 
