@@ -123,14 +123,15 @@ def event():
 
 
 def commits_message(payload):
-    commits = [c for c in payload.get("commits", []) if c.get("distinct", True)]
+    # every commit counts: commits fast-forwarded from an already pushed branch are not "distinct"
+    commits = payload.get("commits", [])
     if not commits:
         return None
     branch = payload["ref"].removeprefix("refs/heads/")
     noun = "commit" if len(commits) == 1 else "commits"
     lines = [f"**{len(commits)} new {noun} on `{branch}`** · <{payload['compare']}>"]
     for commit in commits[:MAX_COMMITS]:
-        title = commit["message"].splitlines()[0]
+        title = next(iter((commit.get("message") or "").splitlines()), "") or "(no message)"
         author = commit.get("author", {}).get("username") or commit.get("author", {}).get("name", "?")
         lines.append(f"[`{commit['id'][:7]}`](<{commit['url']}>) {title} — {author}")
     if len(commits) > MAX_COMMITS:
