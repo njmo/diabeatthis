@@ -5,7 +5,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../app/router/app_router.dart';
 import '../../../common/auth/google_authentication_providers.dart';
@@ -15,17 +14,23 @@ import '../../../common/family_sync/presentation/family_record_page.dart';
 import '../../../common/l10n/language.dart';
 import '../../../common/meal_advisor/presentation/remote/meal_decision_answered_status.dart';
 import '../../../core/data_sources/firestore/firestore_family_entry_paths.dart';
-import '../../family_chat/presentation/family_treatment_text.dart';
+import '../../../core/drift/providers/database_provider.dart';
 import '../data/family_request_database_provider.dart';
+import '../data/has_local_published_ingredient.dart';
 import '../domain/family_request.dart';
 import 'family_request_form.dart';
 import 'meal_decision_request_response.dart';
+import 'treatment_request_summary.dart';
 
 final _familyRequestProvider = StreamProvider.autoDispose
     .family<FamilyRequest?, FamilyRequestAddress>((ref, address) {
       final database = ref.watch(familyRequestDatabaseProvider);
       return database?.watch(address) ?? Stream.value(null);
     });
+
+bool _isRecipient(WidgetRef ref, FamilyRequest request) =>
+    ref.watch(googleAccountProvider).asData?.value?.uid ==
+    request.recipient.uid;
 
 class FamilyRequestCard extends ConsumerWidget {
   const FamilyRequestCard({
@@ -46,26 +51,28 @@ class FamilyRequestCard extends ConsumerWidget {
           ? Text(context.lang.familyChatDisabledOrNotConnected)
           : _FamilyRequestContent(
               request: value,
+              isRecipient: _isRecipient(ref, value),
               onOpenMeal: value.details is MealDecisionRequestDetails
                   ? () => unawaited(_openMeal(context, ref, value))
                   : null,
-              onOpen:
-                  value.details is TreatmentRequestDetails &&
-                      const {
-                        FamilyRequestStatus.pending,
-                        FamilyRequestStatus.processing,
-                      }.contains(value.statusAt(DateTime.now())) &&
-                      onOpenTreatment != null
-                  ? onOpenTreatment
-                  : () => showFamilyRequestForm<void>(
-                      context,
-                      builder: (_) => SafeArea(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: _FamilyRequestDetails(address: address),
-                        ),
-                      ),
-                    ),
+              onRespond: onOpenTreatment,
+              onOpenIngredient: switch (value.details) {
+                TreatmentRequestDetails(
+                  ingredientMirrorId: final String mirrorId,
+                ) =>
+                  () =>
+                      unawaited(_openIngredient(context, ref, value, mirrorId)),
+                _ => null,
+              },
+              onOpen: () => showFamilyRequestForm<void>(
+                context,
+                builder: (_) => SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: _FamilyRequestDetails(address: address),
+                  ),
+                ),
+              ),
             ),
       loading: () => Text(context.lang.commonLoading),
       error: (_, _) => TextButton(
@@ -141,17 +148,8 @@ class _FamilyRequestDetails extends ConsumerWidget {
               children: [
                 _FamilyRequestContent(
                   request: value,
-                  showTreatmentDetails: true,
+                  isRecipient: _isRecipient(ref, value),
                 ),
-                if (value.details case TreatmentRequestDetails(
-                  ingredientMirrorId: final String mirrorId,
-                ))
-                  TextButton.icon(
-                    onPressed: () =>
-                        _openIngredient(context, ref, value, mirrorId),
-                    icon: const Icon(Icons.open_in_new),
-                    label: Text(context.lang.ingredientDetailsTitle),
-                  ),
                 if (canRespond && database != null)
                   MealDecisionRequestResponse(
                     address: address,
@@ -167,73 +165,116 @@ class _FamilyRequestDetails extends ConsumerWidget {
           child: Text(context.lang.commonRetry),
         ),
       );
+}
 
-  Future<void> _openIngredient(
-    BuildContext context,
-    WidgetRef ref,
-    FamilyRequest request,
-    String mirrorId,
-  ) async {
-    final firestore = ref.read(familyFirestoreProvider);
-    final uid = ref.read(googleAccountProvider).asData?.value?.uid;
-    if (firestore == null || uid == null) return;
-    final container = ProviderScope.containerOf(context, listen: false);
+Future<void> _openIngredient(
+  BuildContext context,
+  WidgetRef ref,
+  FamilyRequest request,
+  String mirrorId,
+) async {
+  final firestore = ref.read(familyFirestoreProvider);
+  final uid = ref.read(googleAccountProvider).asData?.value?.uid;
+  if (firestore == null || uid == null) return;
+  final container = ProviderScope.containerOf(context, listen: false);
+  try {
+    final record = (await familyEntries(
+      firestore,
+      request.address.familyId,
+      'ingredients',
+    ).doc(mirrorId).get(const GetOptions(source: Source.server))).data();
+    if (!context.mounted ||
+        container.read(googleAccountProvider).asData?.value?.uid != uid) {
+      return;
+    }
+    final id = int.tryParse('${record?['id']}');
+    if (id == null || record?['deleted'] == true) {
+      throw StateError('Ingredient unavailable');
+    }
+    if (uid == request.recipient.uid) {
+      final available = await hasLocalPublishedIngredient(
+        container.read(databaseProvider),
+        ownerUid: uid,
+        sourceId: record?['sourceId'],
+        id: id,
+      );
+      if (!context.mounted) return;
+      if (!available) throw StateError('Ingredient unavailable');
+      await context.router.push(IngredientRoute(ingredientId: id));
+      return;
+    }
+    final subscription = container.listen(
+      familyIngredientDetailSessionProvider((uid: uid, ingredientId: id)),
+      (_, _) {},
+    );
     try {
-      final record = (await familyEntries(
-        firestore,
-        address.familyId,
-        'ingredients',
-      ).doc(mirrorId).get(const GetOptions(source: Source.server))).data();
-      if (!context.mounted ||
-          container.read(googleAccountProvider).asData?.value?.uid != uid) {
-        return;
-      }
-      final id = int.tryParse('${record?['id']}');
-      if (id == null || record?['deleted'] == true) {
+      final family = subscription.read();
+      await family.refreshAndWait();
+      if (!context.mounted) return;
+      if (family.owner != request.recipient.uid ||
+          family.rows['ingredients/$id']?['mirrorId'] != mirrorId) {
         throw StateError('Ingredient unavailable');
       }
-      if (uid == request.recipient.uid) {
-        await context.router.push(IngredientRoute(ingredientId: id));
-        return;
-      }
-      final subscription = container.listen(
-        familyIngredientDetailSessionProvider((uid: uid, ingredientId: id)),
-        (_, _) {},
+      await FamilyRecordPage.open(context, family, 'ingredients', id);
+    } finally {
+      subscription.close();
+    }
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.lang.treatmentRequestIngredientFailed)),
       );
-      try {
-        final family = subscription.read();
-        await family.refreshAndWait();
-        if (!context.mounted) return;
-        if (family.owner != request.recipient.uid ||
-            family.rows['ingredients/$id']?['mirrorId'] != mirrorId) {
-          throw StateError('Ingredient unavailable');
-        }
-        await FamilyRecordPage.open(context, family, 'ingredients', id);
-      } finally {
-        subscription.close();
-      }
-    } catch (_) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.lang.familyChatLoadFoodsFailed)),
-        );
-      }
     }
   }
 }
 
-class _FamilyRequestContent extends HookWidget {
+class _FamilyRequestContent extends StatelessWidget {
   const _FamilyRequestContent({
     required this.request,
+    required this.isRecipient,
     this.onOpen,
     this.onOpenMeal,
-    this.showTreatmentDetails = false,
+    this.onRespond,
+    this.onOpenIngredient,
   });
 
   final FamilyRequest request;
+  final bool isRecipient;
   final VoidCallback? onOpen;
   final VoidCallback? onOpenMeal;
-  final bool showTreatmentDetails;
+  final VoidCallback? onRespond;
+  final VoidCallback? onOpenIngredient;
+
+  @override
+  Widget build(BuildContext context) => switch (request.details) {
+    final TreatmentRequestDetails treatment => TreatmentRequestSummary(
+      request: request,
+      treatment: treatment,
+      isRecipient: isRecipient,
+      onRespond: onRespond,
+      onOpenIngredient: onOpenIngredient,
+    ),
+    final MealDecisionRequestDetails meal => _MealDecisionContent(
+      request: request,
+      meal: meal,
+      onOpen: onOpen,
+      onOpenMeal: onOpenMeal,
+    ),
+  };
+}
+
+class _MealDecisionContent extends HookWidget {
+  const _MealDecisionContent({
+    required this.request,
+    required this.meal,
+    this.onOpen,
+    this.onOpenMeal,
+  });
+
+  final FamilyRequest request;
+  final MealDecisionRequestDetails meal;
+  final VoidCallback? onOpen;
+  final VoidCallback? onOpenMeal;
 
   @override
   Widget build(BuildContext context) {
@@ -247,126 +288,49 @@ class _FamilyRequestContent extends HookWidget {
     }, [request.expiresAt, request.status]);
     final status = request.statusAt(DateTime.now());
     final lang = context.lang;
-    final (title, summary) = switch (request.details) {
-      TreatmentRequestDetails value => (
-        lang.familyChatLowTreatmentLabel,
-        value.foodName,
-      ),
-      MealDecisionRequestDetails value => (
-        lang.mealDecisionNotificationTitle,
-        value.mealName,
-      ),
-    };
     final statusText = switch (status) {
       FamilyRequestStatus.pending =>
-        showTreatmentDetails
+        onOpen == null
             ? lang.familyPlanAwaitingConfirmation
             : lang.familyChatOpenTreatmentRequest,
       FamilyRequestStatus.processing => lang.commonLoading,
       FamilyRequestStatus.confirmed => lang.familyChatTreatmentAnswerAte,
-      FamilyRequestStatus.rejected =>
-        request.details is TreatmentRequestDetails
-            ? lang.familyChatTreatmentAnswerFeelsWell
-            : lang.mealDecisionRemoteDeclined,
+      FamilyRequestStatus.rejected => lang.mealDecisionRemoteDeclined,
       FamilyRequestStatus.answered => lang.mealDecisionStatusAnswered,
       FamilyRequestStatus.accepted => lang.mealDecisionRemoteAccepted,
       FamilyRequestStatus.expired => lang.familyChatTreatmentExpired,
     };
-    final quantity = request.result;
-    final treatment = request.details is TreatmentRequestDetails
-        ? request.details as TreatmentRequestDetails
-        : null;
-    final treatmentAnswered =
-        treatment != null &&
-        (status == FamilyRequestStatus.confirmed ||
-            status == FamilyRequestStatus.rejected);
-    final theme = Theme.of(context);
-    final outcomeColor = status == FamilyRequestStatus.confirmed
-        ? (theme.brightness == Brightness.dark
-              ? Colors.green.shade300
-              : Colors.green.shade800)
-        : theme.colorScheme.primary;
+    final result = request.result;
     final decision =
-        quantity is MealDecisionRequestResult &&
+        result is MealDecisionRequestResult &&
             (status == FamilyRequestStatus.answered ||
                 status == FamilyRequestStatus.accepted)
-        ? quantity
+        ? result
         : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(title, style: Theme.of(context).textTheme.titleSmall),
-        if (summary.isNotEmpty && !(treatment != null && showTreatmentDetails))
+        Text(
+          lang.mealDecisionNotificationTitle,
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        if (meal.mealName.isNotEmpty)
           if (onOpenMeal == null)
-            Text(summary)
+            Text(meal.mealName)
           else
-            TextButton(onPressed: onOpenMeal, child: Text(summary)),
+            TextButton(onPressed: onOpenMeal, child: Text(meal.mealName)),
         if (decision != null)
           MealDecisionAnsweredStatus(
             answer: decision.answer,
             minutes: decision.minutes ?? 0,
             message: decision.message,
             isAccepted: status == FamilyRequestStatus.accepted,
-          ),
-        if (treatment != null && showTreatmentDetails)
-          Text(
-            familyTreatmentText(
-              lang,
-              product: treatment.foodName,
-              quantity: treatment.quantity,
-              unit: treatment.unit,
-              carbs: treatment.carbohydrates,
-            ),
-          ),
-        if (treatmentAnswered)
-          Container(
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: outcomeColor.withValues(alpha: .10),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: outcomeColor.withValues(alpha: .35)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  status == FamilyRequestStatus.confirmed
-                      ? Icons.check_circle_outline
-                      : Icons.sentiment_satisfied_alt_outlined,
-                  size: 18,
-                  color: outcomeColor,
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    [
-                      statusText,
-                      if (status == FamilyRequestStatus.rejected)
-                        lang.familyChatTreatmentNotRecorded,
-                      if (quantity is TreatmentRequestResult)
-                        '${NumberFormat.decimalPattern(lang.localeName).format(quantity.quantity)} '
-                            '${familyTreatmentUnitLabel(treatment.unit, lang)}',
-                    ].join('\n'),
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: outcomeColor,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (decision == null && !treatmentAnswered)
-          if (onOpen != null)
-            TextButton(onPressed: onOpen, child: Text(statusText))
-          else
-            Text(statusText),
-        if (treatmentAnswered && onOpen != null)
-          TextButton(
-            onPressed: onOpen,
-            child: Text(lang.familyChatOpenTreatmentRequest),
-          ),
+          )
+        else if (onOpen != null)
+          TextButton(onPressed: onOpen, child: Text(statusText))
+        else
+          Text(statusText),
       ],
     );
   }
