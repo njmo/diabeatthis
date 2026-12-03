@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../../common/l10n/language.dart';
+import '../../../../../common/widgets/meal_progress/meal_treatment_surplus_warning.dart';
 import '../../../../../common/widgets/summary_detail_card.dart';
 import '../../../data/domain/use_cases/load_meal_progress_history_use_case.dart';
 import '../../controllers/meal_application_review_controller.dart';
@@ -42,6 +43,12 @@ class MealApplicationContext extends StatelessWidget {
           const SizedBox(height: 16),
         ],
         MealCompletionChoiceCard(decision: details.meal.completionDecision),
+        if (details.meal.skippedExtendedCarbs case final int grams) ...[
+          MealTreatmentSurplusWarning(
+            message: context.lang.mealSkippedExtendedCarbs(grams),
+          ),
+          const SizedBox(height: 16),
+        ],
         // Proposal and outcome can only be compared once the meal is eaten.
         if (details.meal.isEaten) ...[
           MealApplicationDifferences(state: state),

@@ -36,6 +36,7 @@ import '../../../dashboard/presentation/utils/show_meal_status_dialog.dart';
 import '../../data/domain/use_cases/continue_meal_without_bolus_link.dart';
 import '../../data/providers/meal_activation_guard_provider.dart';
 import '../../data/providers/meal_add_on_bolus_context_provider.dart';
+import '../utils/finish_meal_without_extended_carbs.dart';
 import '../utils/start_eating_without_extended_carbs.dart';
 import 'meal_details/meal_detail_formatters.dart';
 import 'meal_progress/active_meal_add_on_bolus_action.dart';
@@ -71,9 +72,6 @@ class MealListToday extends ConsumerWidget {
         activeMeals.any((meal) => meal.status == 'waiting-for-bolus')
         ? ref.watch(mealCalculatorEntriesProvider).value
         : null;
-    bool calculatorEntryRecorded(domain.Meal meal) =>
-        meal.status == 'waiting-for-bolus' &&
-        calculatorEntries?.contains(meal.id) == true;
     final insulinFormat = NumberFormat.decimalPattern(lang.localeName)
       ..maximumFractionDigits = 3;
     final bolusWarnings = {
@@ -114,6 +112,24 @@ class MealListToday extends ConsumerWidget {
             .asData
             ?.value,
     };
+
+    /// eCarbs still to enter after eating while the carbs are covered.
+    int? pendingExtendedCarbsAfterMeal(domain.Meal meal) {
+      final pending = addOnProgress[meal.id];
+      return meal.status == 'waiting-for-bolus' &&
+              pending != null &&
+              !pending.awaitingBolus &&
+              pending.requestedExtendedCarbs > 0 &&
+              !pending.extendedCarbsConfirmed
+          ? pending.requestedExtendedCarbs
+          : null;
+    }
+
+    bool calculatorEntryRecorded(domain.Meal meal) =>
+        meal.status == 'waiting-for-bolus' &&
+        calculatorEntries?.contains(meal.id) == true &&
+        pendingExtendedCarbsAfterMeal(meal) == null;
+
     final progressPlans = {
       for (final meal in activeMeals)
         meal.id: watchActiveMealPlan(
@@ -226,9 +242,23 @@ class MealListToday extends ConsumerWidget {
           waitingForBolus:
               !calculatorEntryRecorded(meal) &&
               progressPlans[meal.id]?.currentStage == MealProgressStage.bolus,
-          progressAction:
-              controller.canControlMeal && meal.status == 'eating-extra'
+          progressAction: !controller.canControlMeal
+              ? null
+              : meal.status == 'eating-extra'
               ? ActiveMealAddOnBolusAction(mealId: meal.id)
+              : pendingExtendedCarbsAfterMeal(meal) != null
+              ? Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => confirmFinishMealWithoutExtendedCarbs(
+                      context: context,
+                      ref: ref,
+                      mealId: meal.id,
+                      grams: pendingExtendedCarbsAfterMeal(meal)!,
+                    ),
+                    child: Text(lang.mealFinishWithoutExtendedCarbs),
+                  ),
+                )
               : null,
           actionLabel: meal.status == 'bolused-waiting'
               ? lang.mealStatusStartEating
@@ -246,7 +276,8 @@ class MealListToday extends ConsumerWidget {
                   mealId: meal.id,
                 )
               : meal.status == 'waiting-for-bolus' &&
-                    !waitingForExtraBolus(meal)
+                    !waitingForExtraBolus(meal) &&
+                    pendingExtendedCarbsAfterMeal(meal) == null
               ? () => confirmManualContinuation(meal.id)
               : null,
           onAction: !controller.canControlMeal || waitingForExtraBolus(meal)

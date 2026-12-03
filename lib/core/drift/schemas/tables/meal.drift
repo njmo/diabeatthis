@@ -12,6 +12,8 @@ CREATE TABLE meal (
   add_on_bolus_context TEXT,
   completion_decision TEXT,
   treatment_surplus BOOL NOT NULL DEFAULT 0,
+  -- eCarbs grams the user explicitly chose not to enter when finishing.
+  skipped_extended_carbs INTEGER,
 
   purpose TEXT NOT NULL DEFAULT 'meal' CHECK (purpose IN ('meal', 'lowTreatment')),
   status TEXT NOT NULL DEFAULT 'planned',

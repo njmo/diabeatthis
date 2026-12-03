@@ -2952,6 +2952,25 @@
   "mealBolusBelowCalculator": "Recorded {delivered} U of {recommended} U calculated",
   "@mealBolusBelowCalculator": {"placeholders": {"delivered": {"type": "String"}, "recommended": {"type": "String"}}},
   "mealTreatmentSurplus": "More entered than expected",
+  "mealFinishWithoutExtendedCarbs": "Finish without eCarbs",
+  "mealFinishWithoutExtendedCarbsTitle": "Finish the meal without eCarbs?",
+  "mealFinishWithoutExtendedCarbsBody": "{grams} g of eCarbs will not be entered in AAPS. The meal will be finished and marked as eCarbs skipped.",
+  "@mealFinishWithoutExtendedCarbsBody": {
+    "placeholders": {
+      "grams": {
+        "type": "int"
+      }
+    }
+  },
+  "mealSkippedExtendedCarbs": "eCarbs skipped: {grams} g",
+  "@mealSkippedExtendedCarbs": {
+    "placeholders": {
+      "grams": {
+        "type": "int"
+      }
+    }
+  },
+  "mealFinishWithoutExtendedCarbsFailed": "Could not finish the meal without eCarbs. Refresh and try again.",
   "mealProgressWaitElapsed": "Waiting time has elapsed",
   "mealProgressInterrupt": "Interrupt meal tracking",
   "mealProgressBlocked": "Available to start after the active meal has ended.",

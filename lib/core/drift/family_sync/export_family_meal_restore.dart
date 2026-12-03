@@ -72,6 +72,7 @@ const familyMealRestoreColumns = <String, List<String>>{
     'add_on_bolus_context',
     'completion_decision',
     'treatment_surplus',
+    'skipped_extended_carbs',
   ],
   'meal_advisor_result': [
     'meal_id',

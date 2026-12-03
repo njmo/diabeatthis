@@ -167,9 +167,18 @@ Future<AapsBolusSuggestionNotificationEvent?> _aapsSuggestionNotificationEvent(
     final persisted = await db.mealDao.getMealById(meal.id);
     final pending = MealAddOnBolusContext.decode(persisted?.addOnBolusContext);
     if (pending != null) {
-      if (!pending.awaitingBolus) return null;
-      consumedCarbs = pending.requestedCarbs;
-      consumedExtendedCarbs = pending.requestedExtendedCarbs;
+      if (!pending.awaitingBolus) {
+        // Carbs are covered; only the requested eCarbs are still open.
+        if (pending.requestedExtendedCarbs <= 0 ||
+            pending.extendedCarbsConfirmed) {
+          return null;
+        }
+        consumedCarbs = 0;
+        consumedExtendedCarbs = pending.requestedExtendedCarbs;
+      } else {
+        consumedCarbs = pending.requestedCarbs;
+        consumedExtendedCarbs = pending.requestedExtendedCarbs;
+      }
     } else if (persisted?.consumptionConfirmedEndedAt != null) {
       final totals = await db.ingredientDao.totalsForMealConsumed(meal.id);
       consumedCarbs = (totals?.netCarbsGrams ?? 0).ceilMacro();

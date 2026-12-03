@@ -9,11 +9,16 @@ import '../../../../dashboard/data/use_cases/meal_advisor_result_use_case.dart';
 Future<bool> continueMealWithoutBolusLink(DatabaseImpl db, int mealId) =>
     db.transaction(() async {
       final meal = await db.mealDao.getMealById(mealId);
+      final pending = MealAddOnBolusContext.decode(meal?.addOnBolusContext);
       if (meal == null ||
           meal.purpose != 'meal' ||
           meal.status != 'waiting-for-bolus' ||
-          MealAddOnBolusContext.decode(meal.addOnBolusContext)?.awaitingBolus ==
-              true) {
+          pending?.awaitingBolus == true ||
+          // Unentered eCarbs are skipped only through the explicit choice that
+          // records them on the meal.
+          (pending != null &&
+              pending.requestedExtendedCarbs > 0 &&
+              !pending.extendedCarbsConfirmed)) {
         return false;
       }
       final advice = await MealAdvisorResultUseCase(

@@ -24,6 +24,7 @@ class MealRecordPresentationMapper {
       completionDecision: MealCompletionDecision.decode(
         meal.completionDecision,
       ),
+      skippedExtendedCarbs: meal.skippedExtendedCarbs,
     );
   }
 

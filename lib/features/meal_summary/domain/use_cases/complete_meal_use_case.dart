@@ -177,14 +177,14 @@ class CompleteMealUseCase {
           )
           .ceilMacro();
       final totalExtendedCarbs = mealExtendedCarbsFromMacros(totals);
-      final extendedCarbsDelta = math.max(
-        0,
-        totalExtendedCarbs -
-            (addOn?.reportedExtendedCarbs ??
-                mealExtendedCarbsFromMacros(before)),
+      final extendedCarbsDelta = mealCompletionPendingExtendedCarbs(
+        previousContext: addOn,
+        totalExtendedCarbs: totalExtendedCarbs,
+        baselineExtendedCarbs: mealExtendedCarbsFromMacros(before),
       );
       final requiresBolus = mealCompletionRequiresDelivery(
         remainingCarbs: remainingCarbs,
+        pendingExtendedCarbs: extendedCarbsDelta,
         hasRecordedBolus: coverage.hasRecordedBolus,
         awaitingBolus:
             meal.status == 'eating-then-bolus' ||

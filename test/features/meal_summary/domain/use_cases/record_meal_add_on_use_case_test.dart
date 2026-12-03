@@ -119,24 +119,25 @@ void main() {
   );
 
   test(
-    'legacy food-first recovery retains its previous eCarbs baseline through add-on and completion',
+    'legacy food-first recovery asks for all eCarbs at completion',
     () async {
       await db.customStatement(
         'UPDATE meal SET add_on_bolus_context=NULL WHERE id=1',
       );
       final recovered = (await reconcileMealAddOnBolusProgress(db, 1))!;
-      expect(recovered.reportedExtendedCarbs, 19);
+      // Nothing proves earlier eCarbs reporting, so completion asks for them.
+      expect(recovered.reportedExtendedCarbs, 0);
       await db.mealDao.updateMealStatus(1, 'eating-then-bolus');
       expect(
         (await readMealAddOnBolusContext(db, 1))!.reportedExtendedCarbs,
-        19,
+        0,
       );
 
       final added = await add();
       expect(added.aapsCarbs.extendedCarbs, 0);
       expect(
         (await readMealAddOnBolusContext(db, 1))!.reportedExtendedCarbs,
-        19,
+        0,
       );
       await acceptDeliveredMealAddOnBolus(
         db,
@@ -148,11 +149,12 @@ void main() {
         requestedAt: now,
       );
       final result = await finish();
-      expect(result.requiresBolus, isFalse);
+      // Covered carbs leave only eCarbs: the meal waits until they are entered.
+      expect(result.requiresBolus, isTrue);
       expect(result.consumedExtendedCarbs, 36);
       expect(result.aapsCarbs!.carbs, 0);
-      expect(result.aapsCarbs!.extendedCarbs, 17);
-      expect((await db.mealDao.getMealById(1))!.status, 'summarized');
+      expect(result.aapsCarbs!.extendedCarbs, 36);
+      expect((await db.mealDao.getMealById(1))!.status, 'waiting-for-bolus');
     },
   );
 
@@ -395,7 +397,7 @@ void main() {
   );
 
   test(
-    'default completion releases actual eCarbs including the add-on without repeating its bolus',
+    'default completion requests actual eCarbs including the add-on without repeating its bolus',
     () async {
       await add();
       await acceptDeliveredMealAddOnBolus(
@@ -408,12 +410,13 @@ void main() {
         requestedAt: now,
       );
       final result = await finish();
-      expect(result.requiresBolus, isFalse);
+      // Covered carbs leave only eCarbs: the meal waits until they are entered.
+      expect(result.requiresBolus, isTrue);
       expect(result.consumedCarbs, 44);
       expect(result.consumedExtendedCarbs, 36);
       expect(result.aapsCarbs!.carbs, 0);
       expect(result.aapsCarbs!.extendedCarbs, 36);
-      expect((await db.mealDao.getMealById(1))!.status, 'summarized');
+      expect((await db.mealDao.getMealById(1))!.status, 'waiting-for-bolus');
       expect((await db.select(db.mealSnapshot).get()).single.totalGrams, 400);
     },
   );

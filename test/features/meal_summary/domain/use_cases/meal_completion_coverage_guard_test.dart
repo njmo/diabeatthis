@@ -134,8 +134,11 @@ void main() {
       final result = await save(
         draft.copyWith(reviewedBolusCoverage: refreshed),
       );
-      expect(result.requiresBolus, isFalse);
-      expect((await db.mealDao.getMealById(1))!.status, 'summarized');
+      // Carbs are covered; the remaining eCarbs keep the meal waiting.
+      expect(result.requiresBolus, isTrue);
+      expect(result.aapsCarbs!.carbs, 0);
+      expect(result.aapsCarbs!.extendedCarbs, greaterThan(0));
+      expect((await db.mealDao.getMealById(1))!.status, 'waiting-for-bolus');
       expect(
         (await db.mealIngredientsDao.getMealIngredientsForMeal(
           1,

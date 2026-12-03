@@ -13,7 +13,6 @@ import 'meal_add_on_bolus_context.dart';
 import 'meal_bolus_coverage.dart';
 import 'meal_calculator_submission.dart';
 import 'meal_completion_timing.dart';
-import 'meal_extended_carbs.dart';
 import 'meal_treatment_surplus.dart';
 
 Future<MealAddOnBolusContext?> readMealAddOnBolusContext(
@@ -165,8 +164,10 @@ Future<MealAddOnBolusContext?> reconcileMealAddOnBolusProgress(
         requestedAt: start,
         coveredCarbs: coverage.carbs,
         statusCoveredCarbs: coverage.statusBaselineCarbs,
-        reportedExtendedCarbs:
-            initialReportedExtendedCarbs ?? mealExtendedCarbsFromMacros(totals),
+        // Food-first defers eCarbs to completion. A recovered meal cannot show
+        // they were already reported, so it asks for them; the child can still
+        // finish without them through the explicit confirmation.
+        reportedExtendedCarbs: initialReportedExtendedCarbs ?? 0,
         requestedCarbs: remaining,
         requestedExtendedCarbs: 0,
         awaitingBolus: remaining > 0,

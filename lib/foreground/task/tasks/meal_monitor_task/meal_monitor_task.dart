@@ -13,6 +13,7 @@ import '../../../../core/notifications/domain/models/notification_event_type.dar
 import '../../../../core/notifications/domain/models/notification_key.dart';
 import '../../../../core/notifications/providers/notifications_controller_provider.dart';
 import '../../../../features/meals/data/providers/meal_database_provider.dart';
+import '../../../../core/drift/providers/database_provider.dart';
 import '../../../event/internal/meal_bolus_continued_manually.dart';
 import '../../../event/internal/meal_decision_finished.dart';
 import '../../../event/internal/meal_event.dart';
@@ -159,6 +160,24 @@ class MealMonitorTask extends InterruptableWorkflowTask with Logging {
       case MealBolusContinuedManually(:final mealId):
         final latest = await buildMealMonitorContext(context, mealId);
         final meal = latest.activeMeal;
+        final finished = context.container.read(databaseProvider.exists)
+            ? await context.container
+                  .read(databaseProvider)
+                  .mealDao
+                  .getMealById(mealId)
+            : null;
+        if (const {
+          'summarized',
+          'skipped',
+          'interrupted',
+        }.contains(finished?.status)) {
+          // Finished without eCarbs: stop waiting for this meal.
+          mealMonitorTransition = MealMonitorTransition(
+            MealMonitorContext(),
+            NewMealCheckExecutor(),
+          );
+          break;
+        }
         if (meal != null &&
             const {
               'eaten-bolused',

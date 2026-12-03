@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 
+import '../../../common/meal/meal_add_on_bolus_context.dart';
 import '../../../common/meal/meal_add_on_bolus_progress.dart';
 import '../../../common/meal_advisor/remote/meal_decision_edit_lock.dart';
 import '../../../common/meal_advisor/remote/scheduled_meal_decision_journal.dart';
@@ -46,6 +47,39 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
           ),
         );
   }
+
+  /// Finishes a meal whose only remaining step is entering eCarbs, after the
+  /// user explicitly confirmed not entering them. The skipped grams stay on the
+  /// meal so its details show that eCarbs were not given.
+  Future<bool> skipPendingExtendedCarbs(int mealId) => transaction(() async {
+    final current = await getMealById(mealId);
+    final context = MealAddOnBolusContext.decode(current?.addOnBolusContext);
+    if (current == null ||
+        current.status != 'waiting-for-bolus' ||
+        context == null ||
+        context.awaitingBolus ||
+        context.requestedExtendedCarbs <= 0 ||
+        context.extendedCarbsConfirmed) {
+      return false;
+    }
+    if (!await tryUpdateMealStatus(
+      mealId,
+      'summarized',
+      occurredAt: clock.now(),
+    )) {
+      return false;
+    }
+    await writeMeal(
+      mealId,
+      MealCompanion(
+        // A meal reopened for an add-on can skip eCarbs again; keep the total.
+        skippedExtendedCarbs: Value(
+          (current.skippedExtendedCarbs ?? 0) + context.requestedExtendedCarbs,
+        ),
+      ),
+    );
+    return true;
+  });
 
   Future<void> updateSnapshotNutrition(int mealId, double carbs) async {
     await (update(

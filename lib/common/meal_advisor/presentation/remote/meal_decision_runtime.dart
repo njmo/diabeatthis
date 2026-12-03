@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/router/providers/app_router_provider.dart';
+import '../../../../core/logger/logger.dart';
 import '../../../../core/data/provider/initial_configuration_provider.dart';
 import '../../../../core/data/provider/shared_prefs_provider.dart';
 import '../../../../core/data_sources/local_mirror/mappers/bolus_wizard_drift_mapper.dart';
@@ -723,29 +724,39 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
     MealDecisionWatchSession session,
     int mealId,
   ) async {
-    if (_watchSession() != session || !_watchMealCompletions.add(mealId)) {
-      return 'unavailable';
+    // Fixed reason codes explain why the watch could not finish the meal.
+    String declined(String status, String reason) {
+      Log.i('MealDecisionRuntime', 'watch meal completion $status: $reason');
+      return status;
+    }
+
+    if (_watchSession() != session) return declined('unavailable', 'session');
+    if (!_watchMealCompletions.add(mealId)) {
+      return declined('unavailable', 'inProgress');
     }
     try {
       final controller = ref.read(mealCompletionControllerProvider);
       final details = await controller.refresh(mealId);
-      if (_watchSession() != session ||
-          !_canSummarizeOnWatch(details.meal.status)) {
-        return 'unavailable';
+      if (_watchSession() != session) return declined('unavailable', 'session');
+      if (!_canSummarizeOnWatch(details.meal.status)) {
+        return declined('unavailable', 'status');
       }
       if (details.meal.status == 'eating-extra' && details.requiresBolus) {
-        return 'unavailable';
+        return declined('unavailable', 'addOnBolusPending');
       }
       final endedAt = clock.now();
       if (!details.timing.canAssumeEndedNow(endedAt)) {
-        return 'phoneRequired';
+        return declined(
+          'phoneRequired',
+          details.timing.startedAt == null ? 'noStart' : 'endTimeNeeded',
+        );
       }
       final base = await ref.refresh(
         mealSummaryControllerProvider(mealId).future,
       );
-      if (_watchSession() != session ||
-          base.mealStatus != details.meal.status) {
-        return 'unavailable';
+      if (_watchSession() != session) return declined('unavailable', 'session');
+      if (base.mealStatus != details.meal.status) {
+        return declined('unavailable', 'statusChanged');
       }
       final draft = base.copyWith(
         extraItems: const [],
@@ -758,13 +769,16 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
       );
       final changes = calculateMealCompletionAapsCarbs(draft);
       if (!mealCompletionAmountsValid(
-            draft,
-            inferMealCompletionChoice(draft),
-          ) ||
-          controller.needsReview(draft, details) ||
-          changes.carbs != 0 ||
-          changes.extendedCarbs != 0) {
-        return 'phoneRequired';
+        draft,
+        inferMealCompletionChoice(draft),
+      )) {
+        return declined('phoneRequired', 'invalidAmounts');
+      }
+      if (controller.needsReview(draft, details)) {
+        return declined('phoneRequired', 'review');
+      }
+      if (changes.carbs != 0 || changes.extendedCarbs != 0) {
+        return declined('phoneRequired', 'amountsChanged');
       }
       final result = await controller.complete(
         draft: draft,
@@ -774,8 +788,8 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
         finishingRefill: details.meal.status == 'eating-extra',
       );
       return result.requiresBolus ? 'bolusPending' : 'ok';
-    } catch (_) {
-      return 'unavailable';
+    } catch (error) {
+      return declined('unavailable', 'error ${error.runtimeType}');
     } finally {
       _watchMealCompletions.remove(mealId);
     }

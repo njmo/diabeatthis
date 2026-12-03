@@ -131,8 +131,15 @@ class FinalizeMealSummaryUseCase with Logging {
               ),
             )
             .ceilMacro();
+        final totalExtendedCarbs = mealExtendedCarbsFromMacros(totals);
+        final extendedCarbsDelta = mealCompletionPendingExtendedCarbs(
+          previousContext: addOn,
+          totalExtendedCarbs: totalExtendedCarbs,
+          baselineExtendedCarbs: mealExtendedCarbsFromMacros(before),
+        );
         requiresBolus = mealCompletionRequiresDelivery(
           remainingCarbs: remainingCarbs,
+          pendingExtendedCarbs: extendedCarbsDelta,
           hasRecordedBolus: coverage.hasRecordedBolus,
           awaitingBolus:
               coverage.hasAcceptedCalculator || (addOn?.awaitingBolus ?? false),
@@ -150,7 +157,6 @@ class FinalizeMealSummaryUseCase with Logging {
             ),
             currentStatus: meal.status,
           );
-          final totalExtendedCarbs = mealExtendedCarbsFromMacros(totals);
           late final bool saved;
           try {
             saved = await persistMealCompletionBolusRequest(
@@ -163,12 +169,7 @@ class FinalizeMealSummaryUseCase with Logging {
               previousContext: addOn,
               remainingCarbs: remainingCarbs,
               totalExtendedCarbs: totalExtendedCarbs,
-              extendedCarbsDelta: math.max(
-                0,
-                totalExtendedCarbs -
-                    (addOn?.reportedExtendedCarbs ??
-                        mealExtendedCarbsFromMacros(before)),
-              ),
+              extendedCarbsDelta: extendedCarbsDelta,
             );
           } on MealActivationException catch (error) {
             throw MealSummaryCannotFinishException(error.userMessage);
