@@ -154,6 +154,10 @@
     "shared": ["meal_template_id","ingredient_id","portion_id","default_amount","is_optional","quantity_confidence","prep_method","notes"],
     "local": ["is_synced","is_deleted"]
   },
+  "meal_extended_carb_link": {
+    "restore": ["id","meal_id","entry_created_at","external_id","request_at","grams","duration_minutes","created_at"],
+    "local": ["is_synced","is_deleted"]
+  },
   "meal_wizard_link": {
     "restore": ["id","dismissed","meal_id","remote_wizard_id","remote_source","relation_type","created_at"],
     "review": ["local_wizard_id"],

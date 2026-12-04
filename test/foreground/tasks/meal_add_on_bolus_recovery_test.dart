@@ -1,5 +1,8 @@
 import 'package:clock/clock.dart';
+import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_controller.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_controller_provider.dart';
+import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_store.dart';
+import 'package:diabeatthis/common/meal/calculator/meal_calculator_state_use_case.dart';
 import 'package:diabeatthis/common/meal/meal_add_on_bolus_context.dart';
 import 'package:diabeatthis/common/meal/meal_add_on_bolus_progress.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
@@ -464,7 +467,6 @@ void main() {
     },
   );
 
-
   test(
     'a meal finished without eCarbs and reopened while the monitor waits is never marked skipped',
     () async {
@@ -515,7 +517,6 @@ void main() {
       expect(meal.skippedExtendedCarbs, greaterThan(0));
     },
   );
-
 
   test(
     'a stale wait does not finish a meal reopened with a settled add-on context',
@@ -583,7 +584,6 @@ void main() {
     },
   );
 
-
   test(
     'a waiting meal whose request disappeared is still skipped by the monitor',
     () async {
@@ -631,4 +631,165 @@ void main() {
     },
   );
 
+  test(
+    'a persisted eCarbs confirmation without a durable link does not end the wait',
+    () async {
+      final wizardAt = start.add(const Duration(seconds: 10));
+      await db.customStatement(
+        "INSERT INTO bolus_wizard (local_id,source,created_at,carbs) VALUES ('init','aaps',?,42)",
+        [wizardAt.millisecondsSinceEpoch],
+      );
+      await seedDeliveredMealBolus(db, wizardAt);
+      await db.mealWizardLinkDao.link(
+        mealId: 1,
+        localWizardId: 'init',
+        relationType: 'initial',
+      );
+      final end = start.add(const Duration(minutes: 20));
+      final draft = await addOnDraft(db);
+      await withClock(
+        Clock.fixed(end),
+        () => container
+            .read(completeMealUseCaseProvider)
+            .call(
+              draft: draft,
+              choice: inferMealCompletionChoice(draft),
+              endedAt: end,
+            ),
+      );
+      final pending = (await readMealAddOnBolusContext(db, 1))!;
+      expect(pending.awaitingBolus, isFalse);
+      expect(pending.requestedExtendedCarbs, greaterThan(0));
+      final now = end.add(const Duration(seconds: 5));
+      await withClock(
+        Clock.fixed(now),
+        () => container
+            .read(mealCalculatorRequestControllerProvider)
+            .register(
+              AapsBolusSuggestionNotificationEvent(
+                mealId: 1,
+                carbs: 0,
+                extendedCarbs: pending.requestedExtendedCarbs,
+                extendedCarbsAreAdditional: true,
+                extendedCarbsDelayMinutes: 0,
+                extendedCarbsDurationMinutes: 120,
+              ),
+            ),
+      );
+      // Confirmed by a version that kept no links, with no entry in sight.
+      await db.mealDao.writeMeal(
+        1,
+        MealCompanion(
+          addOnBolusContext: drift.Value(
+            pending.copyWith(extendedCarbsConfirmed: true).encode(),
+          ),
+        ),
+      );
+
+      final result = await withClock(Clock.fixed(now), () async {
+        final running = const MealAddOnBolusWaiter()(
+          harness.runtimeContext,
+          await monitorContext(),
+          remindImmediately: false,
+        );
+        await pumpEventQueue(times: 150);
+        return running.timeout(
+          const Duration(milliseconds: 300),
+          onTimeout: () => null,
+        );
+      });
+
+      expect(result, isNull, reason: 'the monitor keeps waiting for eCarbs');
+      expect(
+        (await readMealAddOnBolusContext(db, 1))!.extendedCarbsConfirmed,
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'the monitor keeps waiting when withdrawing a stale confirmation fails',
+    () async {
+      final wizardAt = start.add(const Duration(seconds: 10));
+      await db.customStatement(
+        "INSERT INTO bolus_wizard (local_id,source,created_at,carbs) VALUES ('init','aaps',?,42)",
+        [wizardAt.millisecondsSinceEpoch],
+      );
+      await seedDeliveredMealBolus(db, wizardAt);
+      await db.mealWizardLinkDao.link(
+        mealId: 1,
+        localWizardId: 'init',
+        relationType: 'initial',
+      );
+      final end = start.add(const Duration(minutes: 20));
+      final draft = await addOnDraft(db);
+      await withClock(
+        Clock.fixed(end),
+        () => container
+            .read(completeMealUseCaseProvider)
+            .call(
+              draft: draft,
+              choice: inferMealCompletionChoice(draft),
+              endedAt: end,
+            ),
+      );
+      final pending = (await readMealAddOnBolusContext(db, 1))!;
+      final now = end.add(const Duration(seconds: 5));
+      final failing = MealCalculatorRequestController(
+        now: () => now,
+        store: MemoryMealCalculatorRequestStore(),
+        publishWindow: (_, _) async {},
+        readContext: MealCalculatorStateUseCase(db).readContext,
+        projectExtendedConfirmation: (_, _, _, _) async =>
+            throw StateError('database busy'),
+        linkExtendedCarbs: (_, _, _, _, _, _) async =>
+            throw StateError('database busy'),
+        onError: (_, _) {},
+      );
+      final child = ProviderContainer(
+        parent: container,
+        overrides: [
+          mealCalculatorRequestControllerProvider.overrideWithValue(failing),
+        ],
+      );
+      final childHarness = FakeRuntimeHarness(container: child);
+      addTearDown(() {
+        childHarness.cancel();
+        child.dispose();
+      });
+      await failing.register(
+        AapsBolusSuggestionNotificationEvent(
+          mealId: 1,
+          carbs: 0,
+          extendedCarbs: pending.requestedExtendedCarbs,
+          extendedCarbsAreAdditional: true,
+          extendedCarbsDelayMinutes: 0,
+          extendedCarbsDurationMinutes: 120,
+        ),
+      );
+      await db.mealDao.writeMeal(
+        1,
+        MealCompanion(
+          addOnBolusContext: drift.Value(
+            pending.copyWith(extendedCarbsConfirmed: true).encode(),
+          ),
+        ),
+      );
+
+      final result = await withClock(Clock.fixed(now), () async {
+        final running = const MealAddOnBolusWaiter()(
+          childHarness.runtimeContext,
+          await monitorContext(),
+          remindImmediately: false,
+        );
+        await pumpEventQueue(times: 150);
+        return running.timeout(
+          const Duration(milliseconds: 300),
+          onTimeout: () => null,
+        );
+      });
+
+      expect(result, isNull, reason: 'the stale confirmation is not trusted');
+    },
+  );
 }

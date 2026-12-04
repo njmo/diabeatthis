@@ -1,0 +1,21 @@
+import 'meal.drift';
+
+-- The AAPS start time is the identity of an eCarbs entry: it is the mirror's
+-- primary key and stays the same when the Nightscout ID arrives later. There
+-- is no foreign key, so a link outlives a deleted entry for later analysis.
+CREATE TABLE meal_extended_carb_link (
+  id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  meal_id INTEGER NOT NULL REFERENCES meal(id) ON DELETE CASCADE,
+  entry_created_at INTEGER NOT NULL,
+  external_id TEXT,
+  -- The add-on or completion request the entry answered; NULL is the meal's
+  -- first calculator request, which has no persisted request context.
+  request_at INTEGER,
+  grams REAL NOT NULL CHECK (grams > 0),
+  duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
+  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  UNIQUE (entry_created_at)
+);
+
+CREATE INDEX idx_meal_extended_carb_link_meal
+ON meal_extended_carb_link(meal_id);

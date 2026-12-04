@@ -56,12 +56,122 @@ class MealCalculatorStateUseCase {
     ];
   }
 
+  /// Entries linked to another meal, or to another request of this meal.
+  Future<Set<int>> readClaimedExtendedCarbs(
+    int mealId,
+    DateTime? requestAt,
+  ) async {
+    final table = db.mealExtendedCarbLink;
+    final at = requestAt?.millisecondsSinceEpoch;
+    final rows =
+        await (db.selectOnly(table)
+              ..addColumns([table.entryCreatedAt])
+              ..where(
+                table.mealId.equals(mealId).not() |
+                    (at == null
+                        ? table.requestAt.isNotNull()
+                        : table.requestAt.isNull() |
+                              table.requestAt.equals(at).not()),
+              ))
+            .get();
+    return {for (final row in rows) row.read(table.entryCreatedAt)!};
+  }
+
+  /// Links the matched entries and projects the confirmation in one
+  /// transaction. While the meal is open, only an entry AAPS invalidated is
+  /// unlinked; missing evidence never releases one. Once the meal has ended,
+  /// links are kept for later analysis.
+  Future<bool> linkExtendedCarbs(
+    int mealId,
+    DateTime? requestAt,
+    int grams,
+    bool confirmed,
+    List<Map<String, dynamic>> rows,
+    Set<int> invalidated,
+  ) => db.transaction(() async {
+    final meal = await db.mealDao.getMealById(mealId);
+    if (meal == null) return false;
+    final context = MealAddOnBolusContext.decode(meal.addOnBolusContext);
+    // A superseded request must not change links of the current one.
+    if (context != null && context.requestedAt != requestAt) return false;
+    final table = db.mealExtendedCarbLink;
+    final at = requestAt?.millisecondsSinceEpoch;
+    final entries = {for (final row in rows) row['at'] as int: row};
+    final owned = await (db.select(
+      table,
+    )..where((link) => link.entryCreatedAt.isIn(entries.keys))).get();
+    if (owned.any((link) => link.mealId != mealId || link.requestAt != at)) {
+      if (requestAt != null) {
+        await _projectExtendedConfirmation(mealId, requestAt, grams, false);
+      }
+      return false;
+    }
+    final open = !const {
+      'summarized',
+      'skipped',
+      'interrupted',
+    }.contains(meal.status);
+    final released = invalidated.difference(entries.keys.toSet());
+    if (open && released.isNotEmpty) {
+      await (db.delete(table)..where(
+            (link) =>
+                link.mealId.equals(mealId) &
+                (at == null
+                    ? link.requestAt.isNull()
+                    : link.requestAt.equals(at)) &
+                link.entryCreatedAt.isIn(released),
+          ))
+          .go();
+    }
+    for (final row in entries.values) {
+      final values = MealExtendedCarbLinkCompanion.insert(
+        mealId: mealId,
+        entryCreatedAt: row['at'] as int,
+        externalId: Value(row['id']?.toString()),
+        requestAt: Value(at),
+        grams: (row['carbs'] as num).toDouble(),
+        durationMinutes: Duration(
+          milliseconds: (row['duration'] as num).toInt(),
+        ).inMinutes,
+      );
+      await db
+          .into(table)
+          .insert(
+            values,
+            onConflict: DoUpdate(
+              (_) => MealExtendedCarbLinkCompanion(
+                // A mirror row read before the Nightscout ID keeps the ID.
+                externalId: values.externalId.value == null
+                    ? const Value.absent()
+                    : values.externalId,
+                grams: values.grams,
+                durationMinutes: values.durationMinutes,
+              ),
+              target: [table.entryCreatedAt],
+            ),
+          );
+    }
+    if (requestAt != null) {
+      await _projectExtendedConfirmation(mealId, requestAt, grams, confirmed);
+    }
+    return true;
+  });
+
   Future<void> projectExtendedConfirmation(
     int id,
     DateTime requestedAt,
     int grams,
     bool confirmed,
-  ) => db.transaction(() async {
+  ) => db.transaction(
+    () => _projectExtendedConfirmation(id, requestedAt, grams, confirmed),
+  );
+
+  Future<void> _projectExtendedConfirmation(
+    int id,
+    DateTime requestedAt,
+    int grams,
+    bool confirmed,
+  ) async {
     final context = await readContext(id);
     if (context == null ||
         context.requestedAt != requestedAt ||
@@ -77,5 +187,5 @@ class MealCalculatorStateUseCase {
         ),
       ),
     );
-  });
+  }
 }

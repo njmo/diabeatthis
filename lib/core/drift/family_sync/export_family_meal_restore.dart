@@ -12,6 +12,16 @@ const familyMealRestoreColumns = <String, List<String>>{
     'relation_type',
     'created_at',
   ],
+  'meal_extended_carb_link': [
+    'id',
+    'meal_id',
+    'entry_created_at',
+    'external_id',
+    'request_at',
+    'grams',
+    'duration_minutes',
+    'created_at',
+  ],
   'ingredient': [
     'id',
     'name',

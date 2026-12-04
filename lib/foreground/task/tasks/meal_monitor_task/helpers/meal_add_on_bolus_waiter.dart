@@ -65,9 +65,20 @@ class MealAddOnBolusWaiter {
         consumeBolusWizard(runtime.container, cached);
       }
       if (!context.awaitingBolus) {
-        if (context.requestedExtendedCarbs <= 0 ||
-            context.extendedCarbsConfirmed) {
-          return true;
+        if (context.requestedExtendedCarbs <= 0) return true;
+        if (context.extendedCarbsConfirmed) {
+          // A persisted confirmation is trusted only after the calculator has
+          // reconciled it with the durable eCarbs links; it may withdraw it.
+          final confirmed = context;
+          final pending = await mealHasPendingExtendedCarbs(runtime, mealId);
+          mealContext.throwIfStopped(runtime);
+          final current = await readMealAddOnBolusContext(db, mealId);
+          if (current?.encode() != confirmed.encode()) continue;
+          if (!pending) return true;
+          // The calculator still misses the eCarbs although withdrawing the
+          // persisted confirmation failed; keep waiting and retry later.
+          await runtime.waitForDuration(mealRequirementRefreshInterval);
+          continue;
         }
         final pending = context;
         await refreshInstruction(runtime, mealContext, pending);

@@ -114,6 +114,27 @@ final mealCalculatorRequestControllerProvider =
             confirmed,
           );
         },
+        readClaimedExtendedCarbs: (id, requestAt) async {
+          final useCase = stateUseCase();
+          if (useCase == null) {
+            throw StateError('eCarbs links are unavailable');
+          }
+          return useCase.readClaimedExtendedCarbs(id, requestAt);
+        },
+        linkExtendedCarbs:
+            (id, requestAt, grams, confirmed, rows, invalidated) async {
+              // Unlinked eCarbs are not given; the next evaluation retries.
+              final useCase = stateUseCase();
+              if (useCase == null) return false;
+              return useCase.linkExtendedCarbs(
+                id,
+                requestAt,
+                grams,
+                confirmed,
+                rows,
+                invalidated,
+              );
+            },
         onError: (error, stack) => Log.e(
           'MealCalculatorRequestController',
           'Could not update calculator instruction state',

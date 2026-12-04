@@ -79,7 +79,12 @@ class MealCalculatorEvidence {
       }
       _extended[key] = row;
     }
+    // Entries another meal or request already owns never count again.
+    final claimed =
+        (payload['claimedExtendedCarbs'] as List?)?.whereType<int>().toSet() ??
+        const <int>{};
     bolusConfirmed = event.carbs == 0;
+    scheduledExtendedCarbRows = const [];
     expectedExtendedCarbsStartAt = null;
     carbsEntered = false;
     extendedCarbsConfirmed = event.extendedCarbs <= 0;
@@ -156,6 +161,7 @@ class MealCalculatorEvidence {
             .where(
               (row) =>
                   row['valid'] == true &&
+                  !claimed.contains(row['at']) &&
                   row['carbs'] is num &&
                   (row['carbs'] as num).isFinite &&
                   (row['carbs'] as num) > 0 &&
@@ -169,6 +175,7 @@ class MealCalculatorEvidence {
             .toList();
         final uniqueStarts = scheduledRows.map((row) => row['at']).toSet();
         if (uniqueStarts.length != scheduledRows.length) return false;
+        scheduledExtendedCarbRows = List.unmodifiable(scheduledRows);
         final scheduledCarbs = scheduledRows.fold<num>(
           0,
           (sum, row) => sum + (row['carbs'] as num),
@@ -184,6 +191,17 @@ class MealCalculatorEvidence {
   bool carbsEntered = false;
   bool extendedCarbsConfirmed = false;
   bool extendedCarbsSurplus = false;
+
+  /// The unambiguous eCarbs entries matching the schedule, even when they do
+  /// not yet add up to the request. They become the meal's durable links.
+  List<Map<String, dynamic>> scheduledExtendedCarbRows = const [];
+
+  /// Start times of entries AAPS reported as no longer valid. Only this
+  /// evidence releases a link; missing data never does.
+  Set<int> get invalidatedExtendedCarbs => {
+    for (final row in _extended.values)
+      if (row['valid'] == false && row['at'] is int) row['at'] as int,
+  };
 
   /// When the planned eCarbs should start, once a schedule is known.
   int? expectedExtendedCarbsStartAt;

@@ -38,7 +38,7 @@ void main() {
     final db = DatabaseImpl(NativeDatabase(file));
     addTearDown(db.close);
     final meal = (await db.mealDao.getMealById(1))!;
-    expect(db.schemaVersion, 56);
+    expect(db.schemaVersion, greaterThanOrEqualTo(56));
     expect(meal.status, 'summarized');
     expect(meal.treatmentSurplus, isTrue);
     expect(meal.skippedExtendedCarbs, isNull);

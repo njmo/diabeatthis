@@ -26,6 +26,8 @@ class MealCalculatorRequestController {
     this.readAcceptedWizards,
     this.readExtendedReceipts,
     this.remindExtendedCarbs,
+    this.readClaimedExtendedCarbs,
+    this.linkExtendedCarbs,
     DateTime Function()? now,
   }) : _now = now ?? clock.now;
 
@@ -53,6 +55,24 @@ class MealCalculatorRequestController {
     DateTime? expectedStart,
   )?
   remindExtendedCarbs;
+
+  /// Start times of eCarbs entries owned by another meal or another request
+  /// of this meal. A null request is the meal's first calculator request.
+  final Future<Set<int>> Function(int mealId, DateTime? requestAt)?
+  readClaimedExtendedCarbs;
+
+  /// Persists the entries matched for this request together with the
+  /// confirmation, replacing [projectExtendedConfirmation]. Returns false when
+  /// an entry already belongs elsewhere; the request then stays unconfirmed.
+  final Future<bool> Function(
+    int mealId,
+    DateTime? requestAt,
+    int grams,
+    bool confirmed,
+    List<Map<String, dynamic>> rows,
+    Set<int> invalidated,
+  )?
+  linkExtendedCarbs;
   final Map<int, int> _firstObservedAt = {};
   final Map<String, MealCalculatorRequest> _requests = {};
   Map<String, dynamic>? _latest;
@@ -349,7 +369,54 @@ class MealCalculatorRequestController {
         ...request.tracker.evidence['extendedCarbs'] as List,
       ];
     }
-    final complete = request.tracker.update(evidence);
+    if (id != null &&
+        request.event.extendedCarbs > 0 &&
+        readClaimedExtendedCarbs != null) {
+      try {
+        evidence['claimedExtendedCarbs'] = (await readClaimedExtendedCarbs!(
+          id,
+          request.contextRequestedAt,
+        )).toList();
+      } catch (error, stack) {
+        // The link transaction still refuses an entry owned elsewhere.
+        onError(error, stack);
+      }
+    }
+    var complete = request.tracker.update(evidence);
+    if (id != null &&
+        request.event.extendedCarbs > 0 &&
+        linkExtendedCarbs != null) {
+      var linked = false;
+      try {
+        linked = await linkExtendedCarbs!(
+          id,
+          request.contextRequestedAt,
+          request.event.extendedCarbs,
+          request.tracker.extendedCarbsConfirmed,
+          request.tracker.scheduledExtendedCarbRows,
+          request.tracker.invalidatedExtendedCarbs,
+        );
+      } catch (error, stack) {
+        // Without a durable link the eCarbs are not counted as given.
+        onError(error, stack);
+        if (request.contextRequestedAt case final requestedAt?) {
+          try {
+            await projectExtendedConfirmation(
+              id,
+              requestedAt,
+              request.event.extendedCarbs,
+              false,
+            );
+          } catch (error, stack) {
+            onError(error, stack);
+          }
+        }
+      }
+      if (!linked && request.tracker.extendedCarbsConfirmed) {
+        request.tracker.extendedCarbsConfirmed = false;
+        complete = false;
+      }
+    }
     if (id != null && request.tracker.extendedCarbsSurplus) {
       try {
         await onTreatmentSurplus?.call(id);
@@ -361,7 +428,8 @@ class MealCalculatorRequestController {
     if (id != null &&
         context != null &&
         request.contextRequestedAt != null &&
-        request.event.extendedCarbs > 0) {
+        request.event.extendedCarbs > 0 &&
+        linkExtendedCarbs == null) {
       await projectExtendedConfirmation(
         id,
         request.contextRequestedAt!,
