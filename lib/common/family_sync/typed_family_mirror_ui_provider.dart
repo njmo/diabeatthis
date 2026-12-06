@@ -186,8 +186,14 @@ final typedFamilyMirrorUiRuntimeProvider =
                     return ref.mounted && stillVisible() && matches;
                   },
                 );
-                if (familyId != null &&
-                    (observedFamily == null || familyId == observedFamily) &&
+                if (familyId == null) {
+                  // No family or no matching grant yet (e.g. not paired).
+                  // Retrying on every local wake would poll Firestore; a
+                  // membership change, account switch or app launch clears it.
+                  if (stillVisible()) reconciled = key;
+                  return;
+                }
+                if ((observedFamily == null || familyId == observedFamily) &&
                     stillVisible()) {
                   if (enabled &&
                       !await store.bindPublicationFamily(scope, familyId)) {
@@ -217,6 +223,10 @@ final typedFamilyMirrorUiRuntimeProvider =
             ? null
             : inbox.watch,
         publisher: publisher,
+        onAppOpened: () {
+          lastActivationAttempt = null;
+          reconciled = null;
+        },
         // The service has no UI connection to watch for; its local wakes come
         // from the AAPS data rhythm and from the UI's explicit requests.
         pollInterval: ref.watch(typedMirrorForegroundContainerProvider)

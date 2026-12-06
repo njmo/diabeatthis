@@ -212,6 +212,10 @@ class MyTaskHandler extends TaskHandler with Logging {
   @override
   void onReceiveData(Object data) {
     if (_isStopping) return;
+    if (data == familyMirrorAppOpenedRequest) {
+      _typedFamilyMirror?.read()?.wakeOnAppOpened();
+      return;
+    }
     if (data == familyMirrorSyncRequest || data == familyMirrorCancelRequest) {
       final typed = _typedFamilyMirror?.read();
       if (data == familyMirrorCancelRequest) typed?.cancelPendingRun();

@@ -7,6 +7,7 @@ import '../../core/drift/database_impl.dart';
 
 const familyMirrorSyncRequest = 'family-mirror-sync';
 const familyMirrorCancelRequest = 'family-mirror-cancel';
+const familyMirrorAppOpenedRequest = 'family-mirror-app-opened';
 
 /// Wake the publisher. Typed changes are already durable in their own queue.
 Future<void> requestFamilyMirrorSync(
@@ -30,5 +31,20 @@ Future<void> requestFamilyMirrorSync(
     );
   } catch (_) {
     // The publisher can still find durable changes when it next runs.
+  }
+}
+
+/// Tell the service that the user opened the app: the family mirror retries
+/// at once instead of waiting for its backoff or the next AAPS data.
+void requestFamilyMirrorAppOpened() {
+  try {
+    unawaited(
+      const MethodChannel('flutter_foreground_task/methods')
+          .invokeMethod<void>('sendData', familyMirrorAppOpenedRequest)
+          .timeout(const Duration(seconds: 1))
+          .catchError((Object error) {}),
+    );
+  } catch (_) {
+    // The service also retries on its own schedule.
   }
 }

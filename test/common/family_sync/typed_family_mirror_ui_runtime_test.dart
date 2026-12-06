@@ -284,6 +284,42 @@ void main() {
     });
   });
 
+  test('opening the app retries at once despite the backoff', () {
+    fakeAsync((time) {
+      var publishes = 0;
+      var receives = 0;
+      var opened = 0;
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: _Publisher(
+          onFlush: (_) async {
+            if (++publishes == 1) throw StateError('Offline');
+          },
+        ),
+        readScope: (_) async => _firstScope,
+        receiveOperations: (_, {required permitted}) async => receives++,
+        onAppOpened: () => opened++,
+        onError: (_, _, _) {},
+        pollInterval: null,
+      );
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      expect(publishes, 1);
+      expect(receives, 1);
+
+      runtime.requestSync();
+      time.flushMicrotasks();
+      expect(publishes, 1, reason: 'A local wake waits for the backoff');
+
+      runtime.wakeOnAppOpened();
+      time.flushMicrotasks();
+      expect(opened, 1);
+      expect(publishes, 2);
+      expect(receives, 2);
+      expect(time.pendingTimers, isEmpty);
+      runtime.dispose();
+    });
+  });
+
   test('retries consent reconciliation with publication disabled', () {
     fakeAsync((clock) {
       var attempts = 0;

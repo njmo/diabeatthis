@@ -21,6 +21,7 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
     this._reconcileConsent,
     this._receiveOperations,
     this._watchOperations,
+    this._onAppOpened,
     this._pollInterval = const Duration(seconds: 15),
     this._retryInitialDelay = const Duration(seconds: 30),
     this._retryMaxDelay = const Duration(minutes: 30),
@@ -29,6 +30,9 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
   final TypedFamilyMirrorUiPublisher _publisher;
   final Future<TypedFamilyMirrorScope?> Function(String uid) _readScope;
   final void Function(String, Object, StackTrace) _onError;
+
+  /// Clears the owner's own retry limits (e.g. transport activation).
+  final void Function()? _onAppOpened;
   final Duration? _pollInterval;
   final Duration _retryInitialDelay;
   final Duration _retryMaxDelay;
@@ -86,6 +90,16 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
     if (interval != null) {
       _poll = Timer.periodic(interval, (_) => requestSync());
     }
+    _run();
+  }
+
+  /// The user opened the app: retry everything at once, without waiting for
+  /// the backoff, and receive from the current watch pages.
+  void wakeOnAppOpened() {
+    if (_disposed || _uid == null) return;
+    _onAppOpened?.call();
+    _cancelRetry();
+    _receiveDue = true;
     _run();
   }
 
