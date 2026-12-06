@@ -28,9 +28,6 @@ class FirestoreCaregiverDomainWrites {
     'activityLogs',
   ];
 
-  Iterable<Stream<void>> watchPendingKinds(TypedFamilyMirrorScope scope) =>
-      typedDraftKinds.map((kind) => watchPending(scope, kind));
-
   String newOperationId() =>
       'draft_${firestore.collection('families').doc().id}';
 
@@ -80,7 +77,18 @@ class FirestoreCaregiverDomainWrites {
         .distinct();
   }
 
-  Stream<void> watchPending(TypedFamilyMirrorScope scope, String kind) async* {
+  Stream<void> watchPending(TypedFamilyMirrorScope scope, String kind) =>
+      watchPendingOperations(scope, kind).map((_) {});
+
+  /// Page size of [watchPendingOperations]. A full page means more operations
+  /// may wait beyond it, so the inbox then lists that kind from the server.
+  static const watchPageSize = 50;
+
+  /// Server snapshots of the operations still waiting for a child ID. Each
+  /// snapshot is the complete current page, so a new subscription (including
+  /// one after a reconnect) also delivers everything that arrived meanwhile.
+  Stream<({List<QueryDocumentSnapshot<Map<String, dynamic>>> documents})>
+  watchPendingOperations(TypedFamilyMirrorScope scope, String kind) async* {
     yield* (await _documents(
           scope.ownerUid,
           kind: kind,
@@ -89,14 +97,14 @@ class FirestoreCaregiverDomainWrites {
         .where('sourceId', isEqualTo: scope.sourceId)
         .where('consentRevision', isEqualTo: scope.consentRevision)
         .where('id', isNull: true)
-        .limit(50)
+        .limit(watchPageSize)
         .snapshots(includeMetadataChanges: true)
         .where(
           (snapshot) =>
               !snapshot.metadata.isFromCache &&
               !snapshot.metadata.hasPendingWrites,
         )
-        .map((_) {});
+        .map((snapshot) => (documents: snapshot.docs));
   }
 
   Stream<QueryDocumentSnapshot<Map<String, dynamic>>> pending({
@@ -391,6 +399,88 @@ final class FirestoreCaregiverOperationInbox
       expectedFamilyId: scope.familyId,
     );
   }
+}
+
+/// Child-side inbox fed by the server snapshots of the pending-operation
+/// watches, so listing does not poll Firestore. Authorization, binding and
+/// rejection still reread or write each operation on the server.
+final class WatchedCaregiverOperationInbox
+    implements CaregiverDomainOperationInbox {
+  WatchedCaregiverOperationInbox(this.writes)
+    : _remote = FirestoreCaregiverOperationInbox(writes);
+
+  final FirestoreCaregiverDomainWrites writes;
+  final FirestoreCaregiverOperationInbox _remote;
+  TypedFamilyMirrorScope? _scope;
+  final _pages = <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
+
+  /// One stream per kind. Each server snapshot replaces the remembered page
+  /// and then emits, so the listener can wake the receiver.
+  Iterable<Stream<void>> watch(TypedFamilyMirrorScope scope) {
+    _scope = scope;
+    _pages.clear();
+    return [
+      for (final kind in FirestoreCaregiverDomainWrites.typedDraftKinds)
+        writes.watchPendingOperations(scope, kind).map((page) {
+          if (identical(_scope, scope)) _pages[kind] = page.documents;
+        }),
+    ];
+  }
+
+  @override
+  Stream<CaregiverDomainOperation> pending(
+    TypedFamilyMirrorScope scope,
+  ) async* {
+    final watched = _scope;
+    if (watched == null || !_sameScope(watched, scope)) return;
+    for (final kind in FirestoreCaregiverDomainWrites.typedDraftKinds) {
+      final page = _pages[kind];
+      if (page == null) continue;
+      // A full page can hide later operations behind ones that stay pending.
+      final documents =
+          page.length < FirestoreCaregiverDomainWrites.watchPageSize
+          ? Stream.fromIterable(List.of(page))
+          : writes.pending(
+              childUid: scope.ownerUid,
+              sourceId: scope.sourceId,
+              consentRevision: scope.consentRevision,
+              kind: kind,
+              expectedFamilyId: scope.familyId,
+            );
+      await for (final document in documents) {
+        final operation = caregiverDomainOperationFromData(
+          document.id,
+          document.data(),
+        );
+        if (operation != null) yield operation;
+      }
+    }
+  }
+
+  static bool _sameScope(TypedFamilyMirrorScope a, TypedFamilyMirrorScope b) =>
+      a.ownerUid == b.ownerUid &&
+      a.sourceId == b.sourceId &&
+      a.consentRevision == b.consentRevision &&
+      a.familyId == b.familyId;
+
+  @override
+  Future<CaregiverDomainOperation?> authorize(
+    TypedFamilyMirrorScope scope,
+    CaregiverDomainOperation operation,
+  ) => _remote.authorize(scope, operation);
+
+  @override
+  Future<void> reject(
+    TypedFamilyMirrorScope scope,
+    CaregiverDomainOperation operation,
+  ) => _remote.reject(scope, operation);
+
+  @override
+  Future<void> bind(
+    TypedFamilyMirrorScope scope,
+    CaregiverDomainOperation operation,
+    int id,
+  ) => _remote.bind(scope, operation, id);
 }
 
 /// Malformed documents return null and are never applied.

@@ -17,6 +17,7 @@ import '../app_mode/application_device_mode.dart';
 import '../auth/google_authentication_providers.dart';
 import '../ingredient_catalog/ingredient_catalog_providers.dart';
 import 'family_mirror_integration.dart';
+import 'firestore_caregiver_domain_writes.dart';
 import 'remote_database_provider.dart';
 import 'typed_caregiver_operation_receiver.dart';
 import 'typed_family_mirror_dispatcher.dart';
@@ -62,13 +63,25 @@ final _visibleChildOwnerProvider = Provider.autoDispose<String?>((ref) {
   return account.isLoading ? null : account.asData?.value?.uid;
 });
 
-/// Caregiver operations share the typed publisher's family scope.
+/// Caregiver operations share the typed publisher's family scope. The inbox
+/// lists operations from its server watches instead of polling Firestore.
 final typedCaregiverOperationInboxProvider =
-    Provider<CaregiverDomainOperationInbox?>((ref) {
+    Provider<WatchedCaregiverOperationInbox?>((ref) {
       if (ref.watch(typedFamilyMirrorUiPublisherProvider) == null) return null;
       final config = ref.watch(remoteDatabaseConfigProvider);
-      return ref.watch(remoteDatabaseProvider(config))?.caregiverInbox;
+      final remote = ref.watch(remoteDatabaseProvider(config));
+      return remote == null
+          ? null
+          : WatchedCaregiverOperationInbox(remote.caregiverWrites);
     });
+
+/// Delay before watching the family membership again after its watch failed.
+Duration familyBindingRetryDelay(int failures) {
+  const initial = Duration(seconds: 30);
+  const max = Duration(minutes: 30);
+  final delay = initial * (1 << (failures - 1).clamp(0, 6));
+  return delay > max ? max : delay;
+}
 
 /// Keep a listener in the UI root for the lifetime of opted-in publication.
 final typedFamilyMirrorUiRuntimeProvider =
@@ -179,10 +192,15 @@ final typedFamilyMirrorUiRuntimeProvider =
             ? null
             : (scope, {required permitted}) =>
                   operations.receivePending(scope, permitted: permitted),
-        watchOperations: remote == null || operations == null
+        watchOperations: inbox == null || operations == null
             ? null
-            : (scope) => remote.caregiverWrites.watchPendingKinds(scope),
+            : inbox.watch,
         publisher: publisher,
+        // The service has no UI connection to watch for; its local wakes come
+        // from the AAPS data rhythm and from the UI's explicit requests.
+        pollInterval: ref.watch(typedMirrorForegroundContainerProvider)
+            ? null
+            : const Duration(seconds: 15),
         readScope: (uid) async {
           if (!await ownsExecutor() ||
               !ref.mounted ||
@@ -224,19 +242,18 @@ final typedFamilyMirrorUiRuntimeProvider =
           runtime.requestSync();
         }
       });
+      Timer? familyBindingRetry;
+      var familyBindingFailures = 0;
       ref.onDispose(() {
         runtime.dispose();
         unawaited(changes.cancel());
         unawaited(familyBinding?.cancel());
+        familyBindingRetry?.cancel();
       });
-      ref.listen(_visibleChildOwnerProvider, (_, uid) {
-        unawaited(familyBinding?.cancel());
-        familyBinding = null;
-        reconciled = null;
-        observedFamily = null;
-        runtime.setVisibleAccount(uid);
-        if (uid == null || remote == null) return;
-        familyBinding = remote.firestore
+      void watchFamilyBinding(String uid) {
+        final firestore = remote?.firestore;
+        if (firestore == null) return;
+        familyBinding = firestore
             .doc(familyMembershipPath(uid))
             .snapshots()
             .where((snapshot) => !snapshot.metadata.isFromCache)
@@ -248,17 +265,44 @@ final typedFamilyMirrorUiRuntimeProvider =
                     ref.read(_visibleChildOwnerProvider) != uid) {
                   return;
                 }
+                familyBindingFailures = 0;
                 observedFamily = family is String ? family : null;
                 reconciled = null;
-                runtime.requestSync();
+                runtime.requestReceive();
               },
               onError: (Object error) {
                 Log.w(
                   'TypedFamilyMirror',
                   'Family binding watch failed (${error.runtimeType})',
                 );
+                unawaited(familyBinding?.cancel());
+                familyBinding = null;
+                familyBindingRetry?.cancel();
+                familyBindingRetry = Timer(
+                  familyBindingRetryDelay(++familyBindingFailures),
+                  () {
+                    familyBindingRetry = null;
+                    if (ref.mounted &&
+                        ref.read(_visibleChildOwnerProvider) == uid) {
+                      watchFamilyBinding(uid);
+                    }
+                  },
+                );
               },
             );
+      }
+
+      ref.listen(_visibleChildOwnerProvider, (_, uid) {
+        unawaited(familyBinding?.cancel());
+        familyBinding = null;
+        familyBindingRetry?.cancel();
+        familyBindingRetry = null;
+        familyBindingFailures = 0;
+        reconciled = null;
+        observedFamily = null;
+        runtime.setVisibleAccount(uid);
+        if (uid == null) return;
+        watchFamilyBinding(uid);
       }, fireImmediately: true);
       return runtime;
     });

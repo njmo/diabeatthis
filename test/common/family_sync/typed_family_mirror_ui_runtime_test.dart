@@ -68,6 +68,120 @@ void main() {
     });
   });
 
+  test('without polling, local wakes publish but never receive', () {
+    fakeAsync((time) {
+      final changes = StreamController<void>.broadcast();
+      final publisher = _Publisher();
+      var receives = 0;
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: publisher,
+        readScope: (_) async => _firstScope,
+        receiveOperations: (_, {required permitted}) async => receives++,
+        watchOperations: (_) => [changes.stream],
+        onError: (_, error, _) => fail(error.toString()),
+        pollInterval: null,
+      );
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      expect(receives, 1);
+      expect(publisher.scopes, hasLength(1));
+
+      time.elapse(const Duration(hours: 1));
+      expect(time.periodicTimerCount, 0);
+      expect(time.pendingTimers, isEmpty);
+      expect(publisher.scopes, hasLength(1));
+
+      runtime.requestSync();
+      time.flushMicrotasks();
+      expect(publisher.scopes, hasLength(2));
+      expect(receives, 1);
+
+      changes.add(null);
+      time.flushMicrotasks();
+      expect(receives, 2);
+      runtime.dispose();
+      unawaited(changes.close());
+      time.flushMicrotasks();
+    });
+  });
+
+  test('a failed receive retries with backoff until it succeeds', () {
+    fakeAsync((time) {
+      var receives = 0;
+      var failures = 2;
+      final errors = <String>[];
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: _Publisher(),
+        readScope: (_) async => _firstScope,
+        receiveOperations: (_, {required permitted}) async {
+          receives++;
+          if (failures-- > 0) throw StateError('Offline');
+        },
+        onError: (operation, _, _) => errors.add(operation),
+        pollInterval: null,
+      );
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      expect(receives, 1);
+
+      time.elapse(const Duration(seconds: 29));
+      expect(receives, 1);
+      time.elapse(const Duration(seconds: 1));
+      expect(receives, 2);
+
+      // The second failure doubles the delay.
+      time.elapse(const Duration(seconds: 59));
+      expect(receives, 2);
+      time.elapse(const Duration(seconds: 1));
+      expect(receives, 3);
+      expect(errors, ['receive caregiver drafts', 'receive caregiver drafts']);
+
+      time.elapse(const Duration(hours: 2));
+      expect(receives, 3);
+      expect(time.pendingTimers, isEmpty);
+      runtime.dispose();
+    });
+  });
+
+  test('a failed watch subscribes again and receives what it missed', () {
+    fakeAsync((time) {
+      final watches = <StreamController<void>>[];
+      var receives = 0;
+      final errors = <String>[];
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: _Publisher(),
+        readScope: (_) async => _firstScope,
+        receiveOperations: (_, {required permitted}) async => receives++,
+        watchOperations: (_) {
+          final watch = StreamController<void>.broadcast();
+          watches.add(watch);
+          return [watch.stream];
+        },
+        onError: (operation, _, _) => errors.add(operation),
+        pollInterval: null,
+      );
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      expect(watches, hasLength(1));
+      expect(receives, 1);
+
+      watches.single.addError(StateError('Unavailable'));
+      time.flushMicrotasks();
+      expect(errors, ['watch caregiver drafts']);
+      expect(watches.single.hasListener, isFalse);
+
+      time.elapse(const Duration(seconds: 30));
+      expect(watches, hasLength(2));
+      expect(receives, 2);
+      expect(time.pendingTimers, isEmpty);
+      runtime.dispose();
+      for (final watch in watches) {
+        unawaited(watch.close());
+      }
+      time.flushMicrotasks();
+    });
+  });
+
   test('retries consent reconciliation with publication disabled', () {
     fakeAsync((clock) {
       var attempts = 0;

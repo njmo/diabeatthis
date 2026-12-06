@@ -4,8 +4,15 @@ import '../../core/drift/family_sync/typed_family_mirror_store.dart';
 import 'mirrored_database.dart';
 import 'typed_family_mirror_dispatcher.dart';
 
-/// Owned by the UI container. Periodic wakes see SQLite changes committed by
-/// other connections, including foreground work while the UI was suspended.
+/// Publishes local records and receives caregiver operations for one account.
+///
+/// Caregiver operations are received only when their server watch reports a
+/// change, when the account or scope becomes current, or on a retry after a
+/// failure: nothing polls Firestore. Local wakes ([requestSync], the optional
+/// [pollInterval] and SQLite change notifications) only publish queued local
+/// records, which costs no network while the queue is empty. The UI polls to
+/// see SQLite changes committed by other connections; the foreground service
+/// passes no interval and wakes the runtime on the AAPS data rhythm instead.
 final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
   TypedFamilyMirrorUiRuntime({
     required this._publisher,
@@ -15,12 +22,16 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
     this._receiveOperations,
     this._watchOperations,
     this._pollInterval = const Duration(seconds: 15),
+    this._retryInitialDelay = const Duration(seconds: 30),
+    this._retryMaxDelay = const Duration(minutes: 30),
   });
 
   final TypedFamilyMirrorUiPublisher _publisher;
   final Future<TypedFamilyMirrorScope?> Function(String uid) _readScope;
   final void Function(String, Object, StackTrace) _onError;
-  final Duration _pollInterval;
+  final Duration? _pollInterval;
+  final Duration _retryInitialDelay;
+  final Duration _retryMaxDelay;
   final Future<void> Function(String uid, bool Function() stillVisible)?
   _reconcileConsent;
 
@@ -35,6 +46,12 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
   _watchOperations;
 
   Timer? _poll;
+  Timer? _retry;
+  Duration? _retryDelay;
+
+  /// Set when caregiver operations may be waiting; cleared by a receive that
+  /// completed without a failure.
+  bool _receiveDue = false;
   TypedFamilyMirrorScope? _watchedScope;
   final _operationSubscriptions = <StreamSubscription<void>>[];
   String? _uid;
@@ -56,13 +73,25 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
     if (_disposed || uid == _uid) return;
     _generation++;
     _poll?.cancel();
+    _poll = null;
+    _cancelRetry();
     _stopWatchingOperations();
     _wakePending = false;
     if (_uid != null) _publisher.pause();
     _uid = uid;
     if (uid == null) return;
 
-    _poll = Timer.periodic(_pollInterval, (_) => requestSync());
+    _receiveDue = true;
+    final interval = _pollInterval;
+    if (interval != null) {
+      _poll = Timer.periodic(interval, (_) => requestSync());
+    }
+    requestSync();
+  }
+
+  /// Wake for a caregiver operation that may be waiting on the server.
+  void requestReceive() {
+    _receiveDue = true;
     requestSync();
   }
 
@@ -79,11 +108,13 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
   }
 
   Future<void> _flush(String uid, int generation) async {
+    bool stillVisible() => generation == _generation && uid == _uid;
+    var failed = false;
     try {
-      bool stillVisible() => generation == _generation && uid == _uid;
       try {
         await _reconcileConsent?.call(uid, stillVisible);
       } catch (error, stack) {
+        failed = true;
         if (stillVisible()) _onError('reconcile consent', error, stack);
       }
       if (!stillVisible()) return;
@@ -105,24 +136,39 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
       }
 
       final receive = _receiveOperations;
-      if (receive != null) {
+      if (receive != null && _receiveDue) {
+        _receiveDue = false;
         try {
           await receive(scope, permitted: permitted);
         } catch (error, stack) {
-          if (stillVisible()) _onError('receive caregiver drafts', error, stack);
+          failed = true;
+          if (stillVisible()) {
+            _receiveDue = true;
+            _onError('receive caregiver drafts', error, stack);
+          }
         }
       }
       try {
         await _publisher.flush(scope, permitted: permitted);
       } catch (error, stack) {
+        failed = true;
         if (stillVisible()) _onError('publish records', error, stack);
       }
     } catch (error, stack) {
+      failed = true;
       if (generation == _generation) {
         _onError('prepare publication scope', error, stack);
       }
     } finally {
       _running = false;
+      if (stillVisible() && !_disposed) {
+        if (failed) {
+          _scheduleRetry();
+        } else {
+          // This run already subscribed again and received what was due.
+          _cancelRetry();
+        }
+      }
       if (_wakePending) {
         _wakePending = false;
         requestSync();
@@ -146,19 +192,50 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
       _operationSubscriptions.add(
         stream.listen(
           (_) {
-            if (identical(_watchedScope, scope)) requestSync();
+            if (identical(_watchedScope, scope)) requestReceive();
           },
           onError: (Object error, StackTrace stack) {
             if (!identical(_watchedScope, scope)) return;
             _stopWatchingOperations();
             _onError('watch caregiver drafts', error, stack);
+            _resubscribeLater();
           },
           onDone: () {
-            if (identical(_watchedScope, scope)) _stopWatchingOperations();
+            if (!identical(_watchedScope, scope)) return;
+            _stopWatchingOperations();
+            _resubscribeLater();
           },
         ),
       );
     }
+  }
+
+  /// The next run subscribes again; its first server snapshot replays every
+  /// operation that arrived while the watch was down.
+  void _resubscribeLater() {
+    _receiveDue = true;
+    _scheduleRetry();
+  }
+
+  void _scheduleRetry() {
+    if (_disposed || _uid == null || _retry != null) return;
+    final previous = _retryDelay;
+    final delay = previous == null
+        ? _retryInitialDelay
+        : previous * 2 > _retryMaxDelay
+        ? _retryMaxDelay
+        : previous * 2;
+    _retryDelay = delay;
+    _retry = Timer(delay, () {
+      _retry = null;
+      requestSync();
+    });
+  }
+
+  void _cancelRetry() {
+    _retry?.cancel();
+    _retry = null;
+    _retryDelay = null;
   }
 
   void _stopWatchingOperations() {
