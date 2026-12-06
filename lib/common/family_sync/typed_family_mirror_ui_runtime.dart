@@ -86,17 +86,27 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
     if (interval != null) {
       _poll = Timer.periodic(interval, (_) => requestSync());
     }
-    requestSync();
+    _run();
   }
 
-  /// Wake for a caregiver operation that may be waiting on the server.
+  /// Wake for a caregiver operation that may be waiting on the server. New
+  /// server data is handled at once, even while a failure backs off.
   void requestReceive() {
     _receiveDue = true;
-    requestSync();
+    _run();
   }
 
+  /// A local wake: UI poll, AAPS data rhythm, SQLite changes or an explicit
+  /// request. It is skipped while a failure backs off: the pending retry
+  /// publishes everything queued, so a persistent failure is not retried on
+  /// every wake.
   @override
   void requestSync() {
+    if (_retry != null) return;
+    _run();
+  }
+
+  void _run() {
     final uid = _uid;
     if (uid == null) return;
     if (_running) {
@@ -122,6 +132,9 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
       if (!stillVisible()) return;
       if (scope == null || scope.ownerUid != uid) {
         _stopWatchingOperations();
+        // Operations may still wait for this account; check again on the
+        // backoff schedule (locally, while the scope stays unavailable).
+        if (_receiveOperations != null && _receiveDue) failed = true;
         return;
       }
       _ensureOperationWatch(scope);
@@ -138,8 +151,21 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
       final receive = _receiveOperations;
       if (receive != null && _receiveDue) {
         _receiveDue = false;
+        // A receive that stopped on a denied permission, even briefly, may
+        // have left operations behind without a new snapshot to report them.
+        var denied = false;
+        Future<bool> receivePermitted() async {
+          final allowed = await permitted();
+          if (!allowed) denied = true;
+          return allowed;
+        }
+
         try {
-          await receive(scope, permitted: permitted);
+          await receive(scope, permitted: receivePermitted);
+          if (denied && stillVisible()) {
+            _receiveDue = true;
+            failed = true;
+          }
         } catch (error, stack) {
           failed = true;
           if (stillVisible()) {
@@ -164,14 +190,15 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
       if (stillVisible() && !_disposed) {
         if (failed) {
           _scheduleRetry();
-        } else {
-          // This run already subscribed again and received what was due.
+        } else if (!_receiveDue) {
+          // This run subscribed again and received everything that was due.
+          // A watch that failed during the run keeps its pending retry.
           _cancelRetry();
         }
       }
       if (_wakePending) {
         _wakePending = false;
-        requestSync();
+        _run();
       }
     }
   }
@@ -228,7 +255,7 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
     _retryDelay = delay;
     _retry = Timer(delay, () {
       _retry = null;
-      requestSync();
+      _run();
     });
   }
 

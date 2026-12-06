@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 const _interval = Duration(seconds: 15);
+const _retry = Duration(seconds: 30);
 const _firstScope = TypedFamilyMirrorScope(
   ownerUid: 'first',
   sourceId: 'source',
@@ -182,6 +183,107 @@ void main() {
     });
   });
 
+  test('a watch failing during a successful run still subscribes again', () {
+    fakeAsync((time) {
+      final watches = <StreamController<void>>[];
+      final publish = Completer<void>();
+      var flushes = 0;
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: _Publisher(
+          onFlush: (_) async {
+            if (++flushes == 1) await publish.future;
+          },
+        ),
+        readScope: (_) async => _firstScope,
+        receiveOperations: (_, {required permitted}) async {},
+        watchOperations: (_) {
+          final watch = StreamController<void>.broadcast();
+          watches.add(watch);
+          return [watch.stream];
+        },
+        onError: (_, _, _) {},
+        pollInterval: null,
+      );
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      expect(watches, hasLength(1));
+
+      watches.single.addError(StateError('Unavailable'));
+      time.flushMicrotasks();
+      publish.complete();
+      time.flushMicrotasks();
+
+      time.elapse(const Duration(seconds: 30));
+      expect(watches, hasLength(2));
+      expect(watches.last.hasListener, isTrue);
+      runtime.dispose();
+      for (final watch in watches) {
+        unawaited(watch.close());
+      }
+      time.flushMicrotasks();
+    });
+  });
+
+  test('a receive stopped by a lost permission runs again later', () {
+    fakeAsync((time) {
+      var allowed = true;
+      var receives = 0;
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: _Publisher(),
+        readScope: (_) async => allowed ? _firstScope : null,
+        receiveOperations: (_, {required permitted}) async {
+          receives++;
+          allowed = false;
+          expect(await permitted(), isFalse);
+        },
+        onError: (_, error, _) => fail(error.toString()),
+        pollInterval: null,
+      );
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      expect(receives, 1);
+
+      // Still unavailable at the first retry: it keeps retrying on its own.
+      time.elapse(const Duration(seconds: 30));
+      expect(receives, 1);
+      allowed = true;
+      time.elapse(const Duration(seconds: 60));
+      expect(receives, 2);
+      runtime.dispose();
+    });
+  });
+
+  test('local wakes wait for the backoff after a failure', () {
+    fakeAsync((time) {
+      var publishes = 0;
+      final runtime = TypedFamilyMirrorUiRuntime(
+        publisher: _Publisher(
+          onFlush: (_) async {
+            publishes++;
+            throw StateError('Offline');
+          },
+        ),
+        readScope: (_) async => _firstScope,
+        onError: (_, _, _) {},
+        pollInterval: null,
+      );
+      runtime.setVisibleAccount('first');
+      time.flushMicrotasks();
+      expect(publishes, 1);
+
+      for (var i = 0; i < 5; i++) {
+        time.elapse(const Duration(seconds: 5));
+        runtime.requestSync();
+        time.flushMicrotasks();
+      }
+      expect(publishes, 1);
+
+      time.elapse(const Duration(seconds: 5));
+      expect(publishes, 2);
+      runtime.dispose();
+    });
+  });
+
   test('retries consent reconciliation with publication disabled', () {
     fakeAsync((clock) {
       var attempts = 0;
@@ -205,7 +307,10 @@ void main() {
       runtime.setVisibleAccount('first');
       clock.flushMicrotasks();
       expect(failures, 1);
+      // A failure retries on the backoff schedule, not on the next poll.
       clock.elapse(_interval);
+      expect(attempts, 1);
+      clock.elapse(_retry - _interval);
       expect(attempts, 2);
       expect(failures, 1);
       runtime.dispose();
@@ -237,7 +342,7 @@ void main() {
       expect(publisher.scopes, [_firstScope]);
 
       scope = null;
-      time.elapse(_interval);
+      time.elapse(_retry);
       expect(failedOperations, ['reconcile consent', 'reconcile consent']);
       expect(received, 1);
       expect(publisher.scopes, [_firstScope]);

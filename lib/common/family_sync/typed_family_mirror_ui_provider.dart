@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
@@ -75,6 +76,10 @@ final typedCaregiverOperationInboxProvider =
           : WatchedCaregiverOperationInbox(remote.caregiverWrites);
     });
 
+/// Minimum time between server activation attempts of the typed transport,
+/// unless the account or its family binding changed meanwhile.
+const typedMirrorActivationInterval = Duration(minutes: 15);
+
 /// Delay before watching the family membership again after its watch failed.
 Duration familyBindingRetryDelay(int failures) {
   const initial = Duration(seconds: 30);
@@ -102,6 +107,22 @@ final typedFamilyMirrorUiRuntimeProvider =
             );
 
       ({String uid, String source, int revision, String? family})? reconciled;
+      // Activation reads the server and reports failures as "not active", so
+      // without a limit every local wake would read again until it succeeds.
+      // An account or family change clears the limit. The activation right
+      // after a new grant is reconciled is not limited: it runs once per grant.
+      DateTime? lastActivationAttempt;
+      bool activationAllowed() {
+        final last = lastActivationAttempt;
+        final now = clock.now();
+        if (last != null &&
+            now.difference(last).abs() < typedMirrorActivationInterval) {
+          return false;
+        }
+        lastActivationAttempt = now;
+        return true;
+      }
+
       String? observedFamily;
       StreamSubscription<Object?>? familyBinding;
       int? executor;
@@ -119,7 +140,7 @@ final typedFamilyMirrorUiRuntimeProvider =
             : (uid, stillVisible) async {
                 if (!stillVisible()) return;
                 var typed = await usesTypedFamilyMirror(db);
-                if (!typed) {
+                if (!typed && activationAllowed()) {
                   typed = await remote.activateTypedMirror(
                     store,
                     uid: uid,
@@ -238,6 +259,7 @@ final typedFamilyMirrorUiRuntimeProvider =
         for (final integration in familyMirrorIntegrations) integration.table,
       };
       final changes = db.tableUpdates().listen((updates) {
+        // During a failure backoff the retry publishes these changes too.
         if (updates.any((update) => mirrorTables.contains(update.table))) {
           runtime.requestSync();
         }
@@ -250,6 +272,7 @@ final typedFamilyMirrorUiRuntimeProvider =
         unawaited(familyBinding?.cancel());
         familyBindingRetry?.cancel();
       });
+      late final void Function(String uid) watchFamilyBindingLater;
       void watchFamilyBinding(String uid) {
         final firestore = remote?.firestore;
         if (firestore == null) return;
@@ -268,6 +291,7 @@ final typedFamilyMirrorUiRuntimeProvider =
                 familyBindingFailures = 0;
                 observedFamily = family is String ? family : null;
                 reconciled = null;
+                lastActivationAttempt = null;
                 runtime.requestReceive();
               },
               onError: (Object error) {
@@ -275,22 +299,26 @@ final typedFamilyMirrorUiRuntimeProvider =
                   'TypedFamilyMirror',
                   'Family binding watch failed (${error.runtimeType})',
                 );
-                unawaited(familyBinding?.cancel());
-                familyBinding = null;
-                familyBindingRetry?.cancel();
-                familyBindingRetry = Timer(
-                  familyBindingRetryDelay(++familyBindingFailures),
-                  () {
-                    familyBindingRetry = null;
-                    if (ref.mounted &&
-                        ref.read(_visibleChildOwnerProvider) == uid) {
-                      watchFamilyBinding(uid);
-                    }
-                  },
-                );
+                watchFamilyBindingLater(uid);
               },
+              onDone: () => watchFamilyBindingLater(uid),
             );
       }
+
+      watchFamilyBindingLater = (uid) {
+        unawaited(familyBinding?.cancel());
+        familyBinding = null;
+        familyBindingRetry?.cancel();
+        familyBindingRetry = Timer(
+          familyBindingRetryDelay(++familyBindingFailures),
+          () {
+            familyBindingRetry = null;
+            if (ref.mounted && ref.read(_visibleChildOwnerProvider) == uid) {
+              watchFamilyBinding(uid);
+            }
+          },
+        );
+      };
 
       ref.listen(_visibleChildOwnerProvider, (_, uid) {
         unawaited(familyBinding?.cancel());
@@ -299,6 +327,7 @@ final typedFamilyMirrorUiRuntimeProvider =
         familyBindingRetry = null;
         familyBindingFailures = 0;
         reconciled = null;
+        lastActivationAttempt = null;
         observedFamily = null;
         runtime.setVisibleAccount(uid);
         if (uid == null) return;

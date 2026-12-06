@@ -64,7 +64,7 @@ void main() {
     expect(await inbox.pending(otherFamily).toList(), isEmpty);
   });
 
-  test('a full page lists that kind from the server', () async {
+  test('lists every pending operation without a page limit', () async {
     final writes = _Writes();
     final inbox = WatchedCaregiverOperationInbox(writes);
     final events = [
@@ -75,16 +75,16 @@ void main() {
         await event.cancel();
       }
     });
+    // Operations that stay pending must not hide a later one.
     writes.page('meals', [
-      for (var i = 0; i < FirestoreCaregiverDomainWrites.watchPageSize; i++)
-        _document('m$i', 'meals'),
+      for (var i = 0; i < 120; i++) _document('m$i', 'meals'),
     ]);
-    writes.server['meals'] = [_document('beyond', 'meals')];
     await pumpEventQueue();
 
     final listed = await inbox.pending(_scope).toList();
-    expect(listed.map((operation) => operation.operationId), ['beyond']);
-    expect(writes.serverListings, ['meals']);
+    expect(listed, hasLength(120));
+    expect(listed.last.operationId, 'm119');
+    expect(writes.serverListings, isEmpty);
   });
 }
 
@@ -107,7 +107,6 @@ final class _Writes extends FirestoreCaregiverDomainWrites {
           ({List<QueryDocumentSnapshot<Map<String, dynamic>>> documents})
         >
       >{};
-  final server = <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
   final serverListings = <String>[];
 
   void page(String kind, List<QueryDocumentSnapshot<Map<String, dynamic>>> d) =>
@@ -127,7 +126,7 @@ final class _Writes extends FirestoreCaregiverDomainWrites {
     String? expectedFamilyId,
   }) {
     serverListings.add(kind);
-    return Stream.fromIterable(server[kind] ?? const []);
+    return const Stream.empty();
   }
 }
 

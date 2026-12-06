@@ -80,13 +80,11 @@ class FirestoreCaregiverDomainWrites {
   Stream<void> watchPending(TypedFamilyMirrorScope scope, String kind) =>
       watchPendingOperations(scope, kind).map((_) {});
 
-  /// Page size of [watchPendingOperations]. A full page means more operations
-  /// may wait beyond it, so the inbox then lists that kind from the server.
-  static const watchPageSize = 50;
-
-  /// Server snapshots of the operations still waiting for a child ID. Each
-  /// snapshot is the complete current page, so a new subscription (including
+  /// Server snapshots of all operations still waiting for a child ID. Each
+  /// snapshot is the complete current set, so a new subscription (including
   /// one after a reconnect) also delivers everything that arrived meanwhile.
+  /// There is no limit: with one, a new operation beyond a page of operations
+  /// that stay pending would never change the snapshot.
   Stream<({List<QueryDocumentSnapshot<Map<String, dynamic>>> documents})>
   watchPendingOperations(TypedFamilyMirrorScope scope, String kind) async* {
     yield* (await _documents(
@@ -97,7 +95,6 @@ class FirestoreCaregiverDomainWrites {
         .where('sourceId', isEqualTo: scope.sourceId)
         .where('consentRevision', isEqualTo: scope.consentRevision)
         .where('id', isNull: true)
-        .limit(watchPageSize)
         .snapshots(includeMetadataChanges: true)
         .where(
           (snapshot) =>
@@ -436,18 +433,7 @@ final class WatchedCaregiverOperationInbox
     for (final kind in FirestoreCaregiverDomainWrites.typedDraftKinds) {
       final page = _pages[kind];
       if (page == null) continue;
-      // A full page can hide later operations behind ones that stay pending.
-      final documents =
-          page.length < FirestoreCaregiverDomainWrites.watchPageSize
-          ? Stream.fromIterable(List.of(page))
-          : writes.pending(
-              childUid: scope.ownerUid,
-              sourceId: scope.sourceId,
-              consentRevision: scope.consentRevision,
-              kind: kind,
-              expectedFamilyId: scope.familyId,
-            );
-      await for (final document in documents) {
+      for (final document in List.of(page)) {
         final operation = caregiverDomainOperationFromData(
           document.id,
           document.data(),
