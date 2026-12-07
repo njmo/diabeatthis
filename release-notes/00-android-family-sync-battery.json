@@ -1,0 +1,5 @@
+{
+  "platforms": ["android"],
+  "pl-PL": "Naprawiono duże zużycie baterii na telefonie dziecka po włączeniu opiekuna. Synchronizacja rodziny nie odpytuje już stale serwera, tylko reaguje na zmiany i dane z AAPS.",
+  "en-US": "Fixed high battery drain on the child's phone after adding a caregiver. Family sync no longer polls the server constantly; it reacts to changes and AAPS data."
+}

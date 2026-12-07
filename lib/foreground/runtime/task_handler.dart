@@ -37,6 +37,7 @@ import '../task/base/collector_context.dart';
 import '../task/tasks/aaps_carbs_request_monitor_task.dart';
 import '../task/tasks/activity_monitor_task/activity_monitor_task.dart';
 import '../task/tasks/activity_schedule_task.dart';
+import '../task/tasks/family_mirror_wake_task.dart';
 import '../task/tasks/low_treatment_handoff_task.dart';
 import '../task/tasks/low_treatment_upload_task.dart';
 import '../task/tasks/meal_monitor_task/meal_monitor_task.dart';
@@ -122,6 +123,9 @@ class MyTaskHandler extends TaskHandler with Logging {
       const AapsCarbsRequestMonitorTask(),
       const LowTreatmentHandoffTask(),
       const LowTreatmentUploadTask(),
+      FamilyMirrorWakeTask(
+        wake: () => _typedFamilyMirror?.read()?.requestSync(),
+      ),
     ];
     for (final task in tasks) {
       _taskScheduler!.startTask(task, runtimeContext);
@@ -208,6 +212,10 @@ class MyTaskHandler extends TaskHandler with Logging {
   @override
   void onReceiveData(Object data) {
     if (_isStopping) return;
+    if (data == familyMirrorAppOpenedRequest) {
+      _typedFamilyMirror?.read()?.wakeOnAppOpened();
+      return;
+    }
     if (data == familyMirrorSyncRequest || data == familyMirrorCancelRequest) {
       final typed = _typedFamilyMirror?.read();
       if (data == familyMirrorCancelRequest) typed?.cancelPendingRun();

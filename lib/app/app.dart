@@ -9,6 +9,7 @@ import '../common/events/data/app/execute_command_event.dart';
 import '../common/events/data/app/lifecycle_state_event.dart';
 import '../common/events/data/app/sync_data_key.dart';
 import '../common/events/data/app_event_data.dart';
+import '../common/family_sync/request_family_mirror_sync.dart';
 import '../common/family_sync/typed_family_mirror_ui_provider.dart';
 import '../common/l10n/application_language.dart';
 import '../common/l10n/language.dart';
@@ -160,6 +161,8 @@ class _MyAppState extends ConsumerState<MyApp>
       return;
     }
     _foregroundBridge!.reInitCommunicationPort();
+    // Launch and resume only; the service otherwise follows the AAPS rhythm.
+    requestFamilyMirrorAppOpened();
 
     final appEventRouter = ref.read(appEventRouterProvider);
     final bloodSugarReadings = ref.read(
