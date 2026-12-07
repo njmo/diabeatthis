@@ -1,5 +1,6 @@
 # Migracja zapisu domenowego i mirrora
 [Zadanie migracji flag Drift i spis automatycznych zapisów](drift-sync-flags-migration-task.md).
+[Plan przeniesienia synchronizacji w serwisie foreground do collectora i taska](family-mirror-collector-plan.md).
 
 ## Docelowy przepływ
 
