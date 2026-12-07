@@ -21,7 +21,11 @@ void main() {
         extendedCarbsDelayMinutes: 45,
         extendedCarbsDurationMinutes: 120,
       );
-  Map<String, dynamic> evidence({String? id, bool valid = true}) => {
+  Map<String, dynamic> evidence({
+    String? id,
+    bool valid = true,
+    Duration duration = const Duration(hours: 2),
+  }) => {
     'submissions': [
       {
         'at': wizardAt.millisecondsSinceEpoch,
@@ -34,7 +38,7 @@ void main() {
       'id': id,
       'at': entryAt.millisecondsSinceEpoch,
       'carbs': 15,
-      'duration': const Duration(hours: 2).inMilliseconds,
+      'duration': duration.inMilliseconds,
       'valid': valid,
     },
   };
@@ -305,4 +309,240 @@ void main() {
       expect((await state.readContext(1))!.extendedCarbsConfirmed, isFalse);
     },
   );
+
+  MealAddOnBolusContext pendingExtendedContext() => MealAddOnBolusContext(
+    originalStatus: 'bolused-eating',
+    eatingStartedAt: opened,
+    requestedAt: opened,
+    coveredCarbs: 30,
+    statusCoveredCarbs: 30,
+    reportedExtendedCarbs: 15,
+    requestedCarbs: 0,
+    requestedExtendedCarbs: 15,
+    awaitingBolus: false,
+    bolusConfirmed: true,
+  );
+  const extendedOnly = AapsBolusSuggestionNotificationEvent(
+    mealId: 1,
+    carbs: 0,
+    extendedCarbs: 15,
+    extendedCarbsAreAdditional: true,
+    extendedCarbsDelayMinutes: 45,
+    extendedCarbsDurationMinutes: 120,
+  );
+
+  test(
+    'finishing without eCarbs closes the request and frees later entries',
+    () async {
+      await db.mealDao.writeMeal(
+        1,
+        MealCompanion(
+          status: const Value('waiting-for-bolus'),
+          addOnBolusContext: Value(pendingExtendedContext().encode()),
+        ),
+      );
+      final closed = <String>[];
+      final calculator = MealCalculatorRequestController(
+        now: () => wizardAt.add(const Duration(minutes: 46)),
+        store: MemoryMealCalculatorRequestStore(),
+        publishWindow: (_, _) async {},
+        readContext: state.readContext,
+        isMealRelevant: state.isMealRelevant,
+        extendedCarbsSkipped: state.extendedCarbsSkipped,
+        closeWindow: (session) async => closed.add(session),
+        projectExtendedConfirmation: state.projectExtendedConfirmation,
+        readClaimedExtendedCarbs: state.readClaimedExtendedCarbs,
+        linkExtendedCarbs: state.linkExtendedCarbs,
+        onError: (error, _) => fail('$error'),
+      );
+      await calculator.register(extendedOnly, sessionId: 'pip');
+      expect(await calculator.hasPendingScheduledExtendedCarbs(1), isTrue);
+
+      expect(await db.mealDao.skipPendingExtendedCarbs(1), isTrue);
+      await calculator.dismissAfterManualContinuation(1);
+      expect(closed, ['pip'], reason: 'the eCarbs window must close');
+
+      // An entry made afterwards, e.g. for the next meal, stays free.
+      await calculator.observe(evidence());
+      expect(await links(), isEmpty);
+    },
+  );
+
+  test('an ended request never links new entries', () async {
+    // The contextual request finished without its eCarbs must not claim an
+    // entry.
+    await db.mealDao.writeMeal(
+      1,
+      MealCompanion(
+        status: const Value('summarized'),
+        skippedExtendedCarbs: const Value(15),
+        skippedExtendedCarbsRequestAt: Value(opened.millisecondsSinceEpoch),
+      ),
+    );
+    expect(
+      await state.linkExtendedCarbs(1, opened, 15, true, [
+        evidence()['extendedCarb'] as Map<String, dynamic>,
+      ], const {}),
+      isFalse,
+    );
+    await db.mealDao.updateMealStatus(2, 'skipped');
+    expect(
+      await state.linkExtendedCarbs(2, null, 15, true, [
+        evidence()['extendedCarb'] as Map<String, dynamic>,
+      ], const {}),
+      isFalse,
+    );
+    expect(await links(), isEmpty);
+  });
+
+  test('an entry owned by another meal never reports a surplus', () async {
+    await db.customStatement(
+      'INSERT INTO meal_extended_carb_link (meal_id,entry_created_at,grams,duration_minutes) VALUES (2,?,15,120)',
+      [entryAt.millisecondsSinceEpoch],
+    );
+    final surplus = <int>[];
+    final calculator = MealCalculatorRequestController(
+      now: () => wizardAt.add(const Duration(minutes: 46)),
+      store: MemoryMealCalculatorRequestStore(),
+      publishWindow: (_, _) async {},
+      readContext: state.readContext,
+      projectExtendedConfirmation: (_, _, _, _) async {},
+      onTreatmentSurplus: (id) async => surplus.add(id),
+      // A failed or stale claim read lets the tracker count the entry.
+      readClaimedExtendedCarbs: (_, _) async => const {},
+      linkExtendedCarbs: state.linkExtendedCarbs,
+      onError: (error, _) => fail('$error'),
+    );
+    await calculator.register(
+      const AapsBolusSuggestionNotificationEvent(
+        mealId: 1,
+        carbs: 30,
+        extendedCarbs: 10,
+        extendedCarbsDelayMinutes: 45,
+        extendedCarbsDurationMinutes: 120,
+      ),
+      openedAt: opened,
+    );
+    await calculator.observe(evidence());
+    expect(surplus, isEmpty);
+    expect((await links()).single.mealId, 2);
+  });
+
+  test(
+    'an entry whose duration was changed in AAPS is unlinked while open',
+    () async {
+      final calculator = controller();
+      await calculator.register(event(1), openedAt: opened);
+      await calculator.observe(evidence(id: 'ns-1'));
+      expect(await links(), hasLength(1));
+
+      await calculator.observe(
+        evidence(id: 'ns-1', duration: const Duration(hours: 1)),
+      );
+      expect(await links(), isEmpty);
+      expect(await calculator.hasPendingScheduledExtendedCarbs(1), isTrue);
+
+      // The entry can now serve the meal it really belongs to.
+      await calculator.register(
+        const AapsBolusSuggestionNotificationEvent(
+          mealId: 2,
+          carbs: 30,
+          extendedCarbs: 15,
+          extendedCarbsDelayMinutes: 45,
+          extendedCarbsDurationMinutes: 60,
+        ),
+        openedAt: opened,
+      );
+      await calculator.observe(
+        evidence(id: 'ns-1', duration: const Duration(hours: 1)),
+      );
+      expect((await links()).single.mealId, 2);
+    },
+  );
+
+  test(
+    'an earlier skip does not end a later request summarized while pending',
+    () async {
+      final later = opened.add(const Duration(minutes: 5));
+      // eCarbs of an earlier stage were skipped; an add-on then asked again
+      // and plain summarization cleared its context while still pending.
+      await db.mealDao.writeMeal(
+        1,
+        MealCompanion(
+          status: const Value('summarized'),
+          skippedExtendedCarbs: const Value(15),
+          skippedExtendedCarbsRequestAt: Value(opened.millisecondsSinceEpoch),
+        ),
+      );
+      expect(
+        await state.linkExtendedCarbs(1, later, 15, true, [
+          evidence()['extendedCarb'] as Map<String, dynamic>,
+        ], const {}),
+        isTrue,
+      );
+      expect(await state.extendedCarbsSkipped(1, later), isFalse);
+      expect(await state.extendedCarbsSkipped(1, opened), isTrue);
+    },
+  );
+
+  test(
+    'a legacy confirmation without links is relinked from the mirror',
+    () async {
+      await db.mealDao.writeMeal(
+        1,
+        MealCompanion(
+          status: const Value('waiting-for-bolus'),
+          addOnBolusContext: Value(confirmedContext().encode()),
+        ),
+      );
+      final withdrawn = await state.withdrawUnlinkedExtendedConfirmation(
+        1,
+        opened,
+        15,
+      );
+      expect(withdrawn, isTrue);
+      final calculator = MealCalculatorRequestController(
+        now: () => wizardAt.add(const Duration(minutes: 46)),
+        store: MemoryMealCalculatorRequestStore(),
+        publishWindow: (_, _) async {},
+        readContext: state.readContext,
+        projectExtendedConfirmation: state.projectExtendedConfirmation,
+        // After an upgrade or restore the entry is already in the mirror.
+        readExtendedReceipts: (_, _) async => [
+          {
+            ...evidence()['extendedCarb'] as Map<String, dynamic>,
+            'observedAt': wizardAt.millisecondsSinceEpoch,
+          },
+        ],
+        readClaimedExtendedCarbs: state.readClaimedExtendedCarbs,
+        linkExtendedCarbs: state.linkExtendedCarbs,
+        onError: (error, _) => fail('$error'),
+      );
+      await calculator.register(event(1), openedAt: opened);
+      final link = (await links()).single;
+      expect(link.mealId, 1);
+      expect(link.requestAt, opened.millisecondsSinceEpoch);
+      expect((await state.readContext(1))!.extendedCarbsConfirmed, isTrue);
+      expect(
+        await state.withdrawUnlinkedExtendedConfirmation(1, opened, 15),
+        isFalse,
+      );
+    },
+  );
+
+  test('skipping records only the eCarbs not yet entered', () async {
+    await db.mealDao.writeMeal(
+      1,
+      MealCompanion(
+        status: const Value('waiting-for-bolus'),
+        addOnBolusContext: Value(pendingExtendedContext().encode()),
+      ),
+    );
+    await db.customStatement(
+      'INSERT INTO meal_extended_carb_link (meal_id,entry_created_at,request_at,grams,duration_minutes) VALUES (1,?,?,10,120)',
+      [entryAt.millisecondsSinceEpoch, opened.millisecondsSinceEpoch],
+    );
+    expect(await db.mealDao.skipPendingExtendedCarbs(1), isTrue);
+    expect((await db.mealDao.getMealById(1))!.skippedExtendedCarbs, 5);
+  });
 }

@@ -27,6 +27,7 @@ class MealCalculatorRequestController {
     this.readExtendedReceipts,
     this.remindExtendedCarbs,
     this.readClaimedExtendedCarbs,
+    this.extendedCarbsSkipped,
     this.linkExtendedCarbs,
     DateTime Function()? now,
   }) : _now = now ?? clock.now;
@@ -39,6 +40,9 @@ class MealCalculatorRequestController {
   projectExtendedConfirmation;
   final void Function(Object, StackTrace) onError;
   final Future<bool> Function(int)? isMealRelevant;
+
+  /// Whether the meal was finished without its pending eCarbs.
+  final Future<bool> Function(int, DateTime)? extendedCarbsSkipped;
   final Future<void> Function(String)? closeWindow;
   final Future<void> Function(int)? onComplete;
   final void Function()? onEntriesChanged;
@@ -217,10 +221,18 @@ class MealCalculatorRequestController {
   Future<void> dismissAfterManualContinuation(int mealId) => _enqueue(() async {
     final key = 'meal:$mealId';
     final request = _requests[key];
-    if (request?.matchesMealStage(mealId, null) != true) return;
+    if (request == null || request.event.mealId != mealId) return;
+    if (!request.matchesMealStage(mealId, null)) {
+      // A later stage closes only once its context is gone, as after
+      // finishing without eCarbs; a newer pending stage stays open.
+      if (request.contextRequestedAt == null ||
+          await readContext(mealId) != null) {
+        return;
+      }
+    }
     _requests.remove(key);
     try {
-      if (request?.sessionId case final session?) {
+      if (request.sessionId case final session?) {
         await closeWindow?.call(session);
       }
     } finally {
@@ -286,6 +298,19 @@ class MealCalculatorRequestController {
     }
     final context = id == null ? null : await readContext(id);
     if (_disposed) return;
+    // A stage finished without its eCarbs has ended; it must not claim
+    // entries made afterwards. Plain summarization keeps it open.
+    if (id != null &&
+        context == null &&
+        request.contextRequestedAt != null &&
+        extendedCarbsSkipped != null &&
+        await extendedCarbsSkipped!(id, request.contextRequestedAt!)) {
+      _requests.remove(_key(request.event, request.sessionId));
+      if (request.sessionId case final session?) {
+        await closeWindow?.call(session);
+      }
+      return;
+    }
     // A stale confirmation must not mutate a newer request for the same meal.
     if (context != null && context.requestedAt != request.contextRequestedAt) {
       return;
@@ -412,9 +437,14 @@ class MealCalculatorRequestController {
           }
         }
       }
-      if (!linked && request.tracker.extendedCarbsConfirmed) {
-        request.tracker.extendedCarbsConfirmed = false;
-        complete = false;
+      if (!linked) {
+        // Entries that could not be linked count neither as given nor as
+        // given in excess.
+        request.tracker.extendedCarbsSurplus = false;
+        if (request.tracker.extendedCarbsConfirmed) {
+          request.tracker.extendedCarbsConfirmed = false;
+          complete = false;
+        }
       }
     }
     if (id != null && request.tracker.extendedCarbsSurplus) {

@@ -139,7 +139,7 @@ class DatabaseImpl extends _$DatabaseImpl implements Database, MealWriter {
       );
 
   @override
-  int get schemaVersion => 57;
+  int get schemaVersion => 58;
 
   final DatabaseOpenTracker _openTracker;
   final bool _includeStandardPortions;
@@ -477,6 +477,15 @@ class DatabaseImpl extends _$DatabaseImpl implements Database, MealWriter {
         if (existing == null) {
           await m.createTable(mealExtendedCarbLink);
           await m.createIndex(idxMealExtendedCarbLinkMeal);
+        }
+      }
+      if (from < 58) {
+        final columns = await customSelect('PRAGMA table_info(meal)').get();
+        if (!columns.any(
+          (row) =>
+              row.read<String>('name') == 'skipped_extended_carbs_request_at',
+        )) {
+          await m.addColumn(meal, meal.skippedExtendedCarbsRequestAt);
         }
       }
       if (from < 54) {

@@ -1,4 +1,5 @@
 import 'package:clock/clock.dart';
+import 'package:diabeatthis/common/meal/calculator/meal_calculator_state_use_case.dart';
 import 'package:diabeatthis/common/meal/meal_activation_guard.dart';
 import 'package:diabeatthis/common/meal/meal_add_on_bolus_context.dart';
 import 'package:diabeatthis/common/meal/meal_add_on_bolus_progress.dart';
@@ -188,6 +189,73 @@ void main() {
       },
     );
   }
+
+  test(
+    'a second add-on keeps the eCarbs of an earlier add-on not yet entered',
+    () async {
+      await seedWithStatus('bolused-eating');
+      final first = await add();
+      expect(first.aapsCarbs.extendedCarbs, 17);
+      final second = await add(
+        meat: 300,
+        at: now.add(const Duration(minutes: 1)),
+      );
+      final context = (await readMealAddOnBolusContext(db, 1))!;
+      // Both servings are owed: the first one's 17 g plus the new meatballs.
+      expect(second.aapsCarbs.extendedCarbs, 17 + 17);
+      expect(context.requestedExtendedCarbs, 17 + 17);
+      expect(context.extendedCarbsConfirmed, isFalse);
+    },
+  );
+
+  test(
+    'a second add-on asks only for what the earlier one still misses',
+    () async {
+      await seedWithStatus('bolused-eating');
+      await add();
+      // 10 of the first add-on's 17 g were entered and linked.
+      await db.customStatement(
+        'INSERT INTO meal_extended_carb_link (meal_id,entry_created_at,request_at,grams,duration_minutes) VALUES (1,?,?,10,120)',
+        [
+          now.add(const Duration(seconds: 30)).millisecondsSinceEpoch,
+          now.millisecondsSinceEpoch,
+        ],
+      );
+      final second = await add(
+        meat: 300,
+        at: now.add(const Duration(minutes: 1)),
+      );
+      expect(second.aapsCarbs.extendedCarbs, 7 + 17);
+    },
+  );
+
+  test(
+    'completion asks only for what a partly entered add-on still misses',
+    () async {
+      await seedWithStatus('bolused-eating');
+      await add();
+      await db.customStatement(
+        'INSERT INTO meal_extended_carb_link (meal_id,entry_created_at,request_at,grams,duration_minutes) VALUES (1,?,?,10,120)',
+        [
+          now.add(const Duration(seconds: 30)).millisecondsSinceEpoch,
+          now.millisecondsSinceEpoch,
+        ],
+      );
+      final result = await finish();
+      expect(result.aapsCarbs!.extendedCarbs, 7);
+      final context = (await readMealAddOnBolusContext(db, 1))!;
+      expect(context.requestedExtendedCarbs, 7);
+      // The 10 g entry stays with the earlier request and cannot count again
+      // towards the remaining 7 g.
+      expect(context.requestedAt, isNot(now));
+      expect(
+        await MealCalculatorStateUseCase(
+          db,
+        ).readClaimedExtendedCarbs(1, context.requestedAt),
+        contains(now.add(const Duration(seconds: 30)).millisecondsSinceEpoch),
+      );
+    },
+  );
 
   test(
     'linked initial calculator amount takes priority over planned quantity',

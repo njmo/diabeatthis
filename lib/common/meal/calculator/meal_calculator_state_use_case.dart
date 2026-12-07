@@ -23,6 +23,14 @@ class MealCalculatorStateUseCase {
         !const {'skipped', 'interrupted'}.contains(meal.status);
   }
 
+  /// Whether the request at [requestAt] ended with its eCarbs skipped.
+  Future<bool> extendedCarbsSkipped(int id, DateTime requestAt) async {
+    final meal = await db.mealDao.getMealById(id);
+    return meal != null &&
+        meal.addOnBolusContext == null &&
+        meal.skippedExtendedCarbsRequestAt == requestAt.millisecondsSinceEpoch;
+  }
+
   Future<List<int>> readAcceptedWizards(int id, DateTime since, int carbs) =>
       readConfirmedMealCalculatorWizards(db, id, since, carbs);
 
@@ -92,8 +100,16 @@ class MealCalculatorStateUseCase {
     final meal = await db.mealDao.getMealById(mealId);
     if (meal == null) return false;
     final context = MealAddOnBolusContext.decode(meal.addOnBolusContext);
-    // A superseded request must not change links of the current one.
+    // A superseded request must not change links of the current one, and an
+    // ended one (its context gone, or the meal skipped) claims nothing.
     if (context != null && context.requestedAt != requestAt) return false;
+    if (context == null &&
+        requestAt != null &&
+        meal.skippedExtendedCarbsRequestAt ==
+            requestAt.millisecondsSinceEpoch) {
+      return false;
+    }
+    if (const {'skipped', 'interrupted'}.contains(meal.status)) return false;
     final table = db.mealExtendedCarbLink;
     final at = requestAt?.millisecondsSinceEpoch;
     final entries = {for (final row in rows) row['at'] as int: row};
@@ -155,6 +171,29 @@ class MealCalculatorStateUseCase {
       await _projectExtendedConfirmation(mealId, requestAt, grams, confirmed);
     }
     return true;
+  });
+
+  /// Withdraws a persisted eCarbs confirmation of the request at
+  /// [requestedAt] that its durable links do not cover, as after a restore or
+  /// an upgrade. Returns whether it was withdrawn.
+  Future<bool> withdrawUnlinkedExtendedConfirmation(
+    int id,
+    DateTime requestedAt,
+    int grams,
+  ) => db.transaction(() async {
+    final table = db.mealExtendedCarbLink;
+    final at = requestedAt.millisecondsSinceEpoch;
+    final links =
+        await (db.select(table)..where(
+              (link) => link.mealId.equals(id) & link.requestAt.equals(at),
+            ))
+            .get();
+    final linked = links.fold<double>(0, (sum, link) => sum + link.grams);
+    if (linked >= grams - 0.001) return false;
+    final before = await readContext(id);
+    await _projectExtendedConfirmation(id, requestedAt, grams, false);
+    final after = await readContext(id);
+    return before?.encode() != after?.encode();
   });
 
   Future<void> projectExtendedConfirmation(

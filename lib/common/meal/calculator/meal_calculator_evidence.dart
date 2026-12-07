@@ -157,6 +157,7 @@ class MealCalculatorEvidence {
                 .map((at) => at + Duration(minutes: delay).inMilliseconds)
                 .toList();
         expectedExtendedCarbsStartAt = expectedStarts.first;
+        _scheduledDurationMs = Duration(minutes: duration).inMilliseconds;
         final scheduledRows = _extended.values
             .where(
               (row) =>
@@ -196,11 +197,19 @@ class MealCalculatorEvidence {
   /// not yet add up to the request. They become the meal's durable links.
   List<Map<String, dynamic>> scheduledExtendedCarbRows = const [];
 
-  /// Start times of entries AAPS reported as no longer valid. Only this
-  /// evidence releases a link; missing data never does.
+  int? _scheduledDurationMs;
+
+  /// Start times of entries AAPS reported as no longer valid, or as edited to
+  /// a duration other than the schedule's. Only such evidence releases a
+  /// link; missing data never does.
   Set<int> get invalidatedExtendedCarbs => {
     for (final row in _extended.values)
-      if (row['valid'] == false && row['at'] is int) row['at'] as int,
+      if (row['at'] is int &&
+          (row['valid'] == false ||
+              (_scheduledDurationMs != null &&
+                  row['duration'] is int &&
+                  row['duration'] != _scheduledDurationMs)))
+        row['at'] as int,
   };
 
   /// When the planned eCarbs should start, once a schedule is known.

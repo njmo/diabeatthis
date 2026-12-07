@@ -14,6 +14,8 @@ CREATE TABLE meal (
   treatment_surplus BOOL NOT NULL DEFAULT 0,
   -- eCarbs grams the user explicitly chose not to enter when finishing.
   skipped_extended_carbs INTEGER,
+  -- requested_at (ms) of the add-on request whose eCarbs were last skipped.
+  skipped_extended_carbs_request_at INTEGER,
 
   purpose TEXT NOT NULL DEFAULT 'meal' CHECK (purpose IN ('meal', 'lowTreatment')),
   status TEXT NOT NULL DEFAULT 'planned',

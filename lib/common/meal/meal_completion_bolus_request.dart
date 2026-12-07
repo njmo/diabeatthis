@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 
@@ -25,16 +27,37 @@ int mealCompletionPendingExtendedCarbs({
   required MealAddOnBolusContext? previousContext,
   required int totalExtendedCarbs,
   required int baselineExtendedCarbs,
+  double linkedExtendedCarbs = 0,
 }) {
+  // Entries already linked to the earlier request cover part of it.
   final unconfirmed =
       previousContext != null && !previousContext.extendedCarbsConfirmed
-      ? previousContext.requestedExtendedCarbs
+      ? math.max(
+          0,
+          (previousContext.requestedExtendedCarbs - linkedExtendedCarbs).ceil(),
+        )
       : 0;
   final covered =
       (previousContext?.reportedExtendedCarbs ?? baselineExtendedCarbs) -
       unconfirmed;
   final owed = totalExtendedCarbs - covered;
   return owed < 0 ? 0 : owed;
+}
+
+/// Grams of eCarbs entries linked to the request of [context].
+Future<double> readLinkedExtendedCarbs(
+  DatabaseImpl db,
+  int mealId,
+  MealAddOnBolusContext? context,
+) async {
+  if (context == null) return 0;
+  final at = context.requestedAt.millisecondsSinceEpoch;
+  final links =
+      await (db.select(db.mealExtendedCarbLink)..where(
+            (link) => link.mealId.equals(mealId) & link.requestAt.equals(at),
+          ))
+          .get();
+  return links.fold<double>(0, (sum, link) => sum + link.grams);
 }
 
 /// Keeps confirmed consumption open for the remaining delivered calculator
@@ -66,7 +89,12 @@ Future<bool> persistMealCompletionBolusRequest(
   final previousRequest = previousContext?.awaitingBolus == true
       ? previousContext
       : null;
-  final requestedAt = previousRequest?.requestedAt ?? clock.now();
+  // Entries linked to the earlier request already reduced what is owed; a
+  // new request keeps them from counting again towards the remainder.
+  final reuseRequest =
+      previousRequest != null &&
+      await readLinkedExtendedCarbs(db, mealId, previousRequest) <= 0;
+  final requestedAt = reuseRequest ? previousRequest.requestedAt : clock.now();
   final pending = MealAddOnBolusContext(
     originalStatus: previousContext?.originalStatus ?? currentStatus,
     additionalServing: currentStatus == 'eating-extra'

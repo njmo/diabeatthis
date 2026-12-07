@@ -35,7 +35,7 @@ void main() {
 
     final db = DatabaseImpl(NativeDatabase(file));
     addTearDown(db.close);
-    expect(db.schemaVersion, 57);
+    expect(db.schemaVersion, greaterThanOrEqualTo(57));
     expect(await db.select(db.mealExtendedCarbLink).get(), isEmpty);
     await db.customStatement(
       'INSERT INTO meal_extended_carb_link (meal_id,entry_created_at,grams,duration_minutes) VALUES (1,5000,15,120)',

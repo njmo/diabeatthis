@@ -74,12 +74,33 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
       MealCompanion(
         // A meal reopened for an add-on can skip eCarbs again; keep the total.
         skippedExtendedCarbs: Value(
-          (current.skippedExtendedCarbs ?? 0) + context.requestedExtendedCarbs,
+          (current.skippedExtendedCarbs ?? 0) +
+              await _unlinkedExtendedCarbs(mealId, context),
+        ),
+        // Only this request ends with the skip; a later one stays open.
+        skippedExtendedCarbsRequestAt: Value(
+          context.requestedAt.millisecondsSinceEpoch,
         ),
       ),
     );
     return true;
   });
+
+  /// Requested eCarbs grams not covered by entries linked to the request.
+  Future<int> _unlinkedExtendedCarbs(
+    int mealId,
+    MealAddOnBolusContext context,
+  ) async {
+    final at = context.requestedAt.millisecondsSinceEpoch;
+    final links =
+        await (select(db.mealExtendedCarbLink)..where(
+              (link) => link.mealId.equals(mealId) & link.requestAt.equals(at),
+            ))
+            .get();
+    final linked = links.fold<double>(0, (sum, link) => sum + link.grams);
+    final missing = (context.requestedExtendedCarbs - linked).ceil();
+    return missing < 0 ? 0 : missing;
+  }
 
   Future<void> updateSnapshotNutrition(int mealId, double carbs) async {
     await (update(

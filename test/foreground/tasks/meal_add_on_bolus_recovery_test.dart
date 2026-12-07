@@ -708,6 +708,67 @@ void main() {
   );
 
   test(
+    'a persisted eCarbs confirmation without links is not trusted after the request was lost',
+    () async {
+      final wizardAt = start.add(const Duration(seconds: 10));
+      await db.customStatement(
+        "INSERT INTO bolus_wizard (local_id,source,created_at,carbs) VALUES ('init','aaps',?,42)",
+        [wizardAt.millisecondsSinceEpoch],
+      );
+      await seedDeliveredMealBolus(db, wizardAt);
+      await db.mealWizardLinkDao.link(
+        mealId: 1,
+        localWizardId: 'init',
+        relationType: 'initial',
+      );
+      final end = start.add(const Duration(minutes: 20));
+      final draft = await addOnDraft(db);
+      await withClock(
+        Clock.fixed(end),
+        () => container
+            .read(completeMealUseCaseProvider)
+            .call(
+              draft: draft,
+              choice: inferMealCompletionChoice(draft),
+              endedAt: end,
+            ),
+      );
+      final pending = (await readMealAddOnBolusContext(db, 1))!;
+      expect(pending.requestedExtendedCarbs, greaterThan(0));
+      // After a restore or lost preferences no calculator request exists,
+      // yet the context still claims confirmed eCarbs without any link.
+      await db.mealDao.writeMeal(
+        1,
+        MealCompanion(
+          addOnBolusContext: drift.Value(
+            pending.copyWith(extendedCarbsConfirmed: true).encode(),
+          ),
+        ),
+      );
+
+      final now = end.add(const Duration(seconds: 5));
+      final result = await withClock(Clock.fixed(now), () async {
+        final running = const MealAddOnBolusWaiter()(
+          harness.runtimeContext,
+          await monitorContext(),
+          remindImmediately: false,
+        );
+        await pumpEventQueue(times: 150);
+        return running.timeout(
+          const Duration(milliseconds: 300),
+          onTimeout: () => null,
+        );
+      });
+
+      expect(result, isNull, reason: 'the monitor keeps waiting for eCarbs');
+      expect(
+        (await readMealAddOnBolusContext(db, 1))!.extendedCarbsConfirmed,
+        isFalse,
+      );
+    },
+  );
+
+  test(
     'the monitor keeps waiting when withdrawing a stale confirmation fails',
     () async {
       final wizardAt = start.add(const Duration(seconds: 10));

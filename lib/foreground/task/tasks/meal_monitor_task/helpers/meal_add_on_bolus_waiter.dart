@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 
 import '../../../../../common/meal/calculator/meal_calculator_request_controller_provider.dart';
+import '../../../../../common/meal/calculator/meal_calculator_state_use_case.dart';
 import '../../../../../common/meal/meal_add_on_bolus_context.dart';
 import '../../../../../common/meal/meal_add_on_bolus_progress.dart';
 import '../../../../../common/meal/meal_bolus_coverage.dart';
@@ -70,6 +71,16 @@ class MealAddOnBolusWaiter {
           // A persisted confirmation is trusted only after the calculator has
           // reconciled it with the durable eCarbs links; it may withdraw it.
           final confirmed = context;
+          // Without links covering it (e.g. the request was lost after a
+          // restore), the confirmation is withdrawn and the wait resumes.
+          final withdrawn = await MealCalculatorStateUseCase(db)
+              .withdrawUnlinkedExtendedConfirmation(
+                mealId,
+                confirmed.requestedAt,
+                confirmed.requestedExtendedCarbs,
+              );
+          mealContext.throwIfStopped(runtime);
+          if (withdrawn) continue;
           final pending = await mealHasPendingExtendedCarbs(runtime, mealId);
           mealContext.throwIfStopped(runtime);
           final current = await readMealAddOnBolusContext(db, mealId);

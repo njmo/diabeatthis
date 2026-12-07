@@ -181,6 +181,7 @@ class CompleteMealUseCase {
         previousContext: addOn,
         totalExtendedCarbs: totalExtendedCarbs,
         baselineExtendedCarbs: mealExtendedCarbsFromMacros(before),
+        linkedExtendedCarbs: await readLinkedExtendedCarbs(db, meal.id, addOn),
       );
       final requiresBolus = mealCompletionRequiresDelivery(
         remainingCarbs: remainingCarbs,

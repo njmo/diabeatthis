@@ -124,7 +124,7 @@
   },
   "meal": {
     "shared": ["id","name","category","planned_at","planned_day","summarized_at","consumption_confirmed_ended_at","purpose","status","meal_template_id","based_on_meal_id","notes","created_at","updated_at"],
-    "restore": ["add_on_bolus_context","completion_decision","treatment_surplus","skipped_extended_carbs"],
+    "restore": ["add_on_bolus_context","completion_decision","treatment_surplus","skipped_extended_carbs","skipped_extended_carbs_request_at"],
     "local": ["is_synced","is_deleted"]
   },
   "meal_advisor_result": {

@@ -102,6 +102,8 @@ final mealCalculatorRequestControllerProvider =
         },
         isMealRelevant: (id) async =>
             await stateUseCase()?.isMealRelevant(id) ?? true,
+        extendedCarbsSkipped: (id, requestAt) async =>
+            await stateUseCase()?.extendedCarbsSkipped(id, requestAt) ?? false,
         readContext: (id) async {
           observeDatabase();
           return stateUseCase()?.readContext(id);

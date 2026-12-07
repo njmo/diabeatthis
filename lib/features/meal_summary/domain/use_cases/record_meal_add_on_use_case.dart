@@ -9,6 +9,7 @@ import '../../../../common/meal/meal_activation_guard.dart';
 import '../../../../common/meal/meal_add_on_bolus_context.dart';
 import '../../../../common/meal/meal_add_on_bolus_progress.dart';
 import '../../../../common/meal/meal_bolus_coverage.dart';
+import '../../../../common/meal/meal_completion_bolus_request.dart';
 import '../../../../common/meal/meal_completion_timing.dart';
 import '../../../../common/meal/meal_extended_carbs.dart';
 import '../../../../common/nutrition/stable_macro_ceil.dart';
@@ -128,9 +129,19 @@ class RecordMealAddOnUseCase {
             stableMacroDifference(totals?.netCarbsGrams ?? 0, coverage.carbs),
           )
           .ceilMacro();
+      // eCarbs an earlier add-on asked for but nobody entered stay owed.
       final requestedExtendedCarbs = deferExtendedCarbs
           ? 0
-          : math.max(0, totalExtendedCarbs - previousExtendedCarbs);
+          : mealCompletionPendingExtendedCarbs(
+              previousContext: previous,
+              totalExtendedCarbs: totalExtendedCarbs,
+              baselineExtendedCarbs: mealExtendedCarbsFromMacros(before),
+              linkedExtendedCarbs: await readLinkedExtendedCarbs(
+                db,
+                meal.id,
+                previous,
+              ),
+            );
       final now = clock.now();
       final context = MealAddOnBolusContext(
         additionalServing: true,

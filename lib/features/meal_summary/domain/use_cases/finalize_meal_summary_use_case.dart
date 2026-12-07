@@ -136,6 +136,11 @@ class FinalizeMealSummaryUseCase with Logging {
           previousContext: addOn,
           totalExtendedCarbs: totalExtendedCarbs,
           baselineExtendedCarbs: mealExtendedCarbsFromMacros(before),
+          linkedExtendedCarbs: await readLinkedExtendedCarbs(
+            db,
+            meal.id,
+            addOn,
+          ),
         );
         requiresBolus = mealCompletionRequiresDelivery(
           remainingCarbs: remainingCarbs,
