@@ -149,6 +149,7 @@ class BolusReminderHelper with Logging {
     required int carbs,
     int extendedCarbs = 0,
     bool extendedCarbsAreAdditional = false,
+    DateTime? openMealRequestAt,
     ExtendedCarbsDeliveryMode extendedCarbsDeliveryMode =
         ExtendedCarbsDeliveryMode.extendedCarbs,
     int extendedCarbsDelayMinutes = 45,
@@ -179,6 +180,7 @@ class BolusReminderHelper with Logging {
           carbs: carbs,
           extendedCarbs: extendedCarbs,
           extendedCarbsAreAdditional: extendedCarbsAreAdditional,
+          openMealRequestAt: openMealRequestAt,
           extendedCarbsDeliveryMode: extendedCarbsDeliveryMode,
           extendedCarbsDelayMinutes: extendedCarbsDelayMinutes,
           extendedCarbsDurationMinutes: extendedCarbsDurationMinutes,

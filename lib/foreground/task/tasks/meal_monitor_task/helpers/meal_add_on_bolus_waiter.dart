@@ -6,13 +6,13 @@ import '../../../../../common/meal/calculator/meal_calculator_state_use_case.dar
 import '../../../../../common/meal/meal_add_on_bolus_context.dart';
 import '../../../../../common/meal/meal_add_on_bolus_progress.dart';
 import '../../../../../common/meal/meal_bolus_coverage.dart';
+import '../../../../../common/meal/meal_completion_request_event.dart';
 import '../../../../../common/notifications/meal_notification_cancellation.dart';
 import '../../../../../common/notifications/scoped_notification_cancellation.dart';
 import '../../../../../core/data_sources/local_mirror/mappers/bolus_wizard_drift_mapper.dart';
 import '../../../../../core/domain/model/bolus_wizard.dart';
 import '../../../../../core/drift/providers/database_provider.dart';
 import '../../../../../core/logger/logger.dart';
-import '../../../../../core/notifications/domain/events/aaps_bolus_suggestion_notification.dart';
 import '../../../../../core/notifications/domain/models/notification_event_type.dart';
 import '../../../../../core/notifications/domain/models/notification_key.dart';
 import '../../../../../core/notifications/providers/notifications_controller_provider.dart';
@@ -200,6 +200,7 @@ class MealAddOnBolusWaiter {
         carbs: request.requestedCarbs,
         extendedCarbs: pendingExtendedCarbs,
         extendedCarbsAreAdditional: true,
+        openMealRequestAt: request.requestedAt,
         extendedCarbsDeliveryMode: schedule.deliveryMode,
         extendedCarbsDelayMinutes: schedule.delayMinutes,
         extendedCarbsDurationMinutes: schedule.durationMinutes,
@@ -245,16 +246,11 @@ class MealAddOnBolusWaiter {
       if (request.requestedCarbs == 0 && pendingExtendedCarbs == 0) {
         return;
       }
-      var schedule = const ExtendedCarbsScheduleSettings.defaults();
-      if (pendingExtendedCarbs > 0) {
-        schedule = MealAdvisor(
-          config: MealAdvisorConfig(
-            extendedCarbsScheduleSettings: await runtime.container.read(
+      final configuredSchedule = pendingExtendedCarbs > 0
+          ? await runtime.container.read(
               extendedCarbsScheduleSettingsProvider.future,
-            ),
-          ),
-        ).getPostMealExtendedCarbsScheduleSettings();
-      }
+            )
+          : const ExtendedCarbsScheduleSettings.defaults();
       mealContext.throwIfStopped(runtime);
       final activityDoseSuggestion = notify && request.requestedCarbs > 0
           ? await runtime.container.read(getMealActivityAdviceUseCaseProvider)(
@@ -268,22 +264,37 @@ class MealAddOnBolusWaiter {
       );
       if (current?.encode() != request.encode()) return;
       mealContext.throwIfStopped(runtime);
-      final instruction = AapsBolusSuggestionNotificationEvent(
+      final instruction = mealCompletionRequestEvent(
         mealId: mealId,
+        request: request,
+        configuredSchedule: configuredSchedule,
         activityDoseSuggestion: activityDoseSuggestion,
-        carbs: request.requestedCarbs,
-        extendedCarbs: pendingExtendedCarbs,
-        extendedCarbsAreAdditional: true,
-        extendedCarbsDeliveryMode: schedule.deliveryMode,
-        extendedCarbsDelayMinutes: schedule.delayMinutes,
-        extendedCarbsDurationMinutes: schedule.durationMinutes,
       );
-      if (notify) {
+      if (instruction == null) return;
+      final calculator = runtime.container.read(
+        mealCalculatorRequestControllerProvider,
+      );
+      if (!notify) {
+        await calculator.register(
+          instruction,
+          matchContext: true,
+          expectedRequestAt: request.requestedAt,
+        );
+        return;
+      }
+      try {
         await notifications.show(instruction);
-      } else {
-        await runtime.container
-            .read(mealCalculatorRequestControllerProvider)
-            .register(instruction);
+      } finally {
+        // The shown notification registers the request too, but only once it
+        // appears; the monitor must match entries even if it never does. The
+        // meal may have moved on meanwhile: the controller checks the request
+        // in its queue, so a stale instruction cannot replace a newer one or
+        // reopen a finished one.
+        await calculator.register(
+          instruction,
+          matchContext: true,
+          expectedRequestAt: request.requestedAt,
+        );
       }
     } catch (error, stackTrace) {
       mealContext.throwIfStopped(runtime);

@@ -14,6 +14,7 @@ class AapsBolusSuggestionNotificationEvent implements NotificationEvent {
     this.mealName,
     this.extendedCarbs = 0,
     this.extendedCarbsAreAdditional = false,
+    this.openMealRequestAt,
     this.extendedCarbsDeliveryMode,
     this.extendedCarbsDelayMinutes,
     this.extendedCarbsDurationMinutes,
@@ -28,6 +29,11 @@ class AapsBolusSuggestionNotificationEvent implements NotificationEvent {
   final String? mealName;
   final int extendedCarbs;
   final bool extendedCarbsAreAdditional;
+
+  /// The `requestedAt` of the meal's open add-on or completion request this
+  /// instruction describes; once that request ends or is replaced, the
+  /// instruction must not be registered.
+  final DateTime? openMealRequestAt;
   // TODO: Use delivery mode when rendering e-carbs text once MealAdvisor
   // supports shifted bolus recommendations for extended carbs. Today the
   // notification text only renders delay/duration.
@@ -112,6 +118,8 @@ class AapsBolusSuggestionNotificationEvent implements NotificationEvent {
     if (mealName != null) 'mealName': mealName,
     'extendedCarbs': extendedCarbs,
     if (extendedCarbsAreAdditional) 'extendedCarbsAreAdditional': true,
+    if (openMealRequestAt != null)
+      'openMealRequestAt': openMealRequestAt!.millisecondsSinceEpoch,
     'extendedCarbsDeliveryMode': extendedCarbsDeliveryMode?.name,
     'extendedCarbsDelayMinutes': extendedCarbsDelayMinutes,
     'extendedCarbsDurationMinutes': extendedCarbsDurationMinutes,
@@ -130,6 +138,10 @@ class AapsBolusSuggestionNotificationEvent implements NotificationEvent {
       extendedCarbs: json['extendedCarbs'] as int? ?? 0,
       extendedCarbsAreAdditional:
           json['extendedCarbsAreAdditional'] as bool? ?? false,
+      openMealRequestAt: switch (json['openMealRequestAt']) {
+        final int at => DateTime.fromMillisecondsSinceEpoch(at),
+        _ => null,
+      },
       extendedCarbsDeliveryMode: _deliveryModeFromJson(
         json['extendedCarbsDeliveryMode'] as String?,
       ),

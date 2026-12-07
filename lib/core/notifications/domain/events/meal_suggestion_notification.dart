@@ -16,6 +16,7 @@ class MealSuggestionNotificationEvent implements NotificationEvent {
     this.activityDoseSuggestion,
     this.extendedCarbs = 0,
     this.extendedCarbsAreAdditional = false,
+    this.openMealRequestAt,
     this.extendedCarbsDeliveryMode = ExtendedCarbsDeliveryMode.extendedCarbs,
     this.extendedCarbsDelayMinutes = 45,
     this.extendedCarbsDurationMinutes = 120,
@@ -30,6 +31,11 @@ class MealSuggestionNotificationEvent implements NotificationEvent {
   final int carbs;
   final int extendedCarbs;
   final bool extendedCarbsAreAdditional;
+
+  /// The `requestedAt` of the meal's open add-on or completion request this
+  /// instruction describes; once that request ends or is replaced, the
+  /// instruction must not be registered.
+  final DateTime? openMealRequestAt;
   final ExtendedCarbsDeliveryMode extendedCarbsDeliveryMode;
   final int extendedCarbsDelayMinutes;
   final int extendedCarbsDurationMinutes;
@@ -118,6 +124,8 @@ class MealSuggestionNotificationEvent implements NotificationEvent {
       'activityDoseSuggestion': activityDoseSuggestion!.toJson(),
     'extendedCarbs': extendedCarbs,
     if (extendedCarbsAreAdditional) 'extendedCarbsAreAdditional': true,
+    if (openMealRequestAt != null)
+      'openMealRequestAt': openMealRequestAt!.millisecondsSinceEpoch,
     'extendedCarbsDeliveryMode': extendedCarbsDeliveryMode.name,
     'extendedCarbsDelayMinutes': extendedCarbsDelayMinutes,
     'extendedCarbsDurationMinutes': extendedCarbsDurationMinutes,
@@ -139,6 +147,10 @@ class MealSuggestionNotificationEvent implements NotificationEvent {
       extendedCarbs: json['extendedCarbs'] as int? ?? 0,
       extendedCarbsAreAdditional:
           json['extendedCarbsAreAdditional'] as bool? ?? false,
+      openMealRequestAt: switch (json['openMealRequestAt']) {
+        final int at => DateTime.fromMillisecondsSinceEpoch(at),
+        _ => null,
+      },
       extendedCarbsDeliveryMode: _deliveryModeFromJson(
         json['extendedCarbsDeliveryMode'] as String?,
       ),

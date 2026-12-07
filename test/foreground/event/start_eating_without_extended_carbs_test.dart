@@ -1,3 +1,4 @@
+import 'package:diabeatthis/common/meal/calculator/calculator_request_command.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_controller.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_controller_provider.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_store.dart';
@@ -98,4 +99,115 @@ void main() {
       );
     },
   );
+
+  test(
+    'eating without eCarbs records the unentered grams as skipped',
+    () async {
+      ExternalEventHandler(harness.runtimeContext).handle(
+        MealStartedWithoutExtendedCarbs(mealId).toExternalAppEventJson(),
+      );
+      await pumpEventQueue(times: 50);
+
+      final meal = (await db.mealDao.getMealById(mealId))!;
+      expect(meal.skippedExtendedCarbs, 25);
+      // The first request has no persisted context and so no request time.
+      expect(meal.skippedExtendedCarbsRequestAt, isNull);
+    },
+  );
+
+  test(
+    'eating without the rest of the eCarbs skips only what is missing',
+    () async {
+      await db.customStatement(
+        'INSERT INTO meal_extended_carb_link '
+        '(meal_id, entry_created_at, request_at, grams, duration_minutes) '
+        'VALUES (?, ?, NULL, 10, 120)',
+        [mealId, DateTime.now().millisecondsSinceEpoch],
+      );
+      ExternalEventHandler(harness.runtimeContext).handle(
+        MealStartedWithoutExtendedCarbs(mealId).toExternalAppEventJson(),
+      );
+      await pumpEventQueue(times: 50);
+
+      expect((await db.mealDao.getMealById(mealId))!.skippedExtendedCarbs, 15);
+    },
+  );
+
+  test(
+    'a skipped start does not record eCarbs when eating cannot start',
+    () async {
+      await db.mealDao.updateMealStatus(mealId, 'summarized');
+      ExternalEventHandler(harness.runtimeContext).handle(
+        MealStartedWithoutExtendedCarbs(mealId).toExternalAppEventJson(),
+      );
+      await pumpEventQueue(times: 50);
+
+      expect(
+        (await db.mealDao.getMealById(mealId))!.skippedExtendedCarbs,
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'eating does not start when the skipped eCarbs cannot be recorded',
+    () async {
+      await db.customStatement(
+        'CREATE TRIGGER fail_skip BEFORE UPDATE OF skipped_extended_carbs '
+        "ON meal BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      ExternalEventHandler(harness.runtimeContext).handle(
+        MealStartedWithoutExtendedCarbs(mealId).toExternalAppEventJson(),
+      );
+      await pumpEventQueue(times: 50);
+
+      expect(await status(), 'bolused-waiting');
+      expect(await calculator.hasPendingScheduledExtendedCarbs(mealId), isTrue);
+    },
+  );
+
+  test('an instruction for an ended request is not registered again', () async {
+    // The request it was built for is gone: this meal has no context now.
+    await calculator.register(
+      AapsBolusSuggestionNotificationEvent(
+        mealId: mealId + 1,
+        carbs: 0,
+        extendedCarbs: 10,
+        extendedCarbsDelayMinutes: 45,
+        extendedCarbsDurationMinutes: 120,
+      ),
+      matchContext: true,
+      expectedRequestAt: DateTime(2026, 12, 7, 12, 30),
+    );
+
+    expect(
+      await calculator.hasPendingScheduledExtendedCarbs(mealId + 1),
+      isFalse,
+    );
+  });
+
+  test('a calculator opened for a request that ended meanwhile is not '
+      'registered', () async {
+    ExternalEventHandler(harness.runtimeContext).handle(
+      CalculatorRequestCommand(
+        event: AapsBolusSuggestionNotificationEvent(
+          mealId: mealId + 1,
+          carbs: 0,
+          extendedCarbs: 10,
+          extendedCarbsAreAdditional: true,
+          openMealRequestAt: DateTime(2026, 12, 7, 12, 30),
+          extendedCarbsDelayMinutes: 45,
+          extendedCarbsDurationMinutes: 120,
+        ),
+        sessionId: 'pip-1',
+        openedAt: DateTime(2026, 12, 7, 12, 31),
+      ).toExternalAppEventJson(),
+    );
+    await pumpEventQueue(times: 50);
+
+    expect(
+      await calculator.hasPendingScheduledExtendedCarbs(mealId + 1),
+      isFalse,
+    );
+  });
 }

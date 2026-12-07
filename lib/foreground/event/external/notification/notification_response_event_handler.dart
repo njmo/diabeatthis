@@ -85,6 +85,7 @@ class NotificationResponseEventHandler with Logging {
     int mealId,
     RuntimeContext context, {
     bool ignorePendingExtendedCarbs = false,
+    Future<void> Function()? whenStarted,
   }) async {
     try {
       final db = context.container.read(databaseProvider);
@@ -95,9 +96,12 @@ class NotificationResponseEventHandler with Logging {
         return false;
       }
       context.throwIfCancelled();
-      await context.container
+      // Another action may have moved the meal on since it was read.
+      if (!await context.container
           .read(completeBolusWaitUseCaseProvider)
-          .call(meal.toDomain());
+          .call(meal.toDomain(), whenStarted: whenStarted)) {
+        return false;
+      }
     } catch (error, stackTrace) {
       logE(
         'Could not record the actual meal wait',

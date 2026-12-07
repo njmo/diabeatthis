@@ -86,6 +86,32 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
     return true;
   });
 
+  /// Records eCarbs of the meal's first calculator request that the user
+  /// explicitly chose not to enter before eating; entries already linked to
+  /// that request are not counted as skipped.
+  Future<void> skipFirstRequestExtendedCarbs(int mealId, int requested) =>
+      transaction(() async {
+        final current = await getMealById(mealId);
+        if (current == null || requested <= 0) return;
+        final links =
+            await (select(db.mealExtendedCarbLink)..where(
+                  (link) =>
+                      link.mealId.equals(mealId) & link.requestAt.isNull(),
+                ))
+                .get();
+        final linked = links.fold<double>(0, (sum, link) => sum + link.grams);
+        final missing = (requested - linked).ceil();
+        if (missing <= 0) return;
+        await writeMeal(
+          mealId,
+          MealCompanion(
+            skippedExtendedCarbs: Value(
+              (current.skippedExtendedCarbs ?? 0) + missing,
+            ),
+          ),
+        );
+      });
+
   /// Requested eCarbs grams not covered by entries linked to the request.
   Future<int> _unlinkedExtendedCarbs(
     int mealId,

@@ -76,16 +76,10 @@ NotificationsController notificationsControllerForeground(Ref ref) {
     // stop arriving when the UI process dies; confirm with the platform.
     isAppVisible: () => FlutterForegroundTask.isAppOnForeground,
     onInboxChanged: inApp.notifyInboxChanged,
-    onShown: (event) async {
-      final instruction = calculatorInstructionEvent(event);
-      if (instruction == null ||
-          (instruction.carbs == 0 && instruction.extendedCarbs == 0)) {
-        return;
-      }
-      await ref
-          .read(mealCalculatorRequestControllerProvider)
-          .register(instruction);
-    },
+    onShown: (event) => registerShownCalculatorInstruction(
+      ref.read(mealCalculatorRequestControllerProvider),
+      event,
+    ),
   );
 
   return notificationsController;

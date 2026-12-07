@@ -632,6 +632,78 @@ void main() {
   );
 
   test(
+    'eCarbs owed at completion are matched even when the reminder fails to show',
+    () async {
+      final wizardAt = start.add(const Duration(seconds: 10));
+      await db.customStatement(
+        "INSERT INTO bolus_wizard (local_id,source,created_at,carbs) VALUES ('init','aaps',?,42)",
+        [wizardAt.millisecondsSinceEpoch],
+      );
+      await seedDeliveredMealBolus(db, wizardAt);
+      await db.mealWizardLinkDao.link(
+        mealId: 1,
+        localWizardId: 'init',
+        relationType: 'initial',
+      );
+      final end = start.add(const Duration(minutes: 20));
+      final draft = await addOnDraft(db);
+      await withClock(
+        Clock.fixed(end),
+        () => container
+            .read(completeMealUseCaseProvider)
+            .call(
+              draft: draft,
+              choice: inferMealCompletionChoice(draft),
+              endedAt: end,
+            ),
+      );
+      final pending = (await readMealAddOnBolusContext(db, 1))!;
+      expect(pending.awaitingBolus, isFalse);
+      expect(pending.requestedExtendedCarbs, greaterThan(0));
+      // The notification never shows, so its observer never registers the
+      // request; nothing registers it by hand either.
+      notifications.enqueueShowError(StateError('notification channel gone'));
+
+      var now = end.add(const Duration(seconds: 5));
+      final result = await withClock(Clock(() => now), () async {
+        final running = const MealAddOnBolusWaiter()(
+          harness.runtimeContext,
+          await monitorContext(),
+          remindImmediately: false,
+        );
+        await pumpEventQueue(times: 150);
+        await container.read(mealCalculatorRequestControllerProvider).observe({
+          'submissions': [],
+          'extendedCarb': {
+            'id': 'owed-ecarbs',
+            'carbs': pending.requestedExtendedCarbs,
+            'valid': true,
+            'at': pending.requestedAt
+                .add(const Duration(minutes: 45))
+                .millisecondsSinceEpoch,
+            'duration': const Duration(hours: 2).inMilliseconds,
+          },
+        });
+        for (var tick = 0; tick < 5; tick++) {
+          now = now.add(const Duration(minutes: 1));
+          harness.dispatchTick(now);
+          await pumpEventQueue(times: 100);
+        }
+        return running.timeout(
+          const Duration(milliseconds: 300),
+          onTimeout: () => null,
+        );
+      });
+
+      expect(result, isTrue);
+      expect(
+        (await readMealAddOnBolusContext(db, 1))!.extendedCarbsConfirmed,
+        isTrue,
+      );
+    },
+  );
+
+  test(
     'a persisted eCarbs confirmation without a durable link does not end the wait',
     () async {
       final wizardAt = start.add(const Duration(seconds: 10));

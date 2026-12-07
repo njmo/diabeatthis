@@ -4,6 +4,7 @@ import '../../../common/meal/calculator/calculator_request_command.dart';
 import '../../../common/meal/calculator/meal_calculator_request_controller_provider.dart';
 import '../../../common/treatments/native_treatment_payloads.dart';
 import '../../../common/treatments/raw_treatment_batch_buffer.dart';
+import '../../../core/drift/providers/database_provider.dart';
 import '../../../core/logger/logger.dart';
 import '../../../core/notifications/domain/events/aaps_bolus_suggestion_notification.dart';
 import '../../task/base/runtime_context.dart';
@@ -68,20 +69,26 @@ class ExternalEventHandler with Logging {
   }
 
   Future<void> _startEatingWithoutExtendedCarbs(int mealId) async {
-    final started = await _notificationResponseEventHandler.startEating(
-      mealId,
-      _runtimeContext,
-      ignorePendingExtendedCarbs: true,
-    );
-    if (!started) return;
     try {
-      // The meal moved on, so the eCarbs card must not keep waiting for it.
       await _runtimeContext.container
           .read(mealCalculatorRequestControllerProvider)
-          .dismissAfterManualContinuation(mealId);
+          .startWithoutFirstRequestExtendedCarbs(
+            mealId,
+            (requested) => _notificationResponseEventHandler.startEating(
+              mealId,
+              _runtimeContext,
+              ignorePendingExtendedCarbs: true,
+              // The explicit choice is kept on the meal, together with the
+              // start, so its details show that the eCarbs were not given.
+              whenStarted: () => _runtimeContext.container
+                  .read(databaseProvider)
+                  .mealDao
+                  .skipFirstRequestExtendedCarbs(mealId, requested),
+            ),
+          );
     } catch (error, stackTrace) {
       logE(
-        'Could not close the eCarbs request after eating started',
+        'Could not start eating without eCarbs',
         error: error,
         stackTrace: stackTrace,
       );
@@ -96,17 +103,23 @@ class ExternalEventHandler with Logging {
       final command = Map<String, dynamic>.from(
         (event['data'] as Map)['data'] as Map,
       );
+      final instruction = AapsBolusSuggestionNotificationEvent.fromPayload(
+        Map<String, dynamic>.from(command['event'] as Map),
+      );
+      final openRequestAt = instruction.openMealRequestAt;
       unawaited(
         _runtimeContext.container
             .read(mealCalculatorRequestControllerProvider)
             .register(
-              AapsBolusSuggestionNotificationEvent.fromPayload(
-                Map<String, dynamic>.from(command['event'] as Map),
-              ),
+              instruction,
               sessionId: command['sessionId'] as String,
               openedAt: DateTime.fromMillisecondsSinceEpoch(
                 command['openedAt'] as int,
               ),
+              // Opened for the meal's open request: it may have ended, been
+              // replaced or been met before this command arrived.
+              matchContext: openRequestAt != null,
+              expectedRequestAt: openRequestAt,
             ),
       );
       return;

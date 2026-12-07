@@ -126,10 +126,28 @@ class MealCalculatorRequestController {
     String? sessionId,
     DateTime? openedAt,
     bool refreshRequirements = false,
+    bool matchContext = false,
+    DateTime? expectedRequestAt,
   }) => _enqueue(() async {
     final context = event.mealId == null
         ? null
         : await readContext(event.mealId!);
+    // Checked here, in the queue: an instruction built for an earlier state of
+    // the meal's request must not restore requirements met meanwhile, replace
+    // a different request, or reopen one that ended.
+    if (expectedRequestAt != null &&
+        context?.requestedAt != expectedRequestAt) {
+      return;
+    }
+    if (matchContext &&
+        context != null &&
+        (event.carbs != context.requestedCarbs ||
+            event.extendedCarbs !=
+                (context.extendedCarbsConfirmed
+                    ? 0
+                    : context.requestedExtendedCarbs))) {
+      return;
+    }
     final key = _key(event, sessionId);
     final existing = _requests[key];
     final sameLogicalRequest =
@@ -218,7 +236,10 @@ class MealCalculatorRequestController {
     if (hadRequests) await _save();
   });
 
-  Future<void> dismissAfterManualContinuation(int mealId) => _enqueue(() async {
+  Future<void> dismissAfterManualContinuation(int mealId) =>
+      _enqueue(() => _dismissAfterManualContinuation(mealId));
+
+  Future<void> _dismissAfterManualContinuation(int mealId) async {
     final key = 'meal:$mealId';
     final request = _requests[key];
     if (request == null || request.event.mealId != mealId) return;
@@ -239,7 +260,36 @@ class MealCalculatorRequestController {
       await _save();
     }
     await onComplete?.call(mealId);
-  });
+  }
+
+  /// Starts eating without the eCarbs of the meal's first (pre-meal) request.
+  /// [start] receives the grams that request still waits for (0 when there is
+  /// none or they were confirmed) and runs inside the request queue, so no
+  /// entry is matched to the request between reading them and closing it.
+  Future<bool> startWithoutFirstRequestExtendedCarbs(
+    int mealId,
+    Future<bool> Function(int pendingGrams) start,
+  ) async {
+    var started = false;
+    await _enqueue(() async {
+      final request = _requests['meal:$mealId'];
+      final pending =
+          request == null ||
+              !request.matchesMealStage(mealId, null) ||
+              request.tracker.extendedCarbsConfirmed
+          ? 0
+          : request.event.extendedCarbs;
+      started = await start(pending);
+      if (!started) return;
+      try {
+        // The meal moved on, so the eCarbs card must not keep waiting for it.
+        await _dismissAfterManualContinuation(mealId);
+      } catch (error, stackTrace) {
+        onError(error, stackTrace);
+      }
+    });
+    return started;
+  }
 
   Future<bool> hasPendingScheduledExtendedCarbs(int mealId) async {
     var pending = false;
