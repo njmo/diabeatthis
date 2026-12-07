@@ -1228,6 +1228,23 @@ public class MealDecisionWatchActivity extends Activity
     }
 
     private void renderChildSummary(String phone, JSONObject meal, boolean quickAvailable) {
+        renderChildSummary(phone, meal, quickAvailable, "");
+    }
+
+    /** Older phones send no reason; the generic message then stays. */
+    static int phoneRequiredMessage(String reason) {
+        return switch (reason) {
+            case "endTimeNeeded" -> R.string.meal_summary_reason_end_time;
+            case "noStart" -> R.string.meal_summary_reason_no_start;
+            case "startInFuture" -> R.string.meal_summary_reason_start_in_future;
+            case "invalidAmounts" -> R.string.meal_summary_reason_amounts;
+            case "review" -> R.string.meal_summary_reason_review;
+            case "amountsChanged" -> R.string.meal_summary_reason_amounts_changed;
+            default -> R.string.meal_summary_phone_required;
+        };
+    }
+
+    private void renderChildSummary(String phone, JSONObject meal, boolean quickAvailable, String reason) {
         ++requestGeneration;
         handler.removeCallbacksAndMessages(null);
         inboxHandler.removeCallbacks(refreshInbox);
@@ -1265,7 +1282,7 @@ public class MealDecisionWatchActivity extends Activity
                     () -> renderChildAddOn(phone, meal));
             }
         } else {
-            text(string(R.string.meal_summary_phone_required));
+            text(string(phoneRequiredMessage(reason)));
         }
         addSummaryAction(R.string.meal_summary_on_phone, !quickAvailable, 108,
             () -> sendChildSummary(phone, meal, true));
@@ -1320,6 +1337,7 @@ public class MealDecisionWatchActivity extends Activity
                 try {
                     JSONObject result = new JSONObject(new String(reply, StandardCharsets.UTF_8));
                     String status = result.optString("status");
+                    String reason = result.optString("reason");
                     if (result.optInt("version") == 1 && "child".equals(result.optString("mode"))) {
                         if ("ok".equals(status)) {
                             if (portions != null) {
@@ -1335,7 +1353,15 @@ public class MealDecisionWatchActivity extends Activity
                             return;
                         }
                         if ("phoneRequired".equals(status)) {
-                            renderChildSummary(phone, meal, false);
+                            renderChildSummary(phone, meal, false, reason);
+                            return;
+                        }
+                        if ("unavailable".equals(status) && "statusChanged".equals(reason)) {
+                            refresh();
+                            return;
+                        }
+                        if ("unavailable".equals(status) && "addOnBolusPending".equals(reason)) {
+                            showMessage(generation, R.string.meal_summary_add_on_bolus_pending);
                             return;
                         }
                     }

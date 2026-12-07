@@ -691,43 +691,47 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
     };
   }
 
-  Future<String> _startChildWatchMealAddOn(
+  Future<MealDecisionWatchCommandResult> _startChildWatchMealAddOn(
     MealDecisionWatchSession session,
     int mealId,
     double totalPortions,
   ) async {
+    const unavailable = (status: 'unavailable', reason: null);
     if (_watchSession() != session || !_watchMealCompletions.add(mealId)) {
-      return 'unavailable';
+      return unavailable;
     }
     try {
       final base = await ref.refresh(
         mealSummaryControllerProvider(mealId).future,
       );
-      if (_watchSession() != session ||
-          !mealStatusesStartingEating.contains(base.mealStatus)) {
-        return 'unavailable';
+      if (_watchSession() != session) return unavailable;
+      if (!mealStatusesStartingEating.contains(base.mealStatus)) {
+        return (status: 'unavailable', reason: 'statusChanged');
       }
       final draft = prepareMealAddOnDraft(base, totalMultiplier: totalPortions);
-      if (!mealAddOnAmountsValid(draft)) return 'phoneRequired';
+      if (!mealAddOnAmountsValid(draft)) {
+        return (status: 'phoneRequired', reason: 'invalidAmounts');
+      }
       await ref
           .read(recordMealAddOnUseCaseProvider)
           .call(draft, onlyFirstServing: true);
-      return 'ok';
+      return (status: 'ok', reason: null);
     } catch (_) {
-      return 'unavailable';
+      return unavailable;
     } finally {
       _watchMealCompletions.remove(mealId);
     }
   }
 
-  Future<String> _completeChildWatchMeal(
+  Future<MealDecisionWatchCommandResult> _completeChildWatchMeal(
     MealDecisionWatchSession session,
     int mealId,
   ) async {
-    // Fixed reason codes explain why the watch could not finish the meal.
-    String declined(String status, String reason) {
+    // Fixed reason codes explain why the watch could not finish the meal;
+    // the protocol passes only the known ones on to the watch.
+    MealDecisionWatchCommandResult declined(String status, String reason) {
       Log.i('MealDecisionRuntime', 'watch meal completion $status: $reason');
-      return status;
+      return (status: status, reason: reason);
     }
 
     if (_watchSession() != session) return declined('unavailable', 'session');
@@ -746,9 +750,14 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
       }
       final endedAt = clock.now();
       if (!details.timing.canAssumeEndedNow(endedAt)) {
+        final startedAt = details.timing.startedAt;
         return declined(
           'phoneRequired',
-          details.timing.startedAt == null ? 'noStart' : 'endTimeNeeded',
+          startedAt == null
+              ? 'noStart'
+              : startedAt.isAfter(endedAt)
+              ? 'startInFuture'
+              : 'endTimeNeeded',
         );
       }
       final base = await ref.refresh(
@@ -787,7 +796,10 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
         endedAt: endedAt,
         finishingRefill: details.meal.status == 'eating-extra',
       );
-      return result.requiresBolus ? 'bolusPending' : 'ok';
+      return (
+        status: result.requiresBolus ? 'bolusPending' : 'ok',
+        reason: null,
+      );
     } catch (error) {
       return declined('unavailable', 'error ${error.runtimeType}');
     } finally {

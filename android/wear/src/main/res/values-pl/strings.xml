@@ -13,6 +13,13 @@
     <string name="meal_summary_portions_two">2 porcje</string>
     <string name="meal_summary_on_phone">Na telefonie</string>
     <string name="meal_summary_phone_required">Dokończ podsumowanie na telefonie.</string>
+    <string name="meal_summary_reason_end_time">Od początku jedzenia minęła co najmniej godzina. Podaj na telefonie, kiedy skończyłeś.</string>
+    <string name="meal_summary_reason_start_in_future">Godzina rozpoczęcia jedzenia jest późniejsza niż teraz. Sprawdź ją na telefonie.</string>
+    <string name="meal_summary_reason_no_start">Brak godziny rozpoczęcia jedzenia. Dokończ na telefonie.</string>
+    <string name="meal_summary_reason_amounts">Sprawdź ilości na telefonie.</string>
+    <string name="meal_summary_reason_review">Posiłek wymaga sprawdzenia na telefonie.</string>
+    <string name="meal_summary_reason_amounts_changed">Ilości do wpisania w AAPS się zmieniły. Sprawdź je na telefonie.</string>
+    <string name="meal_summary_add_on_bolus_pending">Najpierw wpisz bolus dokładki w AAPS.</string>
     <string name="meal_summary_wait">Zapisywanie podsumowania…</string>
     <string name="meal_summary_phone_ready">Sprawdź telefon</string>
     <string name="meal_summary_saved">Posiłek zapisany</string>

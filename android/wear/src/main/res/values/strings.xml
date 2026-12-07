@@ -13,6 +13,13 @@
     <string name="meal_summary_portions_two">2 portions</string>
     <string name="meal_summary_on_phone">On phone</string>
     <string name="meal_summary_phone_required">Continue this summary on your phone.</string>
+    <string name="meal_summary_reason_end_time">At least an hour has passed since you started eating. Enter on your phone when you finished.</string>
+    <string name="meal_summary_reason_start_in_future">The start of eating is later than now. Check it on your phone.</string>
+    <string name="meal_summary_reason_no_start">The start of eating is missing. Finish on your phone.</string>
+    <string name="meal_summary_reason_amounts">Check the amounts on your phone.</string>
+    <string name="meal_summary_reason_review">The meal needs a check on your phone.</string>
+    <string name="meal_summary_reason_amounts_changed">The amounts to enter in AAPS changed. Check them on your phone.</string>
+    <string name="meal_summary_add_on_bolus_pending">Enter the add-on bolus in AAPS first.</string>
     <string name="meal_summary_wait">Completing meal summary…</string>
     <string name="meal_summary_phone_ready">Check your phone</string>
     <string name="meal_summary_saved">Meal saved</string>
