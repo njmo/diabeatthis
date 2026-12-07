@@ -131,6 +131,31 @@ Future<void> openAapsAfterBolusStatusUpdateIfNeeded({
     return;
   }
 
+  if (status == 'waiting-for-bolus' &&
+      consumedCarbs == null &&
+      consumedExtendedCarbs == null) {
+    final persisted = await ref
+        .read(databaseProvider)
+        .mealDao
+        .getMealById(meal.id);
+    // Shown as waiting, but the request may have ended since.
+    if (persisted?.status != 'waiting-for-bolus') return;
+    final pending = MealAddOnBolusContext.decode(persisted!.addOnBolusContext);
+    if (pending != null) {
+      if (!context.mounted) return;
+      // The monitor registered this request already; reopening AAPS must
+      // present the identical instruction or it would replace that request.
+      await openMealRequestInAaps(
+        context: context,
+        ref: ref,
+        mealId: meal.id,
+        mealName: meal.name,
+        request: pending,
+      );
+      return;
+    }
+  }
+
   final event = await _aapsSuggestionNotificationEvent(
     ref,
     meal,
@@ -140,6 +165,21 @@ Future<void> openAapsAfterBolusStatusUpdateIfNeeded({
   );
   if (event == null) {
     return;
+  }
+
+  if (status == 'waiting-for-bolus' &&
+      consumedCarbs == null &&
+      consumedExtendedCarbs == null) {
+    final persisted = await ref
+        .read(databaseProvider)
+        .mealDao
+        .getMealById(meal.id);
+    // Built from the meal's totals while it waited without a saved request;
+    // if it stopped waiting or a request was saved meanwhile, it is stale.
+    if (persisted?.status != 'waiting-for-bolus' ||
+        persisted?.addOnBolusContext != null) {
+      return;
+    }
   }
 
   if (!context.mounted) {
@@ -166,17 +206,7 @@ Future<AapsBolusSuggestionNotificationEvent?> _aapsSuggestionNotificationEvent(
       consumedExtendedCarbs == null) {
     final db = ref.read(databaseProvider);
     final persisted = await db.mealDao.getMealById(meal.id);
-    final pending = MealAddOnBolusContext.decode(persisted?.addOnBolusContext);
-    if (pending != null) {
-      // The monitor registered this request already; reopening AAPS must
-      // present the identical instruction or it would replace that request.
-      return mealRequestEvent(
-        ref,
-        mealId: meal.id,
-        mealName: meal.name,
-        request: pending,
-      );
-    } else if (persisted?.consumptionConfirmedEndedAt != null) {
+    if (persisted?.consumptionConfirmedEndedAt != null) {
       final totals = await db.ingredientDao.totalsForMealConsumed(meal.id);
       consumedCarbs = (totals?.netCarbsGrams ?? 0).ceilMacro();
       consumedExtendedCarbs = mealExtendedCarbsFromMacros(totals);

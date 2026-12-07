@@ -144,6 +144,67 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'a meal that stopped waiting for its bolus meanwhile opens nothing',
+    (tester) async {
+      final db = drift.DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.customInsert('''INSERT INTO ingredient
+        (id, name, carbs_per_100g, fat_per_100g, fiber_per_100g, protein_per_100g, nutrition_confidence)
+        VALUES (1, 'Meal ingredient', 20, 10, 0, 5, 1)''');
+      // The list still showed it waiting; the request ended since.
+      await db
+          .into(db.meal)
+          .insert(
+            drift.MealCompanion.insert(
+              id: const Value(1),
+              name: 'Meal',
+              plannedAt: Value(1000),
+              status: const Value('summarized'),
+              consumptionConfirmedEndedAt: const Value(2000),
+            ),
+          );
+      await db.customInsert('''INSERT INTO meal_ingredients
+        (id, meal_id, ingredient_id, amount, consumed_amount, quantity_confidence)
+        VALUES (1, 1, 1, 100, 50, 1)''');
+      final notifications = FakeNotificationsController();
+      Future<void>? operation;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWith((ref) => db),
+            getMealAdviceProvider(meal).overrideWith((ref) async => advice),
+            notificationsControllerUiProvider.overrideWithValue(notifications),
+            aapsLauncherProvider.overrideWithValue(
+              ConsumedEcarbsAapsLauncher(),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) => TextButton(
+                  onPressed: () {
+                    operation = openAapsAfterBolusStatusUpdateIfNeeded(
+                      context: context,
+                      ref: ref,
+                      meal: meal,
+                      status: 'waiting-for-bolus',
+                    );
+                  },
+                  child: const Text('Open calculator'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open calculator'));
+      await tester.pumpAndSettle();
+      await operation;
+      expect(notifications.shownEvents, isEmpty);
+    },
+  );
 }
 
 class ConsumedEcarbsAapsLauncher extends AapsLauncher {

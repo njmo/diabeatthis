@@ -55,7 +55,8 @@ class FinalizeMealSummaryUseCase with Logging {
   final Ref ref;
   FinalizeMealSummaryUseCase({required this.ref});
 
-  Future<void> call(
+  /// Returns whether the meal now waits for a saved calculator request.
+  Future<bool> call(
     MealSummaryDraft draft, {
     MealSummarySaveMode mode = MealSummarySaveMode.finishMeal,
   }) async {
@@ -197,7 +198,7 @@ class FinalizeMealSummaryUseCase with Logging {
       await ref
           .read(mealCompletionNotificationCleanupProvider)
           .call(draft.mealId, requiresBolus: true);
-      return;
+      return true;
     }
     // A committed summary must not be retried because notification cleanup failed.
     for (var attempt = 0; attempt < 2; attempt++) {
@@ -216,5 +217,6 @@ class FinalizeMealSummaryUseCase with Logging {
         );
       }
     }
+    return false;
   }
 }
