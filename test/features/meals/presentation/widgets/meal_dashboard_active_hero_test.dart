@@ -8,12 +8,14 @@ import 'package:diabeatthis/common/monitoring/meal_wait_status.dart';
 import 'package:diabeatthis/common/widgets/meal_progress/active_meal_progress_card.dart';
 import 'package:diabeatthis/common/widgets/meal_progress/meal_interruption_dialog.dart';
 import 'package:diabeatthis/core/data/provider/parent_controller_provider.dart';
+import 'package:diabeatthis/core/domain/model/bolus_wizard.dart';
 import 'package:diabeatthis/core/domain/model/meal.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/dashboard_meals_provider.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/meal_advisor_result_provider.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/time_now_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_activation_guard_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_add_on_bolus_context_provider.dart';
+import 'package:diabeatthis/features/meals/data/providers/meal_calculator_entry_candidates_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_progress_plan_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_status_history_provider.dart';
 import 'package:diabeatthis/features/meals/presentation/widgets/meal_list_today.dart';
@@ -21,6 +23,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../foreground/tasks/meal_monitor_test.dart'
+    show testBolusCalculatorResult;
 import '../../../../helpers/localized_material_app.dart';
 
 void main() {
@@ -48,6 +52,7 @@ void main() {
     bool requestLoading = false,
     bool requestFailsAfterwards = false,
     MealWaitStatus? wait,
+    List<MealCalculatorEntryCandidate> candidates = const [],
   }) async {
     final active = blockingMeal ?? firstMealBlockingActivation(meals);
     await tester.pumpWidget(
@@ -66,6 +71,9 @@ void main() {
           ),
           dashboardMealsProvider.overrideWith((ref) => Stream.value(meals)),
           if (active != null) ...[
+            mealCalculatorEntryCandidatesProvider(
+              active.id,
+            ).overrideWith((ref) async => candidates),
             mealAddOnBolusContextProvider(active.id).overrideWith(
               (ref) => requestLoading
                   ? const Stream<MealAddOnBolusContext?>.empty()
@@ -135,11 +143,14 @@ void main() {
       );
       final confirmation = find.widgetWithText(
         FilledButton,
-        lang.mealProgressContinueWithoutBolusLinkTitle,
+        lang.mealLinkCalculatorEntryMain,
       );
       expect(confirmation, findsOneWidget);
       await tester.ensureVisible(confirmation);
       await tester.tap(confirmation);
+      await tester.pumpAndSettle();
+      expect(find.text(lang.mealLinkCalculatorEntryTitle), findsOneWidget);
+      await tester.tap(find.text(lang.mealLinkCalculatorEntryWithout));
       await tester.pumpAndSettle();
       expect(
         find.text(lang.mealProgressContinueWithoutBolusLinkBody),
@@ -177,12 +188,11 @@ void main() {
     ) async {
       await showMeals(tester, meals: [waitingMeal()], request: request());
 
-      expect(
-        find.text(lang.mealNextStepEnterCarbsAndExtendedCarbs(12, 15)),
-        findsOneWidget,
-      );
+      expect(find.text(lang.mealNextStepEnterInCalculator), findsOneWidget);
+      expect(find.text(lang.mealNextStepCarbs(12)), findsOneWidget);
+      expect(find.text(lang.mealNextStepExtendedCarbs(15)), findsOneWidget);
       expect(find.text(lang.mealFinishWithoutExtendedCarbs), findsNothing);
-      expect(find.text(lang.mealContinueWithoutBolusLinkAction), findsNothing);
+      expect(find.text(lang.mealLinkCalculatorEntryAction), findsNothing);
     });
 
     testWidgets('only eCarbs left: says so and offers the explicit skip', (
@@ -196,20 +206,68 @@ void main() {
 
       expect(find.text(lang.mealProgressNowWaitingForExtendedCarbs), findsOne);
       expect(find.text(lang.mealStatusWaitingForBolus), findsNothing);
-      expect(find.text(lang.mealNextStepEnterExtendedCarbs(15)), findsOne);
+      expect(find.text(lang.mealNextStepEnterExtendedCarbs), findsOne);
+      expect(find.text(lang.mealNextStepExtendedCarbs(15)), findsOne);
+      expect(find.text(lang.mealNextStepCarbs(12)), findsNothing);
       expect(find.text(lang.mealFinishWithoutExtendedCarbs), findsOne);
-      expect(find.text(lang.mealContinueWithoutBolusLinkAction), findsNothing);
+      expect(find.text(lang.mealLinkCalculatorEntryAction), findsNothing);
     });
 
-    testWidgets('the first request shows the manual continuation openly', (
+    testWidgets('the first request lets the child pick the AAPS entry', (
       tester,
     ) async {
-      await showMeals(tester, meals: [waitingMeal()]);
+      BolusWizard wizard(String id, double carbs, double insulin) =>
+          BolusWizard(
+            nightscoutObjectId: null,
+            localId: id,
+            createdAt: now.subtract(const Duration(minutes: 10)),
+            date: null,
+            glucose: 120,
+            units: 'mg/dl',
+            notes: null,
+            calculatorResult: testBolusCalculatorResult(
+              carbs: carbs,
+              totalInsulin: insulin,
+            ),
+          );
+      await showMeals(
+        tester,
+        meals: [waitingMeal()],
+        candidates: [
+          (wizard: wizard('w1', 40, 2.5), linkedElsewhere: false),
+          (wizard: wizard('w2', 20, 1), linkedElsewhere: true),
+        ],
+      );
 
-      final action = find.text(lang.mealContinueWithoutBolusLinkAction);
+      final action = find.text(lang.mealLinkCalculatorEntryAction);
       expect(action, findsOneWidget);
       await tester.ensureVisible(action);
       await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(lang.mealLinkCalculatorEntryAmounts('40', '2,5')),
+        findsOne,
+      );
+      expect(find.text(lang.mealLinkCalculatorEntryLinkedElsewhere), findsOne);
+      final taken = tester.widget<ListTile>(
+        find.ancestor(
+          of: find.text(lang.mealLinkCalculatorEntryAmounts('20', '1')),
+          matching: find.byType(ListTile),
+        ),
+      );
+      expect(taken.enabled, isFalse);
+
+      // Choosing an entry asks whether its bolus was delivered.
+      await tester.tap(
+        find.text(lang.mealLinkCalculatorEntryAmounts('40', '2,5')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(lang.mealLinkCalculatorEntryConfirmTitle), findsOne);
+      await tester.tap(find.text(lang.commonCancel));
+      await tester.pumpAndSettle();
+      expect(find.text(lang.mealLinkCalculatorEntryTitle), findsOne);
+
+      await tester.tap(find.text(lang.mealLinkCalculatorEntryWithout));
       await tester.pumpAndSettle();
       expect(
         find.text(lang.mealProgressContinueWithoutBolusLinkBody),
@@ -222,7 +280,7 @@ void main() {
     ) async {
       await showMeals(tester, meals: [waitingMeal()], requestLoading: true);
 
-      expect(find.text(lang.mealContinueWithoutBolusLinkAction), findsNothing);
+      expect(find.text(lang.mealLinkCalculatorEntryAction), findsNothing);
       expect(find.text(lang.mealNextStepEnterCalculator), findsNothing);
     });
 
@@ -237,7 +295,7 @@ void main() {
       );
 
       expect(find.text(lang.mealNextStepCheck), findsOneWidget);
-      expect(find.text(lang.mealContinueWithoutBolusLinkAction), findsNothing);
+      expect(find.text(lang.mealLinkCalculatorEntryAction), findsNothing);
     });
 
     testWidgets('says that the waiting meal holds back the planned one', (
@@ -284,10 +342,7 @@ void main() {
           ),
         );
 
-        expect(
-          find.text(lang.mealNextStepEnterExtendedCarbsWithoutAmount),
-          findsOneWidget,
-        );
+        expect(find.text(lang.mealNextStepEnterExtendedCarbs), findsOneWidget);
         // The main button would only start eating after a skip.
         expect(find.text(lang.mealStatusStartEating), findsNothing);
         final action = find.text(lang.mealStartEatingWithoutExtendedCarbs);

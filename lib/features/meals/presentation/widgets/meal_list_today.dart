@@ -19,7 +19,7 @@ import '../../../../common/monitoring/meal_wait_status.dart';
 import '../../../../common/notifications/scoped_notification_cancellation.dart';
 import '../../../../common/presentation/dashboard/dashboard_meal_sections.dart';
 import '../../../../common/widgets/meal_progress/active_meal_progress_card.dart';
-import '../../../../common/widgets/meal_progress/meal_next_step_text.dart';
+import '../../../../common/widgets/meal_progress/meal_next_step_panel.dart';
 import '../../../../common/widgets/meal_progress/meal_progress_steps.dart';
 import '../../../../common/widgets/meal_progress/show_meal_interruption_dialog.dart';
 import '../../../../core/data/provider/parent_controller_provider.dart';
@@ -35,7 +35,9 @@ import '../../../dashboard/data/providers/time_now_provider.dart';
 import '../../../dashboard/presentation/controllers/dashboard_controller.dart';
 import '../../../dashboard/presentation/utils/meal_status_dialog_result_handler.dart';
 import '../../../dashboard/presentation/utils/show_meal_status_dialog.dart';
+import '../../../../core/drift/database_impl.dart';
 import '../../data/domain/use_cases/continue_meal_without_bolus_link.dart';
+import '../../data/domain/use_cases/link_calculator_entry_and_continue.dart';
 import '../../data/providers/meal_activation_guard_provider.dart';
 import '../../data/providers/meal_add_on_bolus_context_provider.dart';
 import '../utils/finish_meal_without_extended_carbs.dart';
@@ -45,6 +47,8 @@ import 'meal_progress/active_meal_add_on_bolus_action.dart';
 import 'meal_progress/active_meal_steps.dart';
 import 'meal_progress/active_meal_wait_footer.dart';
 import 'meal_progress/delete_dashboard_meal.dart';
+import '../../data/providers/meal_calculator_entry_candidates_provider.dart';
+import 'meal_progress/meal_calculator_entry_picker.dart';
 import 'meal_progress/meal_schedule_labels.dart';
 import 'meal_progress/meal_schedule_tile.dart';
 
@@ -182,10 +186,6 @@ class MealListToday extends ConsumerWidget {
       );
     }
 
-    Widget secondaryAction(String label, VoidCallback onPressed) => Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton(onPressed: onPressed, child: Text(label)),
-    );
     Future<void> openExistingActions(domain.Meal meal) async {
       if (!controller.canControlMeal) return;
       final result = await showMealStatusDialog(context: context, meal: meal);
@@ -204,7 +204,51 @@ class MealListToday extends ConsumerWidget {
         ? () => deleteDashboardMeal(context: context, ref: ref, meal: meal)
         : null;
 
+    Future<void> continueMeal(
+      int mealId,
+      Future<bool> Function(DatabaseImpl db) action, {
+      required String failure,
+      bool reportRefusal = false,
+      String? Function()? refusalMessage,
+    }) async {
+      final notifications = ref.read(notificationsControllerUiProvider);
+      final router = ref.read(appEventRouterProvider);
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        if (await action(ref.read(databaseProvider))) {
+          router.send(MealBolusContinuedManually(mealId));
+          await notifications.cancelNotification(
+            NotificationKey(
+              type: NotificationEventType.mealSuggestion,
+              entityId: mealId,
+            ),
+          );
+          return;
+        }
+        if (!reportRefusal) return;
+        if (refusalMessage?.call() case final message?) {
+          messenger.showSnackBar(SnackBar(content: Text(message)));
+          return;
+        }
+      } catch (_) {}
+      messenger.showSnackBar(SnackBar(content: Text(failure)));
+    }
+
     Future<void> confirmManualContinuation(int mealId) async {
+      // Continuing closes the calculator request, the only record of planned
+      // eCarbs still due in AAPS; those are entered or skipped first.
+      final messenger = ScaffoldMessenger.of(context);
+      Future<bool> extendedCarbsFirst() async {
+        if (!await readMealFirstRequestExtendedCarbsPending(mealId)) {
+          return false;
+        }
+        messenger.showSnackBar(
+          SnackBar(content: Text(lang.mealContinueExtendedCarbsFirst)),
+        );
+        return true;
+      }
+
+      if (await extendedCarbsFirst() || !context.mounted) return;
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
@@ -233,28 +277,46 @@ class MealListToday extends ConsumerWidget {
         ),
       );
       if (confirmed != true || !context.mounted) return;
-      try {
-        final notifications = ref.read(notificationsControllerUiProvider);
-        final router = ref.read(appEventRouterProvider);
-        if (await continueMealWithoutBolusLink(
-          ref.read(databaseProvider),
-          mealId,
-        )) {
-          router.send(MealBolusContinuedManually(mealId));
-          await notifications.cancelNotification(
-            NotificationKey(
-              type: NotificationEventType.mealSuggestion,
-              entityId: mealId,
-            ),
-          );
-        }
-      } catch (_) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(lang.familyPlanFailed)));
-        }
+      // The monitor may have opened the request while the dialog was up.
+      if (await extendedCarbsFirst() || !context.mounted) return;
+      await continueMeal(
+        mealId,
+        (db) => continueMealWithoutBolusLink(db, mealId),
+        failure: lang.familyPlanFailed,
+      );
+    }
+
+    /// The child names the AAPS calculator entry that covered the meal.
+    Future<void> linkExistingEntry(int mealId) async {
+      final choice = await pickMealCalculatorEntry(context, mealId);
+      if (choice == null || !context.mounted) return;
+      final wizard = choice.wizard;
+      if (wizard == null) {
+        await confirmManualContinuation(mealId);
+        return;
       }
+      final extendedCarbsPending =
+          await readMealFirstRequestExtendedCarbsPending(mealId);
+      var result = MealCalculatorEntryLinkResult.refused;
+      await continueMeal(
+        mealId,
+        (db) async {
+          result = await linkCalculatorEntryAndContinue(
+            db,
+            mealId,
+            wizard,
+            extendedCarbsPending: extendedCarbsPending,
+          );
+          return result == MealCalculatorEntryLinkResult.linked;
+        },
+        failure: lang.mealLinkCalculatorEntryFailed,
+        reportRefusal: true,
+        refusalMessage: () =>
+            result == MealCalculatorEntryLinkResult.extendedCarbsFirst
+            ? lang.mealLinkCalculatorEntryExtendedCarbsFirst
+            : null,
+      );
+      ref.invalidate(mealCalculatorEntryCandidatesProvider(mealId));
     }
 
     return Padding(
@@ -273,43 +335,54 @@ class MealListToday extends ConsumerWidget {
           treatmentSurplus: treatmentSurpluses?.contains(meal.id) == true,
           bolusWarnings: bolusWarnings[meal.id]!,
           bolusRecordLabels: aapsBolusLabels[meal.id]!,
-          nextStep: mealNextStepText(nextSteps[meal.id]),
-          nextStepNote:
-              nextSteps[meal.id]?.waitsForAaps == true &&
-                  sections.planned.isNotEmpty
-              ? lang.mealNextStepBlocksNextMeal
-              : null,
-          // The ways out of a step that the child would otherwise have to
-          // discover by holding the main button.
-          progressAction: !controller.canControlMeal
-              ? null
-              : meal.status == 'eating-extra'
+          nextStep: switch (nextSteps[meal.id]) {
+            final step? when mealNextStepTitle(step) != null =>
+              MealNextStepPanel(
+                step: step,
+                note: step.waitsForAaps && sections.planned.isNotEmpty
+                    ? lang.mealNextStepBlocksNextMeal
+                    : null,
+                // The ways out of the step, visible instead of hidden behind
+                // a long press on the main button.
+                actions: !controller.canControlMeal
+                    ? const []
+                    : [
+                        if (pendingExtendedCarbsAfterMeal(meal)
+                            case final grams?)
+                          MealNextStepAction(
+                            label: lang.mealFinishWithoutExtendedCarbs,
+                            onPressed: () =>
+                                confirmFinishMealWithoutExtendedCarbs(
+                                  context: context,
+                                  ref: ref,
+                                  mealId: meal.id,
+                                  grams: grams,
+                                ),
+                          ),
+                        if (step.canStartEatingWithoutExtendedCarbs)
+                          MealNextStepAction(
+                            label: lang.mealStartEatingWithoutExtendedCarbs,
+                            onPressed: () =>
+                                confirmStartEatingWithoutExtendedCarbs(
+                                  context: context,
+                                  ref: ref,
+                                  mealId: meal.id,
+                                ),
+                          ),
+                        if (step.canContinueWithoutLink &&
+                            !calculatorEntryRecorded(meal))
+                          MealNextStepAction(
+                            icon: Icons.link_rounded,
+                            label: lang.mealLinkCalculatorEntryAction,
+                            onPressed: () => linkExistingEntry(meal.id),
+                          ),
+                      ],
+              ),
+            _ => null,
+          },
+          progressAction:
+              controller.canControlMeal && meal.status == 'eating-extra'
               ? ActiveMealAddOnBolusAction(mealId: meal.id)
-              : pendingExtendedCarbsAfterMeal(meal) != null
-              ? secondaryAction(
-                  lang.mealFinishWithoutExtendedCarbs,
-                  () => confirmFinishMealWithoutExtendedCarbs(
-                    context: context,
-                    ref: ref,
-                    mealId: meal.id,
-                    grams: pendingExtendedCarbsAfterMeal(meal)!,
-                  ),
-                )
-              : nextSteps[meal.id]?.canStartEatingWithoutExtendedCarbs == true
-              ? secondaryAction(
-                  lang.mealStartEatingWithoutExtendedCarbs,
-                  () => confirmStartEatingWithoutExtendedCarbs(
-                    context: context,
-                    ref: ref,
-                    mealId: meal.id,
-                  ),
-                )
-              : nextSteps[meal.id]?.canContinueWithoutLink == true &&
-                    !calculatorEntryRecorded(meal)
-              ? secondaryAction(
-                  lang.mealContinueWithoutBolusLinkAction,
-                  () => confirmManualContinuation(meal.id),
-                )
               : null,
           // While eCarbs hold the wait, starting to eat needs the explicit
           // skip below, so no main button promises it.
@@ -319,14 +392,9 @@ class MealListToday extends ConsumerWidget {
               ? lang.mealStatusStartEating
               : meal.status == 'waiting-for-bolus'
               ? calculatorEntryRecorded(meal)
-                    ? lang.mealProgressContinueWithoutBolusLinkTitle
+                    ? lang.mealLinkCalculatorEntryMain
                     : lang.mealProgressOpenCalculator
               : lang.mealStatusAte,
-          onActionLongPress: !controller.canControlMeal
-              ? null
-              : nextSteps[meal.id]?.canContinueWithoutLink == true
-              ? () => confirmManualContinuation(meal.id)
-              : null,
           onAction:
               !controller.canControlMeal ||
                   waitingForExtraBolus(meal) ||
@@ -338,7 +406,7 @@ class MealListToday extends ConsumerWidget {
                     openMealCompletion(context, mealId: meal.id);
                   } else if (meal.status == 'waiting-for-bolus') {
                     if (calculatorEntryRecorded(meal)) {
-                      await confirmManualContinuation(meal.id);
+                      await linkExistingEntry(meal.id);
                       return;
                     }
                     try {

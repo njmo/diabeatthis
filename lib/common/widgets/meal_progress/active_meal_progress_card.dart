@@ -30,7 +30,6 @@ class ActiveMealProgressCard extends StatelessWidget {
     this.bolusWarnings = const [],
     this.bolusRecordLabels = const [],
     this.nextStep,
-    this.nextStepNote,
   });
 
   final String name;
@@ -56,10 +55,7 @@ class ActiveMealProgressCard extends StatelessWidget {
   final List<String> bolusRecordLabels;
 
   /// What the child does next, when the main button does not say it.
-  final String? nextStep;
-
-  /// Why the step matters beyond this meal, e.g. that it holds the next one.
-  final String? nextStepNote;
+  final Widget? nextStep;
 
   @override
   Widget build(BuildContext context) {
@@ -244,28 +240,17 @@ class ActiveMealProgressCard extends StatelessWidget {
               const SizedBox(height: 10),
               // Paski kroków (steps)
               steps,
-              if (nextStep case final nextStep?) ...[
+              for (final label in bolusRecordLabels) ...[
                 const SizedBox(height: 8),
-                Text(
-                  nextStep,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: numColor,
-                  ),
-                ),
+                Text(label, style: TextStyle(fontSize: 12, color: mutedColor)),
               ],
-              if (nextStepNote case final note?) ...[
-                const SizedBox(height: 4),
-                Text(note, style: TextStyle(fontSize: 12, color: mutedColor)),
+              if (nextStep case final nextStep?) ...[
+                const SizedBox(height: 10),
+                nextStep,
               ],
               if (treatmentSurplus) ...[
                 const SizedBox(height: 8),
                 const MealTreatmentSurplusWarning(),
-              ],
-              for (final label in bolusRecordLabels) ...[
-                const SizedBox(height: 8),
-                Text(label, style: TextStyle(fontSize: 12, color: mutedColor)),
               ],
               for (final message in bolusWarnings) ...[
                 const SizedBox(height: 8),
