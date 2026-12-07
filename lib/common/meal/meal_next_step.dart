@@ -1,0 +1,157 @@
+import '../../core/domain/model/meal_status_flow.dart';
+import 'meal_add_on_bolus_context.dart';
+
+/// The one thing the child is asked to do next for an active meal.
+enum MealNextAction {
+  /// The first request, before eating: its amounts live in the monitor.
+  enterCalculator,
+  enterCarbs,
+  enterExtendedCarbs,
+  enterCarbsAndExtendedCarbs,
+
+  /// AAPS shows a calculator entry the meal could not link to itself.
+  confirmCalculatorEntry,
+  startEating,
+  finishEating,
+  confirmAmounts,
+
+  /// The recorded state does not say what is missing: never shown as done.
+  check,
+  done,
+}
+
+/// What an active meal still waits for, projected from the recorded evidence
+/// only: the status, the meal's open request and what the monitor has seen.
+///
+/// The bolus and the eCarbs stay separate requirements; [action] only picks
+/// which one to show first. An instruction shown in AAPS is not evidence.
+class MealNextStep {
+  const MealNextStep(
+    this.action, {
+    this.carbs,
+    this.extendedCarbs,
+    this.bolusPending = false,
+    this.extendedCarbsPending = false,
+    this.canContinueWithoutLink = false,
+    this.canSkipExtendedCarbs = false,
+    this.canStartEatingWithoutExtendedCarbs = false,
+  });
+
+  final MealNextAction action;
+
+  /// Grams to enter in the calculator, when the open request names them.
+  final int? carbs;
+
+  /// eCarbs grams still to enter, when the open request names them.
+  final int? extendedCarbs;
+  final bool bolusPending;
+  final bool extendedCarbsPending;
+
+  /// The child may confirm a bolus the meal could not link (the manual
+  /// continuation's own rules: no awaited bolus, no unentered eCarbs).
+  final bool canContinueWithoutLink;
+
+  /// The meal may finish with its remaining eCarbs recorded as skipped.
+  final bool canSkipExtendedCarbs;
+
+  /// The child may start eating without the first request's eCarbs.
+  final bool canStartEatingWithoutExtendedCarbs;
+
+  /// The step waits for an entry in AAPS rather than an action in this app.
+  bool get waitsForAaps => switch (action) {
+    MealNextAction.enterCalculator ||
+    MealNextAction.enterCarbs ||
+    MealNextAction.enterExtendedCarbs ||
+    MealNextAction.enterCarbsAndExtendedCarbs ||
+    MealNextAction.confirmCalculatorEntry => true,
+    _ => false,
+  };
+}
+
+/// [request] is the meal's open add-on or completion request, if any;
+/// [waitingForExtraBolus] says an additional serving waits for its bolus;
+/// [calculatorEntrySeen] that AAPS has a calculator entry for the meal that
+/// is not linked yet; [waitHeldByExtendedCarbs] that the wait before eating
+/// is held until the first request's eCarbs appear.
+MealNextStep? mealNextStep({
+  required String status,
+  MealAddOnBolusContext? request,
+  bool waitingForExtraBolus = false,
+  bool calculatorEntrySeen = false,
+  bool waitHeldByExtendedCarbs = false,
+}) {
+  if (status == 'waiting-for-bolus' ||
+      (status == 'eating-extra' && waitingForExtraBolus)) {
+    return _requestStep(
+      status: status,
+      request: request,
+      calculatorEntrySeen: calculatorEntrySeen,
+    );
+  }
+  if (status == 'bolused-waiting') {
+    return waitHeldByExtendedCarbs
+        ? const MealNextStep(
+            MealNextAction.enterExtendedCarbs,
+            extendedCarbsPending: true,
+            canStartEatingWithoutExtendedCarbs: true,
+          )
+        : const MealNextStep(MealNextAction.startEating);
+  }
+  if (mealStatusesStartingEating.contains(status) || status == 'eating-extra') {
+    return const MealNextStep(MealNextAction.finishEating);
+  }
+  if (mealStatusReadyToSummarize(status)) {
+    return const MealNextStep(MealNextAction.confirmAmounts);
+  }
+  return switch (status) {
+    'summarized' => const MealNextStep(MealNextAction.done),
+    'planned' || 'skipped' || 'interrupted' => null,
+    _ => const MealNextStep(MealNextAction.check),
+  };
+}
+
+MealNextStep _requestStep({
+  required String status,
+  required MealAddOnBolusContext? request,
+  required bool calculatorEntrySeen,
+}) {
+  final waitingForBolus = status == 'waiting-for-bolus';
+  // Only the first request has no saved amounts the seen entry could miss.
+  if (request == null) {
+    return MealNextStep(
+      calculatorEntrySeen
+          ? MealNextAction.confirmCalculatorEntry
+          : MealNextAction.enterCalculator,
+      bolusPending: true,
+      canContinueWithoutLink: waitingForBolus,
+    );
+  }
+  final carbs = request.awaitingBolus ? request.requestedCarbs : 0;
+  final extendedCarbs = request.extendedCarbsConfirmed
+      ? 0
+      : request.requestedExtendedCarbs;
+  final bolusPending = request.awaitingBolus;
+  final extendedCarbsPending = extendedCarbs > 0;
+  final action = bolusPending && extendedCarbsPending
+      ? MealNextAction.enterCarbsAndExtendedCarbs
+      // A seen entry cannot stand in for the awaited bolus: the manual
+      // continuation refuses it, so the calculator stays the way forward.
+      : bolusPending
+      ? MealNextAction.enterCarbs
+      : extendedCarbsPending
+      ? MealNextAction.enterExtendedCarbs
+      : calculatorEntrySeen && waitingForBolus
+      ? MealNextAction.confirmCalculatorEntry
+      : MealNextAction.check;
+  return MealNextStep(
+    action,
+    carbs: bolusPending && carbs > 0 ? carbs : null,
+    extendedCarbs: extendedCarbsPending ? extendedCarbs : null,
+    bolusPending: bolusPending,
+    extendedCarbsPending: extendedCarbsPending,
+    canContinueWithoutLink:
+        waitingForBolus && !bolusPending && !extendedCarbsPending,
+    canSkipExtendedCarbs:
+        waitingForBolus && !bolusPending && extendedCarbsPending,
+  );
+}

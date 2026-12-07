@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_entries_provider.dart';
+import 'package:diabeatthis/common/meal/meal_add_on_bolus_context.dart';
 import 'package:diabeatthis/common/meal/meal_progress_plan.dart';
+import 'package:diabeatthis/common/monitoring/meal_wait_status.dart';
 import 'package:diabeatthis/common/widgets/meal_progress/active_meal_progress_card.dart';
 import 'package:diabeatthis/common/widgets/meal_progress/meal_interruption_dialog.dart';
 import 'package:diabeatthis/core/data/provider/parent_controller_provider.dart';
@@ -11,6 +13,7 @@ import 'package:diabeatthis/features/dashboard/data/providers/dashboard_meals_pr
 import 'package:diabeatthis/features/dashboard/data/providers/meal_advisor_result_provider.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/time_now_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_activation_guard_provider.dart';
+import 'package:diabeatthis/features/meals/data/providers/meal_add_on_bolus_context_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_progress_plan_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_status_history_provider.dart';
 import 'package:diabeatthis/features/meals/presentation/widgets/meal_list_today.dart';
@@ -41,6 +44,10 @@ void main() {
     required List<Meal> meals,
     Meal? blockingMeal,
     Future<Set<int>>? calculatorEntries,
+    MealAddOnBolusContext? request,
+    bool requestLoading = false,
+    bool requestFailsAfterwards = false,
+    MealWaitStatus? wait,
   }) async {
     final active = blockingMeal ?? firstMealBlockingActivation(meals);
     await tester.pumpWidget(
@@ -52,15 +59,28 @@ void main() {
               (ref) => calculatorEntries,
             ),
           timeNowProvider.overrideWithValue(AsyncData(now)),
+          if (wait != null)
+            mealWaitStatusProvider.overrideWith((ref) async => wait),
           anyMealBlockingActivationProvider.overrideWith(
             (ref) => Stream.value(blockingMeal),
           ),
-          dashboardMealsProvider.overrideWith(
-            (ref) => Stream.value(meals),
-          ),
+          dashboardMealsProvider.overrideWith((ref) => Stream.value(meals)),
           if (active != null) ...[
+            mealAddOnBolusContextProvider(active.id).overrideWith(
+              (ref) => requestLoading
+                  ? const Stream<MealAddOnBolusContext?>.empty()
+                  : requestFailsAfterwards
+                  ? Stream<MealAddOnBolusContext?>.multi((stream) {
+                      stream
+                        ..add(request)
+                        ..addError(StateError('read failed'));
+                    })
+                  : Stream.value(request),
+            ),
             mealProgressPlanProvider(active).overrideWithValue(
-              AsyncData(mealProgressPlanForStatus(active.status)),
+              AsyncData(
+                mealProgressPlanForStatus(active.status, addOn: request),
+              ),
             ),
             getMealAdviceProvider(
               active,
@@ -103,12 +123,16 @@ void main() {
         find.widgetWithText(FilledButton, lang.mealProgressOpenCalculator),
         findsOneWidget,
       );
-      expect(find.text(lang.uiWaitingForABolus), findsOneWidget);
+      expect(find.text(lang.mealNextStepEnterCalculator), findsOneWidget);
 
       calculatorEntries.complete({7});
       await tester.pumpAndSettle();
       expect(find.text(lang.mealProgressOpenCalculator), findsNothing);
-      expect(find.text(lang.uiWaitingForABolus), findsNothing);
+      expect(find.text(lang.mealNextStepEnterCalculator), findsNothing);
+      expect(
+        find.text(lang.mealNextStepConfirmCalculatorEntry),
+        findsOneWidget,
+      );
       final confirmation = find.widgetWithText(
         FilledButton,
         lang.mealProgressContinueWithoutBolusLinkTitle,
@@ -124,9 +148,157 @@ void main() {
       await tester.tap(find.text(lang.commonCancel));
       await tester.pumpAndSettle();
       expect(confirmation, findsOneWidget);
-      expect(find.text(lang.uiWaitingForABolus), findsNothing);
     },
   );
+
+  MealAddOnBolusContext request({
+    bool awaitingBolus = true,
+    bool extendedCarbsConfirmed = false,
+  }) => MealAddOnBolusContext(
+    originalStatus: 'eating-then-bolus',
+    eatingStartedAt: now.subtract(const Duration(minutes: 40)),
+    requestedAt: now.subtract(const Duration(minutes: 5)),
+    coveredCarbs: 40,
+    statusCoveredCarbs: 40,
+    reportedExtendedCarbs: 0,
+    requestedCarbs: 12,
+    requestedExtendedCarbs: 15,
+    awaitingBolus: awaitingBolus,
+    bolusConfirmed: !awaitingBolus,
+    extendedCarbsConfirmed: extendedCarbsConfirmed,
+  );
+
+  Meal waitingMeal() =>
+      Meal(id: 7, name: 'Dinner', status: 'waiting-for-bolus', plannedAt: now);
+
+  group('next step on the active meal card', () {
+    testWidgets('names both entries while the request awaits both', (
+      tester,
+    ) async {
+      await showMeals(tester, meals: [waitingMeal()], request: request());
+
+      expect(
+        find.text(lang.mealNextStepEnterCarbsAndExtendedCarbs(12, 15)),
+        findsOneWidget,
+      );
+      expect(find.text(lang.mealFinishWithoutExtendedCarbs), findsNothing);
+      expect(find.text(lang.mealContinueWithoutBolusLinkAction), findsNothing);
+    });
+
+    testWidgets('only eCarbs left: says so and offers the explicit skip', (
+      tester,
+    ) async {
+      await showMeals(
+        tester,
+        meals: [waitingMeal()],
+        request: request(awaitingBolus: false),
+      );
+
+      expect(find.text(lang.mealProgressNowWaitingForExtendedCarbs), findsOne);
+      expect(find.text(lang.mealStatusWaitingForBolus), findsNothing);
+      expect(find.text(lang.mealNextStepEnterExtendedCarbs(15)), findsOne);
+      expect(find.text(lang.mealFinishWithoutExtendedCarbs), findsOne);
+      expect(find.text(lang.mealContinueWithoutBolusLinkAction), findsNothing);
+    });
+
+    testWidgets('the first request shows the manual continuation openly', (
+      tester,
+    ) async {
+      await showMeals(tester, meals: [waitingMeal()]);
+
+      final action = find.text(lang.mealContinueWithoutBolusLinkAction);
+      expect(action, findsOneWidget);
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(lang.mealProgressContinueWithoutBolusLinkBody),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a request still loading is not read as the first request', (
+      tester,
+    ) async {
+      await showMeals(tester, meals: [waitingMeal()], requestLoading: true);
+
+      expect(find.text(lang.mealContinueWithoutBolusLinkAction), findsNothing);
+      expect(find.text(lang.mealNextStepEnterCalculator), findsNothing);
+    });
+
+    testWidgets('a failed request read after a value asks to check', (
+      tester,
+    ) async {
+      await showMeals(
+        tester,
+        meals: [waitingMeal()],
+        request: request(),
+        requestFailsAfterwards: true,
+      );
+
+      expect(find.text(lang.mealNextStepCheck), findsOneWidget);
+      expect(find.text(lang.mealContinueWithoutBolusLinkAction), findsNothing);
+    });
+
+    testWidgets('says that the waiting meal holds back the planned one', (
+      tester,
+    ) async {
+      await showMeals(
+        tester,
+        meals: [
+          waitingMeal(),
+          Meal(
+            id: 8,
+            name: 'Supper',
+            status: 'planned',
+            plannedAt: now.add(const Duration(hours: 6)),
+          ),
+        ],
+        request: request(awaitingBolus: false),
+      );
+
+      expect(find.text(lang.mealNextStepBlocksNextMeal), findsOneWidget);
+    });
+
+    for (final requestLoading in [false, true]) {
+      testWidgets('a wait held by eCarbs offers starting without them openly'
+          '${requestLoading ? ' while the request still loads' : ''}', (
+        tester,
+      ) async {
+        await showMeals(
+          tester,
+          requestLoading: requestLoading,
+          meals: [
+            Meal(
+              id: 7,
+              name: 'Dinner',
+              status: 'bolused-waiting',
+              plannedAt: now,
+            ),
+          ],
+          wait: (
+            mealId: 7,
+            startedAt: now.subtract(const Duration(minutes: 30)),
+            deadline: now.subtract(const Duration(minutes: 5)),
+            waitingForExtendedCarbs: true,
+          ),
+        );
+
+        expect(
+          find.text(lang.mealNextStepEnterExtendedCarbsWithoutAmount),
+          findsOneWidget,
+        );
+        // The main button would only start eating after a skip.
+        expect(find.text(lang.mealStatusStartEating), findsNothing);
+        final action = find.text(lang.mealStartEatingWithoutExtendedCarbs);
+        expect(action, findsOneWidget);
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(find.text(lang.mealSkipExtendedCarbsBody), findsOneWidget);
+      });
+    }
+  });
 
   ListTile mealTile(WidgetTester tester, String name) =>
       tester.widget<ListTile>(
