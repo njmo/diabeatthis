@@ -631,9 +631,9 @@ void main() {
     },
   );
 
-  test(
-    'eCarbs owed at completion are matched even when the reminder fails to show',
-    () async {
+  for (final failing in ['show', 'cancel']) {
+    test('eCarbs owed at completion are matched even when the reminder fails to '
+        '$failing', () async {
       final wizardAt = start.add(const Duration(seconds: 10));
       await db.customStatement(
         "INSERT INTO bolus_wizard (local_id,source,created_at,carbs) VALUES ('init','aaps',?,42)",
@@ -662,7 +662,13 @@ void main() {
       expect(pending.requestedExtendedCarbs, greaterThan(0));
       // The notification never shows, so its observer never registers the
       // request; nothing registers it by hand either.
-      notifications.enqueueShowError(StateError('notification channel gone'));
+      if (failing == 'show') {
+        notifications.enqueueShowError(StateError('notification channel gone'));
+      } else {
+        notifications.enqueueCancelError(
+          StateError('notification channel gone'),
+        );
+      }
 
       var now = end.add(const Duration(seconds: 5));
       final result = await withClock(Clock(() => now), () async {
@@ -700,8 +706,8 @@ void main() {
         (await readMealAddOnBolusContext(db, 1))!.extendedCarbsConfirmed,
         isTrue,
       );
-    },
-  );
+    });
+  }
 
   test(
     'a persisted eCarbs confirmation without a durable link does not end the wait',

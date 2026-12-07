@@ -30,10 +30,17 @@ final recordMealAddOnUseCaseProvider = Provider<RecordMealAddOnUseCase>(
 );
 
 class MealAddOnResult {
-  const MealAddOnResult({required this.meal, required this.aapsCarbs});
+  const MealAddOnResult({
+    required this.meal,
+    required this.aapsCarbs,
+    required this.request,
+  });
 
   final Meal meal;
   final MealSummaryAapsCarbs aapsCarbs;
+
+  /// The add-on request saved with the meal, which the meal monitor follows.
+  final MealAddOnBolusContext request;
 }
 
 class RecordMealAddOnUseCase {
@@ -186,6 +193,7 @@ class RecordMealAddOnUseCase {
           carbs: requestedCarbs,
           extendedCarbs: requestedExtendedCarbs,
         ),
+        request: context,
       );
     });
     ref.invalidate(getMealIngredientsDraftForMealProvider(draft.mealId));

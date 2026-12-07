@@ -234,16 +234,12 @@ class MealAddOnBolusWaiter {
       final notifications = runtime.container.read(
         notificationsControllerForegroundProvider,
       );
-      if (notify) {
-        await notifications.cancelNotification(
-          NotificationKey(
-            type: NotificationEventType.aapsBolusSuggestion,
-            entityId: mealId,
-          ),
-        );
-      }
-      mealContext.throwIfStopped(runtime);
+      final key = NotificationKey(
+        type: NotificationEventType.aapsBolusSuggestion,
+        entityId: mealId,
+      );
       if (request.requestedCarbs == 0 && pendingExtendedCarbs == 0) {
+        if (notify) await notifications.cancelNotification(key);
         return;
       }
       final configuredSchedule = pendingExtendedCarbs > 0
@@ -251,12 +247,6 @@ class MealAddOnBolusWaiter {
               extendedCarbsScheduleSettingsProvider.future,
             )
           : const ExtendedCarbsScheduleSettings.defaults();
-      mealContext.throwIfStopped(runtime);
-      final activityDoseSuggestion = notify && request.requestedCarbs > 0
-          ? await runtime.container.read(getMealActivityAdviceUseCaseProvider)(
-              mealId: mealId,
-            )
-          : null;
       mealContext.throwIfStopped(runtime);
       final current = await readMealAddOnBolusContext(
         runtime.container.read(databaseProvider),
@@ -268,34 +258,43 @@ class MealAddOnBolusWaiter {
         mealId: mealId,
         request: request,
         configuredSchedule: configuredSchedule,
-        activityDoseSuggestion: activityDoseSuggestion,
       );
       if (instruction == null) return;
-      final calculator = runtime.container.read(
-        mealCalculatorRequestControllerProvider,
+      // Registered before any notification work: the monitor must match
+      // entries even if the notification layer fails. The meal may have moved
+      // on meanwhile: the controller checks the request in its queue, so a
+      // stale instruction cannot replace a newer one or reopen a finished one.
+      await runtime.container
+          .read(mealCalculatorRequestControllerProvider)
+          .register(
+            instruction,
+            matchContext: true,
+            expectedRequestAt: request.requestedAt,
+          );
+      if (!notify) return;
+      mealContext.throwIfStopped(runtime);
+      await notifications.cancelNotification(key);
+      mealContext.throwIfStopped(runtime);
+      final activityDoseSuggestion = request.requestedCarbs > 0
+          ? await runtime.container.read(getMealActivityAdviceUseCaseProvider)(
+              mealId: mealId,
+            )
+          : null;
+      mealContext.throwIfStopped(runtime);
+      final shown = await readMealAddOnBolusContext(
+        runtime.container.read(databaseProvider),
+        mealId,
       );
-      if (!notify) {
-        await calculator.register(
-          instruction,
-          matchContext: true,
-          expectedRequestAt: request.requestedAt,
-        );
-        return;
-      }
-      try {
-        await notifications.show(instruction);
-      } finally {
-        // The shown notification registers the request too, but only once it
-        // appears; the monitor must match entries even if it never does. The
-        // meal may have moved on meanwhile: the controller checks the request
-        // in its queue, so a stale instruction cannot replace a newer one or
-        // reopen a finished one.
-        await calculator.register(
-          instruction,
-          matchContext: true,
-          expectedRequestAt: request.requestedAt,
-        );
-      }
+      if (shown?.encode() != request.encode()) return;
+      mealContext.throwIfStopped(runtime);
+      await notifications.show(
+        mealCompletionRequestEvent(
+          mealId: mealId,
+          request: request,
+          configuredSchedule: configuredSchedule,
+          activityDoseSuggestion: activityDoseSuggestion,
+        )!,
+      );
     } catch (error, stackTrace) {
       mealContext.throwIfStopped(runtime);
       Log.e(

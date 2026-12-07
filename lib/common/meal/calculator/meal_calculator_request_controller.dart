@@ -41,8 +41,9 @@ class MealCalculatorRequestController {
   final void Function(Object, StackTrace) onError;
   final Future<bool> Function(int)? isMealRelevant;
 
-  /// Whether the meal was finished without its pending eCarbs.
-  final Future<bool> Function(int, DateTime)? extendedCarbsSkipped;
+  /// Whether the meal's request at the given time (null: one without a saved
+  /// context, opened at the second time) ended without its pending eCarbs.
+  final Future<bool> Function(int, DateTime?, DateTime)? extendedCarbsSkipped;
   final Future<void> Function(String)? closeWindow;
   final Future<void> Function(int)? onComplete;
   final void Function()? onEntriesChanged;
@@ -137,6 +138,15 @@ class MealCalculatorRequestController {
     // a different request, or reopen one that ended.
     if (expectedRequestAt != null &&
         context?.requestedAt != expectedRequestAt) {
+      return;
+    }
+    // A calculator opened before the meal's current request began, with an
+    // instruction naming no request, was opened for an earlier one.
+    if (expectedRequestAt == null &&
+        sessionId != null &&
+        openedAt != null &&
+        context != null &&
+        openedAt.isBefore(context.requestedAt)) {
       return;
     }
     if (matchContext &&
@@ -272,6 +282,11 @@ class MealCalculatorRequestController {
   ) async {
     var started = false;
     await _enqueue(() async {
+      // Entries already in the mirror are matched first, or they would count
+      // as skipped although they were entered.
+      if (_requests['meal:$mealId'] case final request?) {
+        await _evaluate(request);
+      }
       final request = _requests['meal:$mealId'];
       final pending =
           request == null ||
@@ -352,9 +367,12 @@ class MealCalculatorRequestController {
     // entries made afterwards. Plain summarization keeps it open.
     if (id != null &&
         context == null &&
-        request.contextRequestedAt != null &&
         extendedCarbsSkipped != null &&
-        await extendedCarbsSkipped!(id, request.contextRequestedAt!)) {
+        await extendedCarbsSkipped!(
+          id,
+          request.contextRequestedAt,
+          request.openedAt,
+        )) {
       _requests.remove(_key(request.event, request.sessionId));
       if (request.sessionId case final session?) {
         await closeWindow?.call(session);

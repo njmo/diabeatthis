@@ -110,8 +110,26 @@ void main() {
 
       final meal = (await db.mealDao.getMealById(mealId))!;
       expect(meal.skippedExtendedCarbs, 25);
-      // The first request has no persisted context and so no request time.
-      expect(meal.skippedExtendedCarbsRequestAt, isNull);
+      // The first request has no persisted context and so no request time;
+      // the skip time ends it.
+      expect(meal.skippedExtendedCarbsRequestAt, isNotNull);
+    },
+  );
+
+  test(
+    'eating without eCarbs ends the first request even when none was matched',
+    () async {
+      // E.g. after a restart, before the monitor registered the request.
+      await calculator.dismissAfterManualContinuation(mealId);
+      ExternalEventHandler(harness.runtimeContext).handle(
+        MealStartedWithoutExtendedCarbs(mealId).toExternalAppEventJson(),
+      );
+      await pumpEventQueue(times: 50);
+
+      final meal = (await db.mealDao.getMealById(mealId))!;
+      expect(meal.status, 'waited-eating');
+      expect(meal.skippedExtendedCarbs, isNull);
+      expect(meal.skippedExtendedCarbsRequestAt, isNotNull);
     },
   );
 

@@ -88,11 +88,14 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
 
   /// Records eCarbs of the meal's first calculator request that the user
   /// explicitly chose not to enter before eating; entries already linked to
-  /// that request are not counted as skipped.
+  /// that request are not counted as skipped. The request ends with the skip:
+  /// it has no saved context and so no request time of its own, so the skip
+  /// time is recorded, and an instruction made before it is stale.
   Future<void> skipFirstRequestExtendedCarbs(int mealId, int requested) =>
       transaction(() async {
         final current = await getMealById(mealId);
-        if (current == null || requested <= 0) return;
+        if (current == null) return;
+        final skippedAt = Value(clock.now().millisecondsSinceEpoch);
         final links =
             await (select(db.mealExtendedCarbLink)..where(
                   (link) =>
@@ -101,13 +104,13 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
                 .get();
         final linked = links.fold<double>(0, (sum, link) => sum + link.grams);
         final missing = (requested - linked).ceil();
-        if (missing <= 0) return;
         await writeMeal(
           mealId,
           MealCompanion(
-            skippedExtendedCarbs: Value(
-              (current.skippedExtendedCarbs ?? 0) + missing,
-            ),
+            skippedExtendedCarbs: missing > 0
+                ? Value((current.skippedExtendedCarbs ?? 0) + missing)
+                : const Value.absent(),
+            skippedExtendedCarbsRequestAt: skippedAt,
           ),
         );
       });

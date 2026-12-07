@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_evidence.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_controller.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_store.dart';
@@ -480,8 +481,8 @@ void main() {
         ], const {}),
         isTrue,
       );
-      expect(await state.extendedCarbsSkipped(1, later), isFalse);
-      expect(await state.extendedCarbsSkipped(1, opened), isTrue);
+      expect(await state.extendedCarbsSkipped(1, later, later), isFalse);
+      expect(await state.extendedCarbsSkipped(1, opened, opened), isTrue);
     },
   );
 
@@ -544,5 +545,117 @@ void main() {
     );
     expect(await db.mealDao.skipPendingExtendedCarbs(1), isTrue);
     expect((await db.mealDao.getMealById(1))!.skippedExtendedCarbs, 5);
+  });
+
+  MealCalculatorRequestController mirrorController(
+    List<Map<String, dynamic>> mirror,
+  ) => MealCalculatorRequestController(
+    now: () => wizardAt.add(const Duration(minutes: 46)),
+    store: MemoryMealCalculatorRequestStore(),
+    publishWindow: (_, _) async {},
+    readContext: state.readContext,
+    isMealRelevant: state.isMealRelevant,
+    projectExtendedConfirmation: (_, _, _, _) async {},
+    extendedCarbsSkipped: state.extendedCarbsSkipped,
+    readExtendedReceipts: (_, _) async => mirror,
+    readClaimedExtendedCarbs: state.readClaimedExtendedCarbs,
+    linkExtendedCarbs: state.linkExtendedCarbs,
+    onError: (error, _) => fail('$error'),
+  );
+
+  Map<String, dynamic> mirrorEntry() => {
+    'id': 'ns-1',
+    'at': entryAt.millisecondsSinceEpoch,
+    'carbs': 15,
+    'duration': const Duration(hours: 2).inMilliseconds,
+    'valid': true,
+    'observedAt': entryAt.millisecondsSinceEpoch,
+  };
+
+  test(
+    'starting without eCarbs first matches an entry already synced',
+    () async {
+      final mirror = <Map<String, dynamic>>[];
+      final calculator = mirrorController(mirror);
+      await calculator.register(event(1), openedAt: opened);
+      // Synced into the mirror without a live observation reaching the
+      // controller, before the monitor's next poll.
+      mirror.add(mirrorEntry());
+      int? skipped;
+      await calculator.startWithoutFirstRequestExtendedCarbs(1, (
+        pending,
+      ) async {
+        skipped = pending;
+        return true;
+      });
+
+      expect(skipped, 0);
+      expect((await links()).single.requestAt, isNull);
+    },
+  );
+
+  test(
+    'a skipped first request is not reopened by a late instruction',
+    () async {
+      final mirror = <Map<String, dynamic>>[];
+      final calculator = mirrorController(mirror);
+      await calculator.register(event(1), openedAt: opened);
+      final skippedAt = opened.add(const Duration(minutes: 50));
+      await withClock(
+        Clock.fixed(skippedAt),
+        () => calculator.startWithoutFirstRequestExtendedCarbs(1, (
+          pending,
+        ) async {
+          await db.mealDao.skipFirstRequestExtendedCarbs(1, pending);
+          return true;
+        }),
+      );
+      expect((await db.mealDao.getMealById(1))!.skippedExtendedCarbs, 15);
+
+      // A late calculator command for that request.
+      await calculator.register(event(1), sessionId: 'pip', openedAt: opened);
+      mirror.add(mirrorEntry());
+      await calculator.refresh();
+
+      expect(await links(), isEmpty);
+      expect(await calculator.hasPendingScheduledExtendedCarbs(1), isFalse);
+
+      // A later skip of another request keeps the first one ended.
+      await db.mealDao.writeMeal(
+        1,
+        MealCompanion(
+          skippedExtendedCarbsRequestAt: Value(
+            skippedAt.add(const Duration(hours: 1)).millisecondsSinceEpoch,
+          ),
+        ),
+      );
+      await calculator.register(event(1), sessionId: 'pip', openedAt: opened);
+      expect(await links(), isEmpty);
+    },
+  );
+
+  test('a summary instruction made after the skip is still matched', () async {
+    final mirror = <Map<String, dynamic>>[];
+    final calculator = mirrorController(mirror);
+    await calculator.register(event(1), openedAt: opened);
+    await withClock(
+      Clock.fixed(opened.add(const Duration(minutes: 1))),
+      () =>
+          calculator.startWithoutFirstRequestExtendedCarbs(1, (pending) async {
+            await db.mealDao.skipFirstRequestExtendedCarbs(1, pending);
+            return true;
+          }),
+    );
+
+    // Opened from the meal summary after the meal moved on.
+    mirror.add(mirrorEntry());
+    await calculator.register(
+      event(1),
+      sessionId: 'summary',
+      openedAt: opened.add(const Duration(minutes: 2)),
+    );
+
+    expect(await calculator.hasPendingScheduledExtendedCarbs(1), isFalse);
+    expect((await links()).single.requestAt, isNull);
   });
 }

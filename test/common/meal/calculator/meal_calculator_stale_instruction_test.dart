@@ -144,4 +144,24 @@ void main() {
       expect(await calculator.hasPendingScheduledExtendedCarbs(1), isFalse);
     },
   );
+
+  test('a calculator opened for the first request before a later request '
+      'began is not given to it', () async {
+    // An instruction without a request time, from the meal's first request.
+    const first = AapsBolusSuggestionNotificationEvent(
+      mealId: 1,
+      carbs: 30,
+      extendedCarbs: 10,
+      extendedCarbsDelayMinutes: 45,
+      extendedCarbsDurationMinutes: 120,
+    );
+    await calculator.register(
+      first,
+      sessionId: 'pip-first',
+      openedAt: requestedAt.subtract(const Duration(minutes: 20)),
+    );
+
+    expect(await calculator.hasPendingScheduledExtendedCarbs(1), isFalse);
+    expect(await calculator.requiredMealCarbs(1), isNull);
+  });
 }

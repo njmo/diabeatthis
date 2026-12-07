@@ -5,8 +5,7 @@ import '../../../../../common/l10n/language.dart';
 import '../../../../../common/meal/meal_add_on_bolus_context.dart';
 import '../../../../../core/domain/model/meal_status_flow.dart';
 import '../../../../../core/drift/providers/database_provider.dart';
-import '../../../../meal_summary/presentation/utils/meal_summary_carbs_delta.dart';
-import '../../../../meal_summary/presentation/utils/open_meal_summary_aaps_suggestion.dart';
+import '../../../../meal_summary/presentation/utils/open_meal_request_in_aaps.dart';
 import '../../../data/providers/meal_add_on_bolus_context_provider.dart';
 
 class ActiveMealAddOnBolusAction extends ConsumerStatefulWidget {
@@ -72,17 +71,12 @@ class ActiveMealAddOnBolusActionState
           !progress.showCalculatorAction) {
         return;
       }
-      await openMealAapsCarbsSuggestion(
+      await openMealRequestInAaps(
         context: context,
         ref: ref,
         mealId: widget.mealId,
         mealName: meal.name,
-        aapsCarbs: MealSummaryAapsCarbs(
-          carbs: progress.requestedCarbs,
-          extendedCarbs: progress.extendedCarbsConfirmed
-              ? 0
-              : progress.requestedExtendedCarbs,
-        ),
+        request: progress,
       );
     } catch (_) {
       if (mounted) {

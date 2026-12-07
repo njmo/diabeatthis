@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../common/l10n/language.dart';
 import '../../../../common/meal/meal_add_on_bolus_context.dart';
-import '../../../../common/meal/meal_completion_request_event.dart';
 import '../../../../common/meal/meal_extended_carbs.dart';
 import '../../../../common/meal/open_meal_add_on_editor.dart';
 import '../../../../common/meal/open_meal_completion.dart';
@@ -18,9 +17,9 @@ import '../../../../core/logger/logger.dart';
 import '../../../../core/notifications/domain/events/aaps_bolus_suggestion_notification.dart';
 import '../../../../core/notifications/handlers/notification_response_handler.dart';
 import '../../../../core/notifications/providers/notifications_controller_provider.dart';
-import '../../../meal_advisor/data/providers/extended_carbs_schedule_settings_provider.dart';
 import '../../../meal_advisor/data/providers/get_meal_activity_advice_use_case_provider.dart';
 import '../../../meal_advisor/domain/utils/extended_carbs_schedule_settings.dart';
+import '../../../meal_summary/presentation/utils/open_meal_request_in_aaps.dart';
 import '../../../meals/data/providers/meal_database_provider.dart';
 import '../../../meals/presentation/utils/start_eating_without_extended_carbs.dart';
 import '../../data/providers/meal_advisor_result_provider.dart';
@@ -171,18 +170,11 @@ Future<AapsBolusSuggestionNotificationEvent?> _aapsSuggestionNotificationEvent(
     if (pending != null) {
       // The monitor registered this request already; reopening AAPS must
       // present the identical instruction or it would replace that request.
-      return mealCompletionRequestEvent(
+      return mealRequestEvent(
+        ref,
         mealId: meal.id,
         mealName: meal.name,
         request: pending,
-        configuredSchedule: await ref.read(
-          extendedCarbsScheduleSettingsProvider.future,
-        ),
-        activityDoseSuggestion: pending.requestedCarbs > 0
-            ? await ref.read(getMealActivityAdviceUseCaseProvider)(
-                mealId: meal.id,
-              )
-            : null,
       );
     } else if (persisted?.consumptionConfirmedEndedAt != null) {
       final totals = await db.ingredientDao.totalsForMealConsumed(meal.id);

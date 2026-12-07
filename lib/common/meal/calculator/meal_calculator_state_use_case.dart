@@ -23,12 +23,23 @@ class MealCalculatorStateUseCase {
         !const {'skipped', 'interrupted'}.contains(meal.status);
   }
 
-  /// Whether the request at [requestAt] ended with its eCarbs skipped.
-  Future<bool> extendedCarbsSkipped(int id, DateTime requestAt) async {
+  /// Whether the request at [requestAt] ended with its eCarbs skipped. A
+  /// request without a saved context (the meal's first one, or a summary
+  /// instruction) has no request time: it ended if it was made before a skip
+  /// recorded afterwards, as every later request starts after it.
+  Future<bool> extendedCarbsSkipped(
+    int id,
+    DateTime? requestAt,
+    DateTime openedAt,
+  ) async {
     final meal = await db.mealDao.getMealById(id);
-    return meal != null &&
-        meal.addOnBolusContext == null &&
-        meal.skippedExtendedCarbsRequestAt == requestAt.millisecondsSinceEpoch;
+    final skippedAt = meal?.skippedExtendedCarbsRequestAt;
+    if (meal == null || meal.addOnBolusContext != null || skippedAt == null) {
+      return false;
+    }
+    return requestAt == null
+        ? openedAt.millisecondsSinceEpoch < skippedAt
+        : skippedAt == requestAt.millisecondsSinceEpoch;
   }
 
   Future<List<int>> readAcceptedWizards(int id, DateTime since, int carbs) =>
