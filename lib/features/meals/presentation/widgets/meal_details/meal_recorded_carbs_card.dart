@@ -80,12 +80,6 @@ class MealRecordedCarbsCard extends StatelessWidget {
               wizardLabel(wizard),
               style: Theme.of(context).textTheme.titleSmall,
             ),
-            if (wizard.calculatorResult?.totalInsulin != null)
-              Text(
-                lang.mealRecordedCalculatedInsulin(
-                  number.format(wizard.calculatorResult!.totalInsulin!),
-                ),
-              ),
             if (wizard.carbohydrateRecord?.isValid == true)
               Text(
                 lang.mealRecordedCarbEntry(

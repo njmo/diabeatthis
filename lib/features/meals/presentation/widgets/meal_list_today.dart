@@ -1,7 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../../app/providers/app_event_router_provider.dart';
 import '../../../../common/app_mode/application_device_mode.dart';
@@ -86,18 +85,16 @@ class MealListToday extends ConsumerWidget {
         )
         ? ref.watch(mealFirstRequestAmountsProvider).value
         : null;
-    final insulinFormat = NumberFormat.decimalPattern(lang.localeName)
-      ..maximumFractionDigits = 3;
+    // The warning names no doses: the app does not recommend insulin.
     final bolusWarnings = {
       for (final meal in activeMeals)
         meal.id: [
-          for (final dose
-              in ref.watch(mealBolusShortfallsProvider(meal.id)).value ??
-                  const <MealBolusShortfall>[])
-            lang.mealBolusBelowCalculator(
-              insulinFormat.format(dose.delivered),
-              insulinFormat.format(dose.recommended),
-            ),
+          if (ref
+                  .watch(mealBolusShortfallsProvider(meal.id))
+                  .value
+                  ?.isNotEmpty ??
+              false)
+            lang.mealBolusBelowCalculator,
         ],
     };
     final aapsBolusLabels = {

@@ -59,12 +59,6 @@ class MealProgressCalculatorCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           if (wizards.isEmpty) Text(lang.mealRecordedCarbsNoCalculatorYet),
-          for (final wizard in wizards)
-            if (wizard.calculatorResult?.totalInsulin != null)
-              Text(
-                '${wizardLabel(wizard)}: ${lang.mealRecordedCalculatedInsulin(number.format(wizard.calculatorResult!.totalInsulin!))}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
           const SizedBox(height: 8),
           Text(
             lang.mealRecordedCarbsConsumedLater,

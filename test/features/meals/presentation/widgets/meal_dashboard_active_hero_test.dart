@@ -352,6 +352,29 @@ void main() {
       expect(find.textContaining(' j.'), findsNothing);
     });
 
+    testWidgets('a bolus smaller than the calculator is shown without units', (
+      tester,
+    ) async {
+      await showMeals(
+        tester,
+        meals: [waitingMeal()],
+        request: request(awaitingBolus: false),
+        bolusRecords: [
+          (
+            source: TreatmentsSource.aaps,
+            recorded: 1.2,
+            recommended: 2.5,
+            cancelled: false,
+          ),
+        ],
+      );
+
+      expect(find.text(lang.mealBolusBelowCalculator), findsOneWidget);
+      expect(find.textContaining('1,2'), findsNothing);
+      expect(find.textContaining('2,5'), findsNothing);
+      expect(find.textContaining(' j.'), findsNothing);
+    });
+
     testWidgets('a request still loading is not read as the first request', (
       tester,
     ) async {
