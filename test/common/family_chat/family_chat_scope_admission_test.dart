@@ -628,7 +628,7 @@ void main() {
         deviceAdmission: (_) async {
           if (release != null) {
             entered!.complete();
-            await release!.future;
+            await release.future;
           }
           return true;
         },

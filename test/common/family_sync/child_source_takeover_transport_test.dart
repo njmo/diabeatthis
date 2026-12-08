@@ -51,6 +51,7 @@ class _InMemoryFirestore implements FirebaseFirestore {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+// ignore: subtype_of_sealed_class
 class _InMemoryCollectionRef
     implements CollectionReference<Map<String, Object?>> {
   _InMemoryCollectionRef(this.store, this.path);
@@ -66,6 +67,7 @@ class _InMemoryCollectionRef
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+// ignore: subtype_of_sealed_class
 class _InMemoryDocRef implements DocumentReference<Map<String, Object?>> {
   _InMemoryDocRef(this.store, this.path);
   final _InMemoryFirestore store;
@@ -94,6 +96,7 @@ class _InMemoryDocRef implements DocumentReference<Map<String, Object?>> {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+// ignore: subtype_of_sealed_class
 class _InMemorySnapshot implements DocumentSnapshot<Map<String, Object?>> {
   _InMemorySnapshot(this.id, Map<String, Object?>? data)
     : _data = data == null ? null : Map<String, Object?>.from(data);

@@ -294,7 +294,6 @@ class MealDecisionNotificationsRuntime {
             operation: () async {
               if (disposed ||
                   generation != expectedGeneration ||
-                  uid == null ||
                   FirebaseAuth.instance.currentUser?.uid != uid) {
                 return;
               }

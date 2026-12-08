@@ -1098,24 +1098,30 @@ class _WatchFirestore extends Fake implements FirebaseFirestore {
   }
 }
 
+class _WatchDocumentCounts {
+  int subscriptions = 0;
+  int snapshotCalls = 0;
+}
+
 // ignore: subtype_of_sealed_class
 class _WatchDocument extends Fake
     implements DocumentReference<Map<String, dynamic>> {
   _WatchDocument(this.path);
   @override
   final String path;
-  int subscriptions = 0;
-  int snapshotCalls = 0;
+  final _counts = _WatchDocumentCounts();
+  int get subscriptions => _counts.subscriptions;
+  int get snapshotCalls => _counts.snapshotCalls;
   late final controller =
       StreamController<DocumentSnapshot<Map<String, dynamic>>>.broadcast(
-        onListen: () => subscriptions++,
+        onListen: () => _counts.subscriptions++,
       );
   @override
   Stream<DocumentSnapshot<Map<String, dynamic>>> snapshots({
     bool includeMetadataChanges = false,
     ListenSource source = ListenSource.defaultSource,
   }) {
-    snapshotCalls++;
+    _counts.snapshotCalls++;
     return controller.stream;
   }
 }
