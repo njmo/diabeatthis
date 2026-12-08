@@ -135,7 +135,7 @@
     <string name="start_eating">Start eating</string>
     <string name="skip_wait">Skip the wait</string>
     <string name="skip_wait_confirm">%1$d min left.\nStart eating now?</string>
-    <string name="skip_wait_keep">Keep waiting</string>
+    <string name="skip_wait_keep">Wait</string>
     <string name="skip_wait_start">Eat now</string>
     <string name="scheduled_bolus_at">Bolus step at %1$s</string>
     <string name="meal_ready_heading">Ready to start</string>
