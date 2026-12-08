@@ -135,4 +135,7 @@
     <string name="context_advisor_bolus_wait">Bolus, potem odczekaj</string>
     <string name="context_advisor_then_meal">Potem posiłek</string>
     <string name="context_advisor_unavailable">Brak propozycji w chwili wysłania prośby.</string>
+    <string name="glucose_glance_title">Ostatni odczyt glikemii</string>
+    <string name="glucose_glance_description">Podgląd glikemii ze sparowanego telefonu</string>
+    <string name="glucose_glance_unavailable">Brak świeżego odczytu</string>
 </resources>

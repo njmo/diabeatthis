@@ -1,0 +1,103 @@
+name: GlucoseGlanceLab
+options:
+  deploymentTarget:
+    iOS: "26.0"
+    watchOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.1"
+targets:
+  GlucoseGlanceLab:
+    type: application
+    platform: iOS
+    sources: [LabApp.swift, LabReading.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pl.diabeatthis.glucose-lab
+    info:
+      path: LabAppInfo.plist
+      properties:
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        UILaunchScreen: {}
+    entitlements:
+      path: LabApp.entitlements
+      properties:
+        aps-environment: development
+        com.apple.security.application-groups: [group.pl.diabeatthis.glucose-lab]
+    dependencies:
+      - target: LabWidget
+      - target: LabWatch
+  LabWidget:
+    type: app-extension
+    platform: iOS
+    sources: [LabWidget.swift, LabReading.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pl.diabeatthis.glucose-lab.widget
+    info:
+      path: LabWidgetInfo.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: LabWidget.entitlements
+      properties:
+        aps-environment: development
+        com.apple.security.application-groups: [group.pl.diabeatthis.glucose-lab]
+  LabWatch:
+    type: application
+    platform: watchOS
+    sources: [LabApp.swift, LabReading.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pl.diabeatthis.glucose-lab.watchkitapp
+    info:
+      path: LabWatchInfo.plist
+      properties:
+        WKCompanionAppBundleIdentifier: pl.diabeatthis.glucose-lab
+        WKApplication: true
+    entitlements:
+      path: LabWatch.entitlements
+      properties:
+        com.apple.security.application-groups: [group.pl.diabeatthis.glucose-lab]
+    dependencies:
+      - target: LabWatchWidget
+  LabWatchWidget:
+    type: app-extension
+    platform: watchOS
+    sources: [LabWidget.swift, LabReading.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pl.diabeatthis.glucose-lab.watchkitapp.widget
+    info:
+      path: LabWatchWidgetInfo.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: LabWatchWidget.entitlements
+      properties:
+        aps-environment: development
+        com.apple.security.application-groups: [group.pl.diabeatthis.glucose-lab]
+  LabUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests, LabReading.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pl.diabeatthis.glucose-lab.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: GlucoseGlanceLab
+    dependencies:
+      - target: GlucoseGlanceLab
+schemes:
+  GlucoseGlanceLab:
+    build:
+      targets:
+        GlucoseGlanceLab: all
+        LabUITests: [test]
+    test:
+      targets: [LabUITests]

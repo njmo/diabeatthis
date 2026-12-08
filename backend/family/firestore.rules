@@ -1956,6 +1956,50 @@ service cloud.firestore {
     match /pairingInvites/{document=**} { allow read, write: if false; }
     match /familyRateLimits/{document=**} { allow read, write: if false; }
     match /familyDevices/{document=**} { allow read, write: if false; }
+    match /families/{familyId}/glucoseConsent/current {
+      function childMayChange() {
+        let uid = request.auth.uid;
+        let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        return family.childUid == uid && member.role == 'child'
+          && isChatMember(familyId, chatOwner(uid, chatMembershipEpoch(member)), false)
+          && request.resource.data.keys().hasOnly(['enabled', 'updatedAt', 'revision', 'epoch'])
+          && request.resource.data.epoch == chatMembershipEpoch(member)
+          && request.resource.data.revision is int
+          && request.resource.data.enabled is bool
+          && request.resource.data.updatedAt == request.time;
+      }
+      function mayReadConsent() {
+        let uid = request.auth.uid;
+        let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        let child = get(/databases/$(database)/documents/families/$(familyId)/members/$(family.childUid)).data;
+        return isChatMember(familyId, chatOwner(uid, chatMembershipEpoch(member)), false)
+          && (member.role == 'child' || (member.role == 'managingCaregiver' && child.role == 'child'
+            && (resource == null || resource.data.epoch == chatMembershipEpoch(child))));
+      }
+      allow get: if request.auth != null && mayReadConsent();
+      allow create: if request.auth != null && childMayChange() && request.resource.data.revision == 1;
+      allow update: if request.auth != null && childMayChange()
+        && request.resource.data.revision == resource.data.revision + 1;
+    }
+    // Latest invalidation only, no glucose, reading IDs or measurements.
+    match /families/{familyId}/glucoseSignal/current {
+      function maySignal() {
+        let uid = request.auth.uid;
+        let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+        let member = get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data;
+        return family.childUid == uid && member.role == 'child'
+          && isChatMember(familyId, chatOwner(uid, chatMembershipEpoch(member)), false)
+          && get(/databases/$(database)/documents/families/$(familyId)/glucoseConsent/current).data.enabled == true
+          && get(/databases/$(database)/documents/families/$(familyId)/glucoseConsent/current).data.epoch == chatMembershipEpoch(member)
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+      }
+      allow create: if request.auth != null && maySignal();
+      allow update: if request.auth != null && maySignal()
+        && request.time >= resource.data.at + duration.value(240, 's');
+    }
     match /familyPushDevices/{uid}/slots/{slot} {
       function ownsSlot() {
         return request.auth != null && request.auth.uid == uid
@@ -1967,7 +2011,7 @@ service cloud.firestore {
         return value.keys().hasOnly([
           'familyId', 'epoch', 'token', 'installationId', 'counter', 'updatedAt',
           'conversationPush', 'messageReferencePush', 'decisionPush', 'chatPush',
-          'chatCounter', 'decisionCounter', 'tokenCounter'
+          'chatCounter', 'decisionCounter', 'tokenCounter', 'glucosePush', 'glucoseCounter', 'glucoseAppleFallbackUntil'
         ]) && value.familyId is string && value.familyId.matches('^[A-Za-z0-9_-]{1,128}$')
           && value.epoch is string && value.epoch.matches('^[0-9a-f]{64}$')
           && value.token is string && value.token.size() >= 20 && value.token.size() <= 4096
@@ -1979,6 +2023,15 @@ service cloud.firestore {
           && value.updatedAt == request.time
           && value.conversationPush is bool && value.messageReferencePush is bool
           && value.get('decisionPush', false) is bool
+          && value.get('glucosePush', false) is bool
+          && (!value.keys().hasAny(['glucoseAppleFallbackUntil']) ||
+              (value.glucosePush == true && value.glucoseAppleFallbackUntil is int
+                && value.glucoseAppleFallbackUntil > 0
+                && value.glucoseAppleFallbackUntil <= request.time.toMillis() + 28830000))
+          && value.get('glucoseCounter', 0) is int && value.get('glucoseCounter', 0) >= 0
+          && (!value.get('glucosePush', false) ||
+            (get(/databases/$(database)/documents/users/$(uid)/family/current).data.role == 'managingCaregiver'
+            && get(/databases/$(database)/documents/users/$(uid)/family/current).data.familyId == value.familyId))
           && value.get('chatPush', true) is bool
           && (value.get('chatPush', true)
             ? canReadChatShortcuts(value.familyId, chatOwner(uid, value.epoch), false)
@@ -1988,8 +2041,13 @@ service cloud.firestore {
       allow create: if ownsSlot() && binding(request.resource.data);
       allow update: if ownsSlot() && binding(request.resource.data)
         && (resource.data.installationId != request.resource.data.installationId
-          || request.resource.data.counter > resource.data.counter);
+          || (request.resource.data.counter > resource.data.counter
+            && request.resource.data.get('glucoseCounter', resource.data.get('glucoseCounter', 0)) >= resource.data.get('glucoseCounter', 0)));
     }
+    // Server-only WidgetKit admission, token registration and throttling.
+    match /appleGlucoseWidgets/{document=**} { allow read, write: if false; }
+    match /appleGlucoseWidgetGrants/{document=**} { allow read, write: if false; }
+    match /appleGlucoseWidgetRate/{document=**} { allow read, write: if false; }
     match /familyNotificationJobs/{document=**} { allow read, write: if false; }
     // The published food catalog is shared by standalone and signed-in users.
     // App Check enforcement for Firestore is configured at the project level.

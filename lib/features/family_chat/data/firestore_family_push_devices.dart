@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-enum FamilyPushChannel { chat, decision }
+enum FamilyPushChannel { chat, decision, glucose }
 
 class FirestoreFamilyPushDevices {
   const FirestoreFamilyPushDevices(this.firestore, this.currentUid);
@@ -46,7 +46,8 @@ class FirestoreFamilyPushDevices {
     ];
   }
 
-  /// Returns whether this registration was written by the committed transaction.
+  /// True if the requested registration was committed, or disabling an absent
+  /// installation is already satisfied. False if superseded by a newer counter.
   Future<bool> setRegistration({
     required FamilyPushChannel channel,
     required String uid,
@@ -55,6 +56,7 @@ class FirestoreFamilyPushDevices {
     required String? token,
     required bool enabled,
     bool supportsMessageReference = false,
+    int? glucoseAppleFallbackUntil,
     String? familyId,
     String? epoch,
   }) => firestore.runTransaction((transaction) async {
@@ -76,7 +78,7 @@ class FirestoreFamilyPushDevices {
     final previous = existing?.data();
     final selectedCounter = '${channel.name}Counter';
     if ((previous?[selectedCounter] as int? ?? 0) >= counter) return false;
-    if (!enabled && existing == null) return false;
+    if (!enabled && existing == null) return true;
 
     final sameScope =
         !enabled ||
@@ -87,13 +89,23 @@ class FirestoreFamilyPushDevices {
     final decisionPush = channel == FamilyPushChannel.decision
         ? enabled
         : sameScope && previous?['decisionPush'] == true;
+    final glucosePush = channel == FamilyPushChannel.glucose
+        ? enabled
+        : sameScope && previous?['glucosePush'] == true;
+    final int? appleFallbackUntil;
+    if (channel == FamilyPushChannel.glucose) {
+      appleFallbackUntil = glucoseAppleFallbackUntil;
+    } else {
+      appleFallbackUntil = sameScope
+          ? (previous?['glucoseAppleFallbackUntil'] as int?)
+          : null;
+    }
     final slot =
         existing ??
         records.where((record) => !record.exists).firstOrNull ??
         records.where((record) {
           final binding = record.data();
-          return binding?['familyId'] != familyId ||
-              binding?['epoch'] != epoch;
+          return binding?['familyId'] != familyId || binding?['epoch'] != epoch;
         }).firstOrNull;
     if (slot == null) throw StateError('Family device limit reached');
     final previousTokenCounter = previous?['tokenCounter'] as int? ?? 0;
@@ -110,6 +122,12 @@ class FirestoreFamilyPushDevices {
       'decisionCounter': channel == FamilyPushChannel.decision
           ? counter
           : previous?['decisionCounter'] ?? 0,
+      'glucoseCounter': channel == FamilyPushChannel.glucose
+          ? counter
+          : previous?['glucoseCounter'] ?? 0,
+      'glucosePush': glucosePush,
+      if (glucosePush && appleFallbackUntil != null)
+        'glucoseAppleFallbackUntil': appleFallbackUntil,
       'tokenCounter': replaceToken ? counter : previousTokenCounter,
       'updatedAt': FieldValue.serverTimestamp(),
       'chatPush': chatPush,

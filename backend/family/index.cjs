@@ -3,10 +3,10 @@ const {initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
 const {getAuth} = require('firebase-admin/auth');
 const {getMessaging} = require('firebase-admin/messaging');
-const {onDocumentCreated} = require('firebase-functions/v2/firestore');
+const {onDocumentCreated, onDocumentWritten} = require('firebase-functions/v2/firestore');
 const {createFamilyNotificationDispatcher, notificationEventExpired, retainFailedNotificationEvent} = require('./common/family_notification_events.cjs');
 const {createDecisionNotifications} = require('./common/decision_notifications.cjs');
-const {defineSecret} = require('firebase-functions/params');
+const {defineSecret,defineBoolean} = require('firebase-functions/params');
 const pairingHmacKey = defineSecret('PAIRING_HMAC_KEY');
 const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {requireGoogle, profile, FamilyError} = require('./common/security.cjs');
@@ -59,3 +59,19 @@ exports.dispatchFamilyNotification = onDocumentCreated({
     throw error;
   }
 });
+
+const {createGlucoseSignalDispatcher} = require('./common/glucose_signal.cjs');
+const appleActivityFallback = defineBoolean("APPLE_LIVE_ACTIVITY_FALLBACK_ENABLED",{default:false});
+const dispatchGlucoseSignal = createGlucoseSignalDispatcher({
+  store: getFirestore(), messaging: getMessaging(), appleFallbackEnabled:()=>appleActivityFallback.value(),
+});
+exports.dispatchGlucoseSignal = onDocumentWritten({
+  document: 'families/{familyId}/glucoseSignal/current', region: 'europe-west1',
+}, async event => {
+  const at = event.data?.after?.data()?.at?.toMillis?.();
+  await dispatchGlucoseSignal(event.params.familyId, at);
+});
+
+// Separate trigger and marker: Apple configuration never suppresses Android
+// invalidations. Disabled by default, requires staging provisioning and review.
+Object.assign(exports, require('./common/apple_widget_functions.cjs').createAppleWidgetFunctions({store:getFirestore(),auth}));

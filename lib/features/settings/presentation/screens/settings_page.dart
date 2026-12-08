@@ -26,6 +26,7 @@ import '../widgets/ai_settings_section.dart';
 import '../widgets/application_language_selector.dart';
 import '../widgets/application_theme_settings_section.dart';
 import '../widgets/caregiver_meal_decision_settings_section.dart';
+import '../widgets/glucose_glance_settings_section.dart';
 import '../widgets/data_source_settings_section.dart';
 import '../widgets/database_settings_section.dart';
 import '../widgets/google_account_settings_section.dart';
@@ -280,6 +281,8 @@ class SettingsPage extends HookConsumerWidget with Logging {
                       const CaregiverMealDecisionSettingsSection()
                     else
                       const MealAdvisorSettingsSection(),
+                    const SizedBox(height: 16),
+                    GlucoseGlanceSettingsSection(caregiver: caregiver),
                     const SizedBox(height: 16),
                     const AiSettingsSection(),
                     const SizedBox(height: 16),

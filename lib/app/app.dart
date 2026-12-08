@@ -23,6 +23,7 @@ import '../core/logger/logger.dart';
 import '../core/notifications/in_app/widgets/in_app_notification_host.dart';
 import '../core/notifications/providers/notifications_controller_provider.dart';
 import '../features/caregiver/application/caregiver_ui_refresh_provider.dart';
+import '../features/caregiver/glance/glucose_glance_ui_runtime.dart';
 import '../features/dashboard/data/providers/blood_sugar_readings_list_provider.dart';
 import '../features/dashboard/data/providers/device_status_ui_provider.dart';
 import '../features/family_chat/notifications/family_chat_notifications_runtime.dart';
@@ -205,6 +206,7 @@ class _MyAppState extends ConsumerState<MyApp>
   @override
   Widget build(BuildContext context) {
     ref.watch(caregiverUiRefreshProvider);
+    ref.watch(glucoseGlanceUiRuntimeProvider);
     ref.watch(typedFamilyMirrorUiRuntimeProvider);
     final router = ref.watch(appRouterProvider);
     final selectedLanguage = ref

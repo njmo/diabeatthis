@@ -1,0 +1,6 @@
+<resources>
+    <string name="glucose_glance_title">Ostatni odczyt glikemii</string>
+    <string name="glucose_glance_unavailable">Brak świeżego odczytu</string>
+    <string name="glucose_car_title">Glikemia · kompaktowy / samochód</string>
+    <string name="glucose_glance_valid_until">Ważny do %1$s</string>
+</resources>

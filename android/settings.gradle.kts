@@ -26,6 +26,7 @@ plugins {
     // END: FlutterFire Configuration
     // Override AGP's bundled Kotlin compiler without applying the legacy Android plugin.
     id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.0" apply false
 }
 
 include(":app")

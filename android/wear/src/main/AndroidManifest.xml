@@ -5,6 +5,27 @@
     <uses-feature android:name="android.hardware.type.watch" />
     <application android:enableOnBackInvokedCallback="true" android:label="Diabeatthis" android:icon="@mipmap/ic_launcher" android:theme="@style/WatchMealTheme">
         <meta-data android:name="com.google.android.wearable.standalone" android:value="false" />
+        <service android:name=".GlucoseGlanceTileService"
+            android:label="@string/glucose_glance_title"
+            android:description="@string/glucose_glance_description"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="true" android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name=".GlucoseGlanceComplication" android:label="@string/glucose_glance_title"
+            android:icon="@mipmap/ic_launcher" android:exported="true"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+        </service>
+        <service android:name=".GlucoseGlanceListener" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:path="/diabeatthis/glucose-glance" />
+            </intent-filter>
+        </service>
         <service
             android:name=".MealWatchTileService"
             android:label="@string/meal_tile_title"

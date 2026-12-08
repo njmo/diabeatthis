@@ -23,6 +23,15 @@
 		DBEA71000000000000000002 = {isa = PBXBuildFile; fileRef = DBEA71000000000000000005; };
 		DBEA71000000000000000003 = {isa = PBXBuildFile; fileRef = DBEA71000000000000000006; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DBEA71000000000000000012 = {isa = PBXBuildFile; fileRef = DBEA71000000000000000013; };
+		D1ABEA720000000000000001 /* GlucoseGlance in Frameworks */ = {isa = PBXBuildFile; productRef = D1ABEA720000000000000002 /* GlucoseGlance */; };
+		D1ABEA730000000000000004 = {isa = PBXBuildFile; fileRef = D1ABEA730000000000000003; };
+		D1ABEA730000000000000008 = {isa = PBXBuildFile; productRef = D1ABEA730000000000000007; };
+		D1ABEA73000000000000000F = {isa = PBXBuildFile; fileRef = D1ABEA730000000000000002; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		D1ABEA740000000000000004 = {isa = PBXBuildFile; fileRef = D1ABEA740000000000000003; };
+		D1ABEA740000000000000008 = {isa = PBXBuildFile; productRef = D1ABEA740000000000000007; };
+		D1ABEA740000000000000013 = {isa = PBXBuildFile; productRef = D1ABEA740000000000000012; };
+		D1ABEA74000000000000000F = {isa = PBXBuildFile; fileRef = D1ABEA740000000000000002; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		D1ABEA750000000000000001 = {isa = PBXBuildFile; fileRef = D1ABEA750000000000000002; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -35,6 +44,8 @@
 		};
 
 		DBEA71000000000000000008 = {isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = DBEA7100000000000000000B; remoteInfo = CaregiverWatch; };
+		D1ABEA730000000000000010 = {isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = D1ABEA730000000000000001; remoteInfo = CaregiverGlucoseWidget; };
+		D1ABEA740000000000000010 = {isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = D1ABEA740000000000000001; remoteInfo = CaregiverWatchGlucoseWidget; };
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -58,6 +69,8 @@
 			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D1ABEA73000000000000000E = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (D1ABEA73000000000000000F, ); name = "Embed Glucose Widget"; runOnlyForDeploymentPostprocessing = 0; };
+		D1ABEA74000000000000000E = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (D1ABEA74000000000000000F, ); name = "Embed Watch Glucose Widget"; runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -92,6 +105,11 @@
 		DBEA71000000000000000005 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DBEA71000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = CaregiverWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DBEA71000000000000000014 = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = pl; path = pl.lproj/Localizable.strings; sourceTree = "<group>"; };
+		D1ABEA730000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaregiverGlucoseWidget.swift; sourceTree = "<group>"; };
+		D1ABEA730000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = CaregiverGlucoseWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D1ABEA740000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaregiverWatchGlucoseWidget.swift; sourceTree = "<group>"; };
+		D1ABEA740000000000000002 = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = CaregiverWatchGlucoseWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D1ABEA750000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaregiverGlucoseLiveActivity.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,6 +118,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */,
+				D1ABEA720000000000000001 /* GlucoseGlance in Frameworks */,
 				F5202B8259DF47E1FED60887 /* Pods_Runner.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -112,6 +131,9 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D1ABEA730000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (D1ABEA730000000000000008, ); runOnlyForDeploymentPostprocessing = 0; };
+		D1ABEA740000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (D1ABEA740000000000000008, ); runOnlyForDeploymentPostprocessing = 0; };
+		D1ABEA740000000000000014 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (D1ABEA740000000000000013, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -150,6 +172,8 @@
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
 				DBEA71000000000000000007 /* CaregiverWatch */,
+				D1ABEA740000000000000009,
+				D1ABEA730000000000000009,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 				CF11962DC1E387859CD988FA /* Pods */,
@@ -162,6 +186,8 @@
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				DBEA71000000000000000006 /* CaregiverWatch.app */,
+				D1ABEA740000000000000002,
+				D1ABEA730000000000000002,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 			);
 			name = Products;
@@ -199,6 +225,8 @@
 		};
 
 		DBEA71000000000000000007 = {isa = PBXGroup; children = (DBEA71000000000000000004, DBEA71000000000000000005, DBEA71000000000000000013, ); path = CaregiverWatch; sourceTree = "<group>"; };
+		D1ABEA730000000000000009 = {isa = PBXGroup; children = (D1ABEA730000000000000003, D1ABEA750000000000000002, ); path = CaregiverGlucoseWidget; sourceTree = "<group>"; };
+		D1ABEA740000000000000009 = {isa = PBXGroup; children = (D1ABEA740000000000000003, ); path = CaregiverWatchGlucoseWidget; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -224,6 +252,7 @@
 		97C146ED1CF9000F007C117D /* Runner */ = {
 			packageProductDependencies = (
 				78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */,
+				D1ABEA720000000000000002 /* GlucoseGlance */,
 			);
 			isa = PBXNativeTarget;
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
@@ -235,6 +264,7 @@
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
 				DBEA7100000000000000000A /* Embed Watch Content */,
+				D1ABEA73000000000000000E,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 				6E62E712B2C010CF4A6D96E8 /* [CP] Embed Pods Frameworks */,
 				4B058976489D6A7E267F4EFB /* [CP] Copy Pods Resources */,
@@ -243,6 +273,7 @@
 			);
 			dependencies = (
 				DBEA71000000000000000009 /* CaregiverWatch */,
+				D1ABEA730000000000000011,
 			);
 			name = Runner;
 			productName = Runner;
@@ -253,13 +284,38 @@
 		DBEA7100000000000000000B = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = DBEA7100000000000000000E;
-			buildPhases = (DBEA7100000000000000000C, DBEA7100000000000000000D, );
+			buildPhases = (DBEA7100000000000000000C, DBEA7100000000000000000D, D1ABEA740000000000000014, D1ABEA74000000000000000E, );
 			buildRules = ();
-			dependencies = ();
+			dependencies = (D1ABEA740000000000000011, );
+			packageProductDependencies = (D1ABEA740000000000000012, );
 			name = CaregiverWatch;
 			productName = CaregiverWatch;
 			productReference = DBEA71000000000000000006;
 			productType = "com.apple.product-type.application";
+		};
+		D1ABEA730000000000000001 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D1ABEA73000000000000000A;
+			buildPhases = (D1ABEA730000000000000005, D1ABEA730000000000000006, );
+			buildRules = ();
+			dependencies = ();
+			packageProductDependencies = (D1ABEA730000000000000007, );
+			name = CaregiverGlucoseWidget;
+			productName = CaregiverGlucoseWidget;
+			productReference = D1ABEA730000000000000002;
+			productType = "com.apple.product-type.app-extension";
+		};
+		D1ABEA740000000000000001 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D1ABEA74000000000000000A;
+			buildPhases = (D1ABEA740000000000000005, D1ABEA740000000000000006, );
+			buildRules = ();
+			dependencies = ();
+			packageProductDependencies = (D1ABEA740000000000000007, );
+			name = CaregiverWatchGlucoseWidget;
+			productName = CaregiverWatchGlucoseWidget;
+			productReference = D1ABEA740000000000000002;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -267,6 +323,7 @@
 		97C146E61CF9000F007C117D /* Project object */ = {
 			packageReferences = (
 				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */,
+				D1ABEA720000000000000003 /* XCLocalSwiftPackageReference "GlucoseGlance" */,
 			);
 			isa = PBXProject;
 			attributes = {
@@ -300,6 +357,8 @@
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
 				DBEA7100000000000000000B /* CaregiverWatch */,
+				D1ABEA740000000000000001,
+				D1ABEA730000000000000001,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 			);
 		};
@@ -461,6 +520,8 @@
 		};
 
 		DBEA7100000000000000000C = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (DBEA71000000000000000001, ); runOnlyForDeploymentPostprocessing = 0; };
+		D1ABEA730000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D1ABEA730000000000000004, D1ABEA750000000000000001, ); runOnlyForDeploymentPostprocessing = 0; };
+		D1ABEA740000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D1ABEA740000000000000004, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -471,6 +532,8 @@
 		};
 
 		DBEA71000000000000000009 = {isa = PBXTargetDependency; target = DBEA7100000000000000000B; targetProxy = DBEA71000000000000000008; };
+		D1ABEA730000000000000011 = {isa = PBXTargetDependency; target = D1ABEA730000000000000001; targetProxy = D1ABEA730000000000000010; };
+		D1ABEA740000000000000011 = {isa = PBXTargetDependency; target = D1ABEA740000000000000001; targetProxy = D1ABEA740000000000000010; };
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
@@ -507,6 +570,7 @@
 		249021D3217E4FDB00AE95B9 /* Profile */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				GLANCE_FIREBASE_PROJECT_ID = diabeatthis-e634c;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -632,6 +696,7 @@
 		97C147031CF9000F007C117D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				GLANCE_FIREBASE_PROJECT_ID = diabeatthis-e634c;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -689,6 +754,7 @@
 		97C147041CF9000F007C117D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				GLANCE_FIREBASE_PROJECT_ID = diabeatthis-e634c;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -796,6 +862,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = CaregiverWatch/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = CaregiverWatch/CaregiverWatch.entitlements;
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = pl.diabeatthis.app.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -817,6 +884,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = CaregiverWatch/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = CaregiverWatch/CaregiverWatch.entitlements;
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = pl.diabeatthis.app.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -838,8 +906,144 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = CaregiverWatch/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = CaregiverWatch/CaregiverWatch.entitlements;
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = pl.diabeatthis.app.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Profile;
+		};
+		D1ABEA73000000000000000B = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB31CF90195004384FC /* Generated.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				APS_ENVIRONMENT = development;
+				CODE_SIGN_ENTITLEMENTS = CaregiverGlucoseWidget/CaregiverGlucoseWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CaregiverGlucoseWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = pl.diabeatthis.app.glucosewidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D1ABEA73000000000000000C = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB31CF90195004384FC /* Generated.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				APS_ENVIRONMENT = production;
+				CODE_SIGN_ENTITLEMENTS = CaregiverGlucoseWidget/CaregiverGlucoseWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CaregiverGlucoseWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = pl.diabeatthis.app.glucosewidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		D1ABEA73000000000000000D = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB31CF90195004384FC /* Generated.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				APS_ENVIRONMENT = development;
+				CODE_SIGN_ENTITLEMENTS = CaregiverGlucoseWidget/CaregiverGlucoseWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CaregiverGlucoseWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = pl.diabeatthis.app.glucosewidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Profile;
+		};
+		D1ABEA74000000000000000B = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CaregiverWatchGlucoseWidget/CaregiverWatchGlucoseWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				APS_ENVIRONMENT = development;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CaregiverWatchGlucoseWidget/Info.plist;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = pl.diabeatthis.app.watchkitapp.glucosewidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		D1ABEA74000000000000000C = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CaregiverWatchGlucoseWidget/CaregiverWatchGlucoseWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				APS_ENVIRONMENT = production;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CaregiverWatchGlucoseWidget/Info.plist;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = pl.diabeatthis.app.watchkitapp.glucosewidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		D1ABEA74000000000000000D = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CaregiverWatchGlucoseWidget/CaregiverWatchGlucoseWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				APS_ENVIRONMENT = development;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CaregiverWatchGlucoseWidget/Info.plist;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = pl.diabeatthis.app.watchkitapp.glucosewidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -890,18 +1094,25 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		D1ABEA73000000000000000A = {isa = XCConfigurationList; buildConfigurations = (D1ABEA73000000000000000B, D1ABEA73000000000000000C, D1ABEA73000000000000000D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		D1ABEA74000000000000000A = {isa = XCConfigurationList; buildConfigurations = (D1ABEA74000000000000000B, D1ABEA74000000000000000C, D1ABEA74000000000000000D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 /* Begin XCLocalSwiftPackageReference section */
 		781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage;
 		};
+		D1ABEA720000000000000003 /* XCLocalSwiftPackageReference "GlucoseGlance" */ = {isa = XCLocalSwiftPackageReference; relativePath = GlucoseGlance; };
 /* End XCLocalSwiftPackageReference section */
 /* Begin XCSwiftPackageProductDependency section */
 		78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FlutterGeneratedPluginSwiftPackage;
 		};
+		D1ABEA720000000000000002 /* GlucoseGlance */ = {isa = XCSwiftPackageProductDependency; package = D1ABEA720000000000000003; productName = GlucoseGlance; };
+		D1ABEA730000000000000007 = {isa = XCSwiftPackageProductDependency; package = D1ABEA720000000000000003; productName = GlucoseGlance; };
+		D1ABEA740000000000000007 = {isa = XCSwiftPackageProductDependency; package = D1ABEA720000000000000003; productName = GlucoseGlance; };
+		D1ABEA740000000000000012 = {isa = XCSwiftPackageProductDependency; package = D1ABEA720000000000000003; productName = GlucoseGlance; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 97C146E61CF9000F007C117D /* Project object */;

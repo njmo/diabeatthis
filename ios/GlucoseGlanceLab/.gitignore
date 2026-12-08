@@ -1,0 +1,6 @@
+__pycache__/
+*.xcodeproj/
+*.entitlements
+*Info.plist
+*.csv
+*.p8

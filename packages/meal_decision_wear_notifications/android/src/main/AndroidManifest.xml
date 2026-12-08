@@ -1,4 +1,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+    <application>
+        <receiver android:name="pl.diabeatthis.wearnotifications.GlucoseGlanceWidget"
+                  android:label="@string/glucose_glance_title" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.TIME_SET" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/glucose_glance_widget" />
+        </receiver>
+        <receiver android:name="pl.diabeatthis.wearnotifications.GlucoseCarWidgetReceiver"
+                  android:label="@string/glucose_car_title" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/glucose_car_widget" />
+        </receiver>
+        <service android:name="pl.diabeatthis.wearnotifications.GlucoseGlanceSnapshotService"
+                 android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:path="/diabeatthis/glucose-glance/latest" />
+            </intent-filter>
+        </service>
+    </application>
 </manifest>

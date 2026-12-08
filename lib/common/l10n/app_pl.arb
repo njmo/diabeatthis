@@ -5116,5 +5116,22 @@
     }
   },
   "glucoseChartNow": "Teraz",
-  "mealConversionMissingTitle": "Brak wag porcji"
+  "mealConversionMissingTitle": "Brak wag porcji",
+  "glucoseGlanceTitle": "Podgląd glikemii",
+  "glucoseGlanceCaregiver": "Widget i zegarek opiekuna",
+  "glucoseGlanceChild": "Sygnały o nowych odczytach dla rodziny",
+  "glucoseGlanceCaregiverDescription": "Wymaga zgody dziecka i HTTPS Nightscout. Dane mogą być opóźnione; nie zastępuje alarmów CGM.",
+  "glucoseGlanceChildDescription": "Firebase otrzymuje wyłącznie sygnał, nie wartość glikemii. Czas sygnału ujawnia częstotliwość odczytów.",
+  "glucoseGlanceRevokePending": "Cofnięcie zgody oczekuje na potwierdzenie serwera.",
+  "glucoseGlanceEnableOnThisDevice": "Włącz wysyłanie sygnałów na tym urządzeniu",
+  "glucoseGlanceSettingsFailed": "Nie udało się zmienić ustawienia. Spróbuj ponownie.",
+  "glucoseGlanceAppleLocalDescription": "Wymaga zgody dziecka i HTTPS Nightscout. Na razie odświeża się, gdy aplikacja jest otwarta. Dane mogą być opóźnione; nie zastępuje alarmów CGM.",
+  "glucoseGlanceStartLiveActivity": "Włącz Live Activity (do 8 godzin)",
+  "glucoseGlanceStopLiveActivity": "Zakończ Live Activity",
+  "glucoseGlanceAppleBackgroundTitle": "Aktualizuj widget i CarPlay w tle",
+  "glucoseGlanceAppleBackgroundDescription": "Wymaga tokenu Nightscout tylko do odczytu. Rozszerzenie pobiera odczyty bezpośrednio ze źródła; iOS może opóźnić aktualizację.",
+  "glucoseGlanceAppleBackgroundPending": "Oczekuje na dostęp do widgetu i serwera. Dodaj widget i otwórz ponownie aplikację.",
+  "glucoseGlanceAppleWatchBackgroundTitle": "Niezależne aktualizacje Apple Watch",
+  "glucoseGlanceAppleWatchBackgroundDescription": "Udostępnia sparowanemu zegarkowi połączenie Nightscout tylko do odczytu. Dodaj komplikację glikemii, otwórz obie aplikacje i naciśnij Połącz na zegarku. Odnów w ciągu 24 godzin. Aktualizacje bez gwarancji częstotliwości.",
+  "glucoseGlanceAppleActivitySignalDescription": "Live Activity może otrzymać dodatkowy cichy sygnał w tle (maksymalnie trzy na godzinę). Nie gwarantuje to odświeżania. Sesja trwa do 8 godzin; po jej zakończeniu uruchom nową."
 }

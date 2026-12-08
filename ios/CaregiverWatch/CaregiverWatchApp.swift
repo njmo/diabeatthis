@@ -3,6 +3,8 @@ import SwiftUI
 import UserNotifications
 import WatchConnectivity
 import WatchKit
+import WidgetKit
+import GlucoseGlance
 
 @main
 struct CaregiverWatchApp: App {
@@ -70,6 +72,10 @@ enum WatchError: Error {
 }
 
 final class PhoneConnection: NSObject, ObservableObject, WCSessionDelegate {
+  @Published private(set) var directGlucoseAvailable = false
+  private var pendingDirectCleanup = false
+  private var provisionInProgress = false
+
   override init() {
     super.init()
     if WCSession.isSupported() {
@@ -78,7 +84,162 @@ final class PhoneConnection: NSObject, ObservableObject, WCSessionDelegate {
     }
   }
 
-  func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {}
+  func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
+    if state == .activated { receiveGlance(session.receivedApplicationContext) }
+  }
+
+  func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+    // Only consume the session's current latest context, not an old callback.
+    guard applicationContext[GlanceWatchTransfer.contextKey] as? Data ==
+          session.receivedApplicationContext[GlanceWatchTransfer.contextKey] as? Data else { return }
+    receiveGlance(applicationContext)
+  }
+
+  private func receiveGlance(_ context: [String: Any]) {
+    DispatchQueue.main.async { [weak self] in
+      // Recheck at execution time so a queued callback cannot revive old consent.
+      guard context[GlanceWatchTransfer.contextKey] as? Data ==
+            WCSession.default.receivedApplicationContext[GlanceWatchTransfer.contextKey] as? Data else { return }
+      self?.applyGlanceContext(context)
+    }
+  }
+
+  private static let glanceGroup = "group.pl.diabeatthis.app.watch.glucose-glance"
+  private var glanceDirectory: URL? {
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.glanceGroup)
+  }
+
+  private func applyGlanceContext(_ context: [String: Any]) {
+    guard WCSession.default.activationState == .activated, let directory = glanceDirectory else { return }
+    let now = Int64(Date().timeIntervalSince1970 * 1000)
+    let relay = GlanceWatchStore(directory: directory)
+    let received: Bool
+    if let data = context[GlanceWatchTransfer.contextKey] as? Data,
+       GlanceWatchTransfer.decode(data, nowMs: now) != nil {
+      received = (try? relay.receive(data, nowMs: now)) == true
+    } else {
+      received = (try? relay.clearCurrentContext()) == true
+    }
+    var cleaned = false
+    if #available(watchOS 26.0, *) {
+      let direct = GlanceStore(directory: directory)
+      let vault = GlanceWidgetVault(group: Self.glanceGroup)
+      directGlucoseAvailable = relay.directEpoch() != nil
+      // A previous process may have died mid-handshake; staging is never
+      // read by the extension and is removed on the next app activation.
+      if !provisionInProgress || vault.stagedCredentials()?.generation != relay.directEpoch() {
+        try? vault.clearStagedCredentials()
+      }
+      // Recompute mismatches from durable context on every activation,
+      // including after a restart or a temporarily locked Keychain.
+      if let credential = vault.credentials(), credential.generation != relay.directEpoch() {
+        pendingDirectCleanup = true
+      }
+      if pendingDirectCleanup {
+        do {
+          try direct.clearWidgetCredential { try vault.clearCredentials() }
+          try direct.configure(generation: nil)
+          pendingDirectCleanup = false
+          cleaned = true
+        } catch { /* A mismatched epoch remains unusable; retry on activation. */ }
+      }
+    }
+    if received || cleaned {
+      WidgetCenter.shared.reloadTimelines(ofKind: "CaregiverWatchGlucose")
+    }
+  }
+
+  @available(watchOS 26.0, *)
+  @MainActor
+  func connectDirectGlucose(isActive: () -> Bool) async throws {
+    let session = WCSession.default
+    guard isActive(), session.activationState == .activated, session.isReachable,
+          let directory = glanceDirectory else { throw WatchError.phoneUnreachable }
+    let relay = GlanceWatchStore(directory: directory)
+    let vault = GlanceWidgetVault(group: Self.glanceGroup)
+    guard let epoch = relay.directEpoch(), let token = vault.widgetToken() else { throw WatchError.phoneNotReady }
+    guard !provisionInProgress else { throw WatchError.unavailable }
+    provisionInProgress = true
+    defer {
+      provisionInProgress = false
+      try? vault.clearStagedCredentials()
+    }
+    let request = GlanceWatchDirectRequest(epoch: epoch, token: token)
+    guard request.valid else { throw WatchError.unavailable }
+    let data = try JSONEncoder().encode(request)
+    let started = DispatchTime.now().uptimeNanoseconds
+    let response = await messageWithDeadline(session, message: [GlanceWatchDirectRequest.messageKey: data], seconds: 30)
+    guard let response = response?[GlanceWatchDirectRequest.messageKey] as? Data else {
+      throw WatchError.phoneNotReady
+    }
+    guard !Task.isCancelled, isActive(),
+          DispatchTime.now().uptimeNanoseconds - started < 30_000_000_000,
+          let reply = GlanceWatchDirectReply.decode(response, request: request,
+            currentEpoch: relay.directEpoch(), currentToken: vault.widgetToken(),
+            nowMs: Int64(Date().timeIntervalSince1970 * 1000)),
+          reply.credential.project == GlanceWidgetRefresh.configuredProject() else { throw WatchError.unavailable }
+    // Hold the new credential only in memory until the phone acknowledges
+    // readiness. A crash before that cannot expose an unconfirmed grant.
+    let prepared = try JSONEncoder().encode(GlanceWatchDirectAck(epoch: epoch,
+      nonce: request.nonce, phase: .prepared))
+    let confirmation = await messageWithDeadline(session,
+      message: [GlanceWatchDirectAck.messageKey: prepared], seconds: 8)
+    guard confirmation?["accepted"] as? Bool == true, !Task.isCancelled, isActive(),
+          relay.directEpoch() == epoch, vault.widgetToken() == token else { throw WatchError.phoneNotReady }
+    // Stage in a distinct Keychain account without changing widgetRevision.
+    // The widget cannot access this credential via its active-read API.
+    try vault.stageCredentials(reply.credential)
+    // Confirm durable staging, with one idempotent retry on lost WC reply.
+    // Only a successful acknowledgement permits activating the revision.
+    let ack = try JSONEncoder().encode(GlanceWatchDirectAck(epoch: epoch,
+      nonce: request.nonce, phase: .activated))
+    var confirmed = await messageWithDeadline(session,
+      message: [GlanceWatchDirectAck.messageKey: ack], seconds: 8)
+    if confirmed?["accepted"] as? Bool != true && isActive() && relay.directEpoch() == epoch {
+      confirmed = await messageWithDeadline(session,
+        message: [GlanceWatchDirectAck.messageKey: ack], seconds: 8)
+    }
+    guard confirmed?["accepted"] as? Bool == true, !Task.isCancelled, isActive(),
+          relay.directEpoch() == epoch, vault.widgetToken() == token,
+          vault.stagedCredentials() == reply.credential,
+          reply.credential.valid(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+          else { throw WatchError.phoneNotReady }
+    let store = GlanceStore(directory: directory)
+    try store.configure(generation: epoch)
+    guard try store.installWidgetCredential(generation: epoch, revision: reply.credential.revision, install: {
+      guard relay.directEpoch() == epoch, vault.widgetToken() == token,
+            vault.stagedCredentials() == reply.credential else { throw WatchError.unavailable }
+      try vault.clearStagedCredentials()
+      try vault.setCredentials(reply.credential)
+    }) else { throw WatchError.unavailable }
+    WidgetCenter.shared.reloadTimelines(ofKind: "CaregiverWatchGlucose")
+  }
+
+  /// WCSession may never call back if the peer disappears. A one-shot gate
+  /// prevents a late reply from resuming the continuation a second time.
+  private func messageWithDeadline(_ session: WCSession, message: [String: Any], seconds: Double) async -> [String: Any]? {
+    await withCheckedContinuation { continuation in
+      let gate = GlanceWatchReplyGate<[String: Any]?> { continuation.resume(returning: $0) }
+      DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { gate.finish(nil) }
+      session.sendMessage(message, replyHandler: { gate.finish($0) }, errorHandler: { _ in gate.finish(nil) })
+    }
+  }
+
+  @MainActor
+  func refreshGlanceContext() {
+    applyGlanceContext(WCSession.default.receivedApplicationContext)
+  }
+
+  @available(watchOS 26.0, *)
+  @MainActor
+  func disconnectDirectGlucose() throws {
+    guard let directory = glanceDirectory else { throw WatchError.unavailable }
+    let store = GlanceStore(directory: directory)
+    let vault = GlanceWidgetVault(group: Self.glanceGroup)
+    try store.clearWidgetCredential { try vault.clearCredentials(); try vault.clearStagedCredentials() }
+    try store.configure(generation: nil)
+    WidgetCenter.shared.reloadTimelines(ofKind: "CaregiverWatchGlucose")
+  }
 
   func exchange(_ action: String, request: String? = nil,
                 fields: [String: Any] = [:]) async throws -> [String: Any] {
@@ -141,9 +302,34 @@ struct RequestList: View {
   @State private var failure: WatchError?
   @State private var loading = false
   @State private var focusedRequest: MealRequest?
+  @State private var directGlucoseBusy = false
+  @State private var directGlucoseMessage: LocalizedStringKey?
 
   var body: some View {
     List {
+      if #available(watchOS 26.0, *), connection.directGlucoseAvailable {
+        Section("Caregiver glucose") {
+          Button("Connect / renew glucose widget") {
+            directGlucoseBusy = true
+            Task { @MainActor in
+              defer { directGlucoseBusy = false }
+              do {
+                try await connection.connectDirectGlucose(isActive: { scenePhase == .active })
+                directGlucoseMessage = "Connected for up to 24 hours."
+              } catch {
+                directGlucoseMessage = "Add the complication, enable Watch background updates and keep the iPhone app open. Then try again."
+              }
+            }
+          }.disabled(directGlucoseBusy)
+          Button("Disconnect direct updates", role: .destructive) {
+            do {
+              try connection.disconnectDirectGlucose()
+              directGlucoseMessage = "Direct updates stopped on this watch. Disable on iPhone to revoke server access."
+            } catch { directGlucoseMessage = "Could not disconnect. Disable on iPhone." }
+          }.disabled(directGlucoseBusy)
+          if let directGlucoseMessage { Text(directGlucoseMessage).font(.caption2) }
+        }
+      }
       if let failure {
         Text(failure.listMessage)
         Button("Try again") { Task { await refresh() } }
@@ -175,6 +361,7 @@ struct RequestList: View {
     }
     .task(id: scenePhase) {
       guard scenePhase == .active else { return }
+      connection.refreshGlanceContext()
       while !Task.isCancelled {
         await refresh()
         try? await Task.sleep(for: .seconds(loaded ? 15 : 3))

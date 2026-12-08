@@ -4624,5 +4624,22 @@
   "mealCompletionAsPlannedSavesBeforeBolus": "Saves the recorded portion (including reported extras) and continues to the bolus.",
   "mealCompletionFinishedAt": "Finished: {time}",
   "glucoseChartNow": "Now",
-  "mealConversionMissingTitle": "Missing portion weights"
+  "mealConversionMissingTitle": "Missing portion weights",
+  "glucoseGlanceTitle": "Glucose glance",
+  "glucoseGlanceCaregiver": "Caregiver widget and watch",
+  "glucoseGlanceChild": "New-reading signals for family",
+  "glucoseGlanceCaregiverDescription": "Requires child consent and HTTPS Nightscout. Data may be delayed; not a replacement for CGM alerts.",
+  "glucoseGlanceChildDescription": "Firebase receives only a signal, not glucose values. Signal timing reveals reading frequency.",
+  "glucoseGlanceRevokePending": "Revocation awaiting server confirmation.",
+  "glucoseGlanceEnableOnThisDevice": "Enable signals on this device",
+  "glucoseGlanceSettingsFailed": "Could not change setting. Try again.",
+  "glucoseGlanceAppleLocalDescription": "Requires child consent and HTTPS Nightscout. For now, updates while the app is open. Data may be delayed; not a replacement for CGM alerts.",
+  "glucoseGlanceStartLiveActivity": "Start Live Activity (up to 8 hours)",
+  "glucoseGlanceStopLiveActivity": "End Live Activity",
+  "glucoseGlanceAppleBackgroundTitle": "Refresh widget and CarPlay in background",
+  "glucoseGlanceAppleBackgroundDescription": "Requires a read-only Nightscout token. The extension reads directly from the source; iOS may delay updates.",
+  "glucoseGlanceAppleBackgroundPending": "Waiting for widget and server access. Add the widget and reopen the app.",
+  "glucoseGlanceAppleWatchBackgroundTitle": "Independent Apple Watch updates",
+  "glucoseGlanceAppleWatchBackgroundDescription": "Shares your read-only Nightscout connection with your paired watch. Add a glucose complication, open both apps and tap Connect on Apple Watch. Renew within 24 hours. Updates are best effort.",
+  "glucoseGlanceAppleActivitySignalDescription": "Live Activity can receive an additional silent background signal (at most three per hour). Refresh is not guaranteed. A session lasts up to eight hours; start a new one when it ends."
 }

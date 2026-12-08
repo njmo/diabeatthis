@@ -5,11 +5,12 @@ Zakres obejmuje eksporty backendów `family` i `ingredient_catalog`. Klasyfikacj
 ## Aktualny stan kodu aplikacji i backendu
 
 - **Rodzina, 4 eksporty.** `createFamilyInviteV2`, `requestFamilyJoinV2`, `decideFamilyJoinV2`, `disconnectFamilyMemberV2`. Generator zaproszeń i krótki kod korzystają z prywatnego indeksu HMAC. QR i krótki kod korzystają z jednego endpointu `requestFamilyJoinV2`. Decyzja i odłączenie nadal przechodzą przez backend.
-- **FCM, 1 eksport.** `dispatchFamilyNotification`.
-- Aplikacja rejestruje czat i decyzje przez Firestore SDK w `familyPushDevices/{uid}/slots/{slot}`. Jeden dokument instalacji ma osobne ustawienia obu kanałów. Wylogowanie próbuje usunąć dokument instalacji przed zakończeniem sesji. Odłączenie członka usuwa sloty kończonego członkostwa. Dispatcher wybiera odbiorców wyłącznie z aktualnych slotów SDK.
+- **FCM, 2 eksporty.** `dispatchFamilyNotification` i `dispatchGlucoseSignal` (opcjonalny podgląd glikemii; cichy fallback iOS ma osobną bramę).
+- **WidgetKit, 3 dodatkowe eksporty (domyślnie wyłączone).** `registerAppleGlucoseWidgetV1` (autoryzowana rejestracja i revoke), `checkAppleGlucoseWidgetV1` (admission bool), `dispatchAppleGlucoseWidget` (neutralny APNs push). Konfiguracja i sekrety wyłącznie na backendzie, nie w produkcyjnym kliencie.
+- Aplikacja rejestruje czat i decyzje przez Firestore SDK w `familyPushDevices/{uid}/slots/{slot}`. Jeden dokument instalacji ma osobne ustawienia kanałów czatu, decyzji i podglądu glikemii. Wylogowanie próbuje usunąć dokument instalacji przed zakończeniem sesji. Odłączenie członka usuwa sloty kończonego członkostwa. Dispatcher wybiera odbiorców wyłącznie z aktualnych slotów SDK.
 - **Retencja po zmianie ustawień.** Lokalny eksport `applyFamilyChatRetention` usunięto. Przebieg przejęła aplikacja głównego opiekuna.
 
-Docelowy zakres funkcji rodzinnych to parowanie, członkostwo i wspólny dispatcher FCM. Zapis retencji przez Firestore SDK uruchamia zadanie głównego opiekuna. Zadanie fizycznie usuwa wygasłe wiadomości z rozmowy rodzinnej i rozmów prywatnych, następnie przelicza daty TTL pozostałych wiadomości stronami. Każda strona zapisuje postęp wraz ze zmianami. Ponowny odczyt ustawień wznawia pracę od ostatniego zapisanego kursora. Produkcyjny trigger można wycofać przy przełączeniu telefonów po weryfikacji pełnego przebiegu lokalnego.
+Docelowy zakres podstawowych funkcji rodzinnych to parowanie, członkostwo i wspólny dispatcher FCM; WidgetKit jest osobną opcjonalną ścieżką. Zapis retencji przez Firestore SDK uruchamia zadanie głównego opiekuna. Zadanie fizycznie usuwa wygasłe wiadomości z rozmowy rodzinnej i rozmów prywatnych, następnie przelicza daty TTL pozostałych wiadomości stronami. Każda strona zapisuje postęp wraz ze zmianami. Ponowny odczyt ustawień wznawia pracę od ostatniego zapisanego kursora. Produkcyjny trigger można wycofać przy przełączeniu telefonów po weryfikacji pełnego przebiegu lokalnego.
 
 Przy przenoszeniu retencji uprawnienie do zmiany ustawienia powinno pozostać niezależne od dostępu do treści. Główny opiekun może ustawiać okres całej rodzinie, a rozmowę prywatną odczytują jej uczestnicy. Przebieg SDK powinien operować na technicznych odwołaniach do wiadomości i kopii. Reguły muszą weryfikować operacje dotyczące TTL oraz usunięcia względem aktywnej rewizji, z zachowaniem blokady odczytu prywatnej treści przez osoby spoza rozmowy. Odbiór obejmuje skrócenie i wydłużenie okresu, restart między stronami oraz równoległą zmianę konfiguracji.
 
@@ -26,7 +27,7 @@ W kodzie przygotowano listowanie metadanych przez głównego opiekuna oraz weryf
 - Bieżące ścieżki danych mirrora, historii, biblioteki, planów, wiadomości czatu oraz próśb o dosłodzenie i decyzję używają Firestore SDK. Zegarek przekazuje akcje telefonowi przez Wear Data Layer. Status eksportów wdrożonych na produkcji wymaga osobnej weryfikacji.
 - Wyszukiwarka składników dziecka otwierana z czatu korzysta z typowanych publikacji Firestore. Usunięto nieużywane wstrzyknięcie transportu callable z tego repozytorium i ekranu czatu.
 
-Lokalne `npm test` w `backend/family` zakończyło się wynikiem 12 zaliczonych plików i 0 błędów. Testy reguł i stan faktycznie wdrożonych eksportów wymagają osobnej weryfikacji.
+Lokalne `npm test` w `backend/family` zakończyło się wynikiem 17 zaliczonych plików i 0 błędów. Testy reguł i stan faktycznie wdrożonych eksportów wymagają osobnej weryfikacji.
 
 ## Eksporty usunięte lokalnie
 
@@ -62,7 +63,8 @@ Lokalne `npm test` w `backend/family` zakończyło się wynikiem 12 zaliczonych 
 | Plany | Zapis komend, przejęcie, powiązanie ID i potwierdzenie przez Firestore SDK. |
 | Czat | Lokalne eksporty operacji czatu, starego dosłodzenia oraz `applyFamilyChatRetention` usunięto. |
 | Decyzje | Prośby i odpowiedzi przez Firestore SDK. Lokalny build typowany rejestruje urządzenia przez SDK. Serwer wysyła FCM. |
-| Powiadomienia | `dispatchFamilyNotification` (wspólny trigger) |
+| Powiadomienia | `dispatchFamilyNotification` (czat/decyzje), `dispatchGlucoseSignal` (neutralny sygnał odczytu) |
+| WidgetKit (opt-in) | `registerAppleGlucoseWidgetV1`, `checkAppleGlucoseWidgetV1`, `dispatchAppleGlucoseWidget` |
 
 Docelowy przepływ w widoku to widget → controller lub use case → wspólny kontrakt danych → adapter Drift albo Firestore. Dla danych wspólnych całej rodzinie, takich jak czat i stan powiązania, obie role używają tego samego kontraktu z tym samym serwerowym źródłem prawdy. Uprawnienia w UI określają dostępność akcji, a reguły Firestore i stan rekordu rozstrzygają dostęp do danych i wykonanie operacji.
 

@@ -27,11 +27,13 @@ import org.json.JSONObject;
 
 /** Compares actual native controls with the tile layout for identical fixtures. */
 public final class ActiveMealLayoutInstrumentation extends Instrumentation {
+    private boolean glucoseOnly;
     private record VisualText(String text, int sizePx, int color) {}
 
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        glucoseOnly = arguments != null && "true".equals(arguments.getString("glucoseOnly"));
         start();
     }
 
@@ -40,6 +42,12 @@ public final class ActiveMealLayoutInstrumentation extends Instrumentation {
         Bundle result = new Bundle();
         MealDecisionWatchActivity activity = null;
         try {
+            if (glucoseOnly) {
+                verifyGlucoseGlance();
+                result.putString("stream", "\nSynthetic Wear glance ordering, expiry and clear passed\n");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             Context target = getTargetContext();
             var intent = new Intent(target, MealDecisionWatchActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -78,6 +86,40 @@ public final class ActiveMealLayoutInstrumentation extends Instrumentation {
                 runOnMainSync(running::finish);
             }
         }
+    }
+
+    private void verifyGlucoseGlance() throws Exception {
+        long now = System.currentTimeMillis();
+        GlucoseGlanceTileService.receive(new JSONObject()
+            .put("sentAtMs", now).put("measuredAtMs", now - 1000)
+            .put("mgDl", 126).put("trend", "→"));
+        if (GlucoseGlanceTileService.latest() == null || GlucoseGlanceTileService.latest().value() != 126)
+            throw new AssertionError("Synthetic watch sample missing");
+        var tileService = new GlucoseGlanceTileService();
+        var attach = ContextWrapper.class.getDeclaredMethod("attachBaseContext", Context.class);
+        attach.setAccessible(true);
+        attach.invoke(tileService, getTargetContext());
+        var tile = tileService.onTileRequest(null).get();
+        var entries = tile.getTileTimeline().getTimelineEntries();
+        if (entries.size() != 2 || entries.get(0).getValidity() != null ||
+            entries.get(1).getValidity().getEndMillis() != now - 1000 + GlucoseGlanceTileService.MAX_AGE)
+            throw new AssertionError("Missing stale fallback or wrong timeline expiration");
+        // A valid duplicate advances the event sequence; a delayed clear must not erase it.
+        GlucoseGlanceTileService.receive(new JSONObject()
+            .put("sentAtMs", now + 2).put("measuredAtMs", now - 1000)
+            .put("mgDl", 126).put("trend", "→"));
+        GlucoseGlanceTileService.receive(new JSONObject().put("sentAtMs", now + 1));
+        if (GlucoseGlanceTileService.latest() == null)
+            throw new AssertionError("Delayed clear erased the latest watch event");
+        GlucoseGlanceTileService.receive(new JSONObject()
+            .put("sentAtMs", now + 3).put("measuredAtMs", now + 15000).put("mgDl", 127));
+        if (GlucoseGlanceTileService.latest() == null || GlucoseGlanceTileService.latest().value() != 127)
+            throw new AssertionError("Minor clock skew was rejected by watch");
+        GlucoseGlanceTileService.receive(new JSONObject().put("sentAtMs", now + 4));
+        GlucoseGlanceTileService.receive(new JSONObject().put("sentAtMs", now)
+            .put("measuredAtMs", now - 1000).put("mgDl", 126));
+        if (GlucoseGlanceTileService.latest() != null)
+            throw new AssertionError("Late sample restored a cleared watch");
     }
 
     private void verify(MealDecisionWatchActivity activity, String stage) throws Exception {

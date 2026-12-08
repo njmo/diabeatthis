@@ -7,6 +7,7 @@ import '../../core/data_sources/config/data_source_config.dart';
 import '../../core/data_sources/config/data_source_config_provider.dart';
 import '../../core/data_sources/providers/source_repository_providers.dart';
 import '../../core/domain/model/glucose.dart';
+import '../../features/caregiver/glance/glucose_signal_publisher.dart';
 import '../alarm/foreground_alarm_bridge.dart';
 import '../event/internal/data_available_event.dart';
 import '../providers/blood_sugar_value_provider.dart';
@@ -115,6 +116,7 @@ class GlucoseCollector extends ForegroundCollector {
     );
 
     context.emitEvent(DataAvailableEvent<Glucose>(data));
+    glucoseSignalPublisher.onReading(data);
 
     ForegroundAlarmBridge.scheduleCollectTick(_nextExpectedAt(data.date));
 

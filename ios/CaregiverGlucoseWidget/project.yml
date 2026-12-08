@@ -1,0 +1,22 @@
+name: CaregiverGlucoseWidget
+options:
+  deploymentTarget:
+    iOS: '17.0'
+packages:
+  GlucoseGlance:
+    path: ../GlucoseGlance
+targets:
+  CaregiverGlucoseWidget:
+    type: app-extension
+    platform: iOS
+    sources: [CaregiverGlucoseWidget.swift, CaregiverGlucoseLiveActivity.swift]
+    dependencies:
+      - package: GlucoseGlance
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pl.diabeatthis.app.glucosewidget
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: CaregiverGlucoseWidget.entitlements
+        SWIFT_VERSION: '5.0'
+        SKIP_INSTALL: YES

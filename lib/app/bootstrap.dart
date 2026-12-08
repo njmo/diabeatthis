@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../common/app_mode/application_device_mode.dart';
 import '../common/meal_advisor/notifications/meal_decision_push.dart';
+import '../common/notifications/firebase_background_handler.dart';
+import '../features/caregiver/glance/glucose_activity_signal_lease.dart';
 import '../core/firebase/firebase_app_check_provider.dart';
 import '../core/logger/logger.dart';
 import '../firebase_options.dart';
@@ -52,10 +54,14 @@ Future<void> bootstrap(
       await (initializeFirebase ?? _initializeFirebase)();
       if (initializeFirebase == null &&
           !kIsWeb &&
-          defaultTargetPlatform == TargetPlatform.android &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              (defaultTargetPlatform == TargetPlatform.iOS &&
+                  appleLiveActivitySignalClientEnabled)) &&
           Firebase.apps.isNotEmpty) {
         FirebaseMessaging.onBackgroundMessage(
-          mealDecisionFirebaseBackgroundHandler,
+          defaultTargetPlatform == TargetPlatform.android
+              ? mealDecisionFirebaseBackgroundHandler
+              : appleGlucoseSignalBackgroundHandler,
         );
       }
 

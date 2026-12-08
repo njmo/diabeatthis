@@ -20,6 +20,7 @@ public final class MealDecisionWearNotificationsPlugin implements FlutterPlugin 
     private static final String CAPABILITY = "diabeatthis_meal_decision_watch";
     private static final String INVITATION = "/diabeatthis/meal-decision/invitation";
     private MethodChannel channel;
+    private MethodChannel glucoseChannel;
     private static volatile Object invitationBridge;
 
     public static synchronized void setInvitationBridge(Object bridge, boolean ready) {
@@ -30,6 +31,19 @@ public final class MealDecisionWearNotificationsPlugin implements FlutterPlugin 
     @Override
     public void onAttachedToEngine(FlutterPluginBinding binding) {
         Context context = binding.getApplicationContext();
+        glucoseChannel = new MethodChannel(binding.getBinaryMessenger(), "pl.diabeatthis.app/glucose_glance");
+        glucoseChannel.setMethodCallHandler((call, result) -> {
+            switch (call.method) {
+                case "configure" -> GlucoseGlanceWidget.configure(context, (String) call.arguments);
+                case "clear" -> GlucoseGlanceWidget.clear(context, (String) call.arguments);
+                case "publish" -> {
+                    result.success(call.arguments instanceof java.util.Map<?, ?> data && GlucoseGlanceWidget.publish(context, data));
+                    return;
+                }
+                default -> { result.notImplemented(); return; }
+            }
+            result.success(null);
+        });
         channel = new MethodChannel(binding.getBinaryMessenger(), CHANNEL);
         channel.setMethodCallHandler((call, result) -> {
             if ("wakePhone".equals(call.method)) {
@@ -104,6 +118,8 @@ public final class MealDecisionWearNotificationsPlugin implements FlutterPlugin 
 
     @Override
     public void onDetachedFromEngine(FlutterPluginBinding binding) {
+        glucoseChannel.setMethodCallHandler(null);
+        glucoseChannel = null;
         channel.setMethodCallHandler(null);
         channel = null;
     }

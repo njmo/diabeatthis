@@ -16,6 +16,7 @@ import '../../../core/data_sources/nightscout/providers/nightscout_connection_ch
 import '../../../core/data_sources/nightscout/providers/nightscout_repository_provider.dart';
 import '../../../core/data_sources/nightscout/providers/nightscout_url_provider.dart';
 import '../../../core/logger/logger.dart';
+import '../../caregiver/glance/glucose_glance_settings.dart';
 import '../data/models/nightscout_settings_draft.dart';
 import '../data/settings_storage_keys.dart';
 
@@ -87,6 +88,9 @@ class SaveNightscoutSettingsUseCase with Logging {
     }
     if (!_ref.mounted) return;
 
+    if (caregiver && connectionChanged) {
+      await clearLocalGlucoseGlance();
+    }
     if (urlChanged) {
       // Rotate before changing URL: interrupted settings saves pause old deliveries.
       await prefs.setString(nightscoutDeliveryRevisionKey, createUuid());

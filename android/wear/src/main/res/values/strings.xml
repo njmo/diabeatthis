@@ -136,4 +136,7 @@
     <string name="context_advisor_bolus_wait">Bolus, then wait</string>
     <string name="context_advisor_then_meal">Then eat</string>
     <string name="context_advisor_unavailable">No suggestion was available when the request was sent.</string>
+    <string name="glucose_glance_title">Last glucose reading</string>
+    <string name="glucose_glance_description">Read-only glucose from your paired phone</string>
+    <string name="glucose_glance_unavailable">No recent reading</string>
 </resources>

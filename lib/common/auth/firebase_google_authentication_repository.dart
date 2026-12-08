@@ -6,6 +6,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../core/logger/logger.dart';
 import '../../core/notifications/family_push_token_retirement.dart';
+import '../../features/caregiver/glance/glucose_glance_settings.dart';
 import '../../features/family_chat/data/family_chat_guard_fence.dart';
 import '../../features/family_chat/data/firestore_family_push_devices.dart';
 import '../../firebase_options.dart';
@@ -84,6 +85,9 @@ class FirebaseGoogleAuthenticationRepository
   @override
   Future<void> signOut() async {
     if (!isSupported) return;
+    try {
+      await clearLocalGlucoseGlance();
+    } catch (_) {}
     final firebaseAuth = auth;
     final uid = firebaseAuth.currentUser?.uid;
     final firestore = FirebaseFirestore.instanceFor(app: firebaseAuth.app);

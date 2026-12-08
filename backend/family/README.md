@@ -119,3 +119,55 @@ Build the app with the matching `FAMILY_MIRROR_CUTOVER_PROJECT` and `FAMILY_MIRR
 Finite retention uses the Firestore Timestamp field `retentionDeleteAfter` on chat messages and older inbox copies. The notification dispatcher sets the deadline for new messages. Changing the policy starts a family-scoped pass that deletes overdue messages and their copies and updates remaining deadlines. This pass preserves the shared cycle deadline and calculates the rolling deadline from the original creation time. Unlimited retention clears finite TTL on surviving documents.
 
 After the phones are upgraded, deploy the Firestore rules and TTL configuration with the updated dispatcher. Policy changes are processed by the managing caregiver through the Firestore SDK. Remove the previously deployed retention functions only at production cutover. Legacy data is removed manually after cutover.
+
+## Optional glucose glance (source only; do not deploy without staging)
+
+Child consent is separate from meal decisions, chat and mirror publication.
+The child writes `families/{familyId}/glucoseConsent/current` with its current
+membership epoch and a monotonically increasing revision. A new eligible
+CGM sample can write the latest server-time invalidation
+`glucoseSignal/current` (minimum 240 seconds between writes); neither document
+contains the measured glucose, source measurement time, trend or Nightscout
+credentials. The signal timestamp and cadence are sensitive metadata.
+`dispatchGlucoseSignal` revalidates the child consent/membership and chooses
+only current caregiver installations with `glucosePush:true`. It records
+one latest dispatch marker, not a growing per-reading history. Delivery uses
+a collapsed normal-priority FCM data message containing only
+`{"type":"glucose_available"}`. Delivery and refresh are best effort;
+this is not a medical alarm. On receiving the signal the caregiver checks
+server admission and local scope, reads HTTPS Nightscout using configured
+credentials and rechecks admission before local native presentation.
+
+FireStore/APNs/FCM are not a guaranteed five-minute transport. Test
+the production-like Android flow on a synthetic staging family, including
+Doze, delayed Nightscout upload, disconnect, account changes and revoked
+consent. Older clients can remove unfamiliar fields from shared push slots;
+the resulting loss of subscription is fail-closed, and a current client
+must renew its opt-in registration. Apple experiments use the separate
+`ios/GlucoseGlanceLab` synthetic project, never real health values in APNs.
+
+### Apple WidgetKit — separate opt-in transport
+
+Three additional exports are source-ready, disabled by default:
+`registerAppleGlucoseWidgetV1`, `checkAppleGlucoseWidgetV1`,
+`dispatchAppleGlucoseWidget`. The server-only registry/grant documents
+contain APNs token, bounded metadata and a grant digest, never Nightscout
+credentials or glucose. App Check and Firebase Auth are verified before
+registration. Widget admission verifies the grant, membership, consent and
+account before/after the read. The direct dispatcher is independent of FCM.
+
+- Firebase Secret Manager: `APPLE_WIDGET_TICKET_KEY`,
+  `APPLE_WIDGET_APNS_PRIVATE_KEY`. Required when deploying the corresponding
+  functions, even if the gate is off. Do not add these to GitHub Secrets.
+- Params: `APPLE_WIDGET_PUSH_ENABLED=false`,
+  `APPLE_WIDGET_APNS_ENVIRONMENT=sandbox`,
+  `APPLE_WIDGET_APNS_TEAM_ID`, `APPLE_WIDGET_APNS_KEY_ID`,
+  `APPLE_WIDGET_APP_CHECK_APP_ID`.
+- Optional silent iOS Live Activity FCM fallback:
+  `APPLE_LIVE_ACTIVITY_FALLBACK_ENABLED=false` server gate, independent
+  client build gate, per-family 20 minute cadence, session expiry <= 8 hours.
+  The APNs payload is background priority 5 with no alert or glucose.
+- Use explicit staging project and synthetic device pairing. Never blindly
+  deploy the complete family codebase to production: secret binding,
+  existing function compatibility and rule tests are separate release gates.
+  See `docs/ios-glucose-glance-signing-plan.md`.
