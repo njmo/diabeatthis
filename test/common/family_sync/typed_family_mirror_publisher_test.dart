@@ -11,6 +11,90 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'upserts use bounded batches and confirm only unchanged tokens',
+    () async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      final source = await FamilyMirrorOutbox(db).bindOwner('child');
+      await db.customStatement(
+        'UPDATE family_sync_identity SET enabled=1, enabled_revision=1',
+      );
+      final scope = TypedFamilyMirrorScope(
+        ownerUid: 'child',
+        sourceId: source,
+        consentRevision: 1,
+      );
+      for (var i = 0; i < 52; i++) {
+        await db
+            .into(db.meal)
+            .insert(MealCompanion.insert(name: 'Synthetic $i'));
+      }
+      final store = TypedFamilyMirrorStore(db);
+      final sizes = <int>[];
+      var singleton = 0;
+      final publisher = TypedFamilyMirrorPublisher(
+        store: store,
+        publish: (_, change, {required permitted}) async {
+          singleton++;
+        },
+        publishBatch: (_, changes, {required permitted}) async {
+          expect(await permitted(), true);
+          sizes.add(changes.length);
+          expect(changes.every((change) => !change.deleted), true);
+          if (sizes.length == 1) {
+            await db.customStatement('UPDATE meal SET name=? WHERE id=?', [
+              'Updated',
+              int.parse(changes.first.id),
+            ]);
+          }
+        },
+      );
+      await publisher.flush(scope);
+      expect(sizes, [25, 25, 3]);
+      expect(singleton, 0);
+      expect(await store.pending(scope), isEmpty);
+    },
+  );
+
+  test(
+    'a rejected batch isolates only invalid records and keeps healthy rows',
+    () async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      final source = await FamilyMirrorOutbox(db).bindOwner('child');
+      await db.customStatement(
+        'UPDATE family_sync_identity SET enabled=1, enabled_revision=1',
+      );
+      final scope = TypedFamilyMirrorScope(
+        ownerUid: 'child',
+        sourceId: source,
+        consentRevision: 1,
+      );
+      final invalid = await db
+          .into(db.meal)
+          .insert(MealCompanion.insert(name: 'Invalid'));
+      final valid = await db
+          .into(db.meal)
+          .insert(MealCompanion.insert(name: 'Valid'));
+      final store = TypedFamilyMirrorStore(db);
+      final publisher = TypedFamilyMirrorPublisher(
+        store: store,
+        publish: (_, change, {required permitted}) async {
+          if (change.id == '$invalid') throw const TypedMirrorRecordRejected();
+        },
+        publishBatch: (_, changes, {required permitted}) async =>
+            throw const TypedMirrorRecordRejected(),
+      );
+      await expectLater(
+        publisher.flush(scope),
+        throwsA(isA<TypedMirrorRecordRejected>()),
+      );
+      expect(await store.isMealConfirmed(scope, invalid), false);
+      expect(await store.isMealConfirmed(scope, valid), true);
+    },
+  );
+
+  test(
     'restart after server commit and before ACK publishes the latest row',
     () async {
       final directory = await Directory.systemTemp.createTemp(

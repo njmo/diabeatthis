@@ -6,7 +6,12 @@ const {resolve} = require('node:path');
 const test = require('node:test');
 const {deleteApp, initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
-const {assertFails, assertSucceeds, initializeTestEnvironment} = require('@firebase/rules-unit-testing');
+const {assertFails, assertSucceeds: assertRulesSucceeds, initializeTestEnvironment} = require('@firebase/rules-unit-testing');
+async function assertSucceeds(operation) {
+  const callsite = new Error('Expected authorized mirror operation to succeed');
+  try { return await assertRulesSucceeds(operation); }
+  catch (error) { callsite.message += `: ${error.message}`; throw callsite; }
+}
 const {deleteDoc, doc, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch} = require('firebase/firestore');
 const {collection, documentId, getCountFromServer, getDocs, limit, onSnapshot, orderBy, query, startAfter, where} = require('firebase/firestore');
 const {createFamilyService} = require('../../common/family_service.cjs');

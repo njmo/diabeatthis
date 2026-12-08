@@ -287,20 +287,23 @@ service cloud.firestore {
                 get(/databases/$(database)/documents/families/$(familyId)/members/$(target)).data)
               && value.caregiverEpoch == value.participants[conversationId]);
       }
-      function directAudienceMember(value, uid) {
-        let epoch = value.participants[uid];
+      function directAudienceMember(participants, audience, uid) {
+        let epoch = participants[uid];
         return epoch is string && epoch.matches('^[a-f0-9]{64}$')
-          && chatOwner(uid, epoch) in value.audience;
+          && hashing.sha256(uid + ':' + epoch).toHexString().lower() in audience;
       }
       function directAudience(value) {
-        let keys = value.participants.keys();
+        let participants = value.participants;
+        let audience = value.audience;
+        let keys = participants.keys();
         let count = keys.size();
-        return value.audience is list && value.audience.size() == count
-          && directAudienceMember(value, keys[0]) && directAudienceMember(value, keys[1])
-          && (count <= 2 || directAudienceMember(value, keys[2]))
-          && (count <= 3 || directAudienceMember(value, keys[3]))
-          && (count <= 4 || directAudienceMember(value, keys[4]))
-          && (count <= 5 || directAudienceMember(value, keys[5]));
+        return audience is list && audience.size() == count
+          && directAudienceMember(participants, audience, keys[0])
+          && directAudienceMember(participants, audience, keys[1])
+          && (count <= 2 || directAudienceMember(participants, audience, keys[2]))
+          && (count <= 3 || directAudienceMember(participants, audience, keys[3]))
+          && (count <= 4 || directAudienceMember(participants, audience, keys[4]))
+          && (count <= 5 || directAudienceMember(participants, audience, keys[5]));
       }
       function validRequestReference(value, uid) {
         let id = value.requestId;
@@ -513,14 +516,18 @@ service cloud.firestore {
       }
       allow update: if request.auth != null && request.auth.uid in resource.data.receipts
         && canReadChatMessage(resource.data) && validReceiptUpdate();
-      allow update: if request.auth != null && isFamilyChatRetentionManager(familyId)
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['retentionDeleteAfter'])
+        && isFamilyChatRetentionManager(familyId)
         && validChatRetentionTtl(familyId, resource.data, request.resource.data);
       function initializesRetention() {
         let collection = conversationId == 'family' ? 'chatRetentionRefs' : 'privateChatMessageRefs';
         let reference = getAfter(/databases/$(database)/documents/families/$(familyId)/$(collection)/$(messageId)).data;
         return reference.retentionDeleteAfter == request.resource.data.retentionDeleteAfter;
       }
-      allow update: if request.auth != null && resource.data.senderUid == request.auth.uid
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['retentionDeleteAfter'])
+        && resource.data.senderUid == request.auth.uid
         && canReadChatMessage(resource.data)
         && resource.data.get('retentionDeleteAfter', null) == null
         && request.resource.data.retentionDeleteAfter is timestamp
@@ -834,10 +841,13 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true
-        && get(/databases/$(database)/documents/users/$(uid)/family/current).data.familyId == familyId
-        && get(/databases/$(database)/documents/users/$(uid)/family/current).data.role == 'child'
-        && get(/databases/$(database)/documents/families/$(familyId)).data.childUid == uid
-        && uid in get(/databases/$(database)/documents/families/$(familyId)).data.memberUids
+        && restoreOwnerMembership(familyId, uid);
+    }
+    function restoreOwnerMembership(familyId, uid) {
+      let account = get(/databases/$(database)/documents/users/$(uid)/family/current).data;
+      let family = get(/databases/$(database)/documents/families/$(familyId)).data;
+      return account.familyId == familyId && account.role == 'child'
+        && family.childUid == uid && uid in family.memberUids
         && get(/databases/$(database)/documents/families/$(familyId)/members/$(uid)).data.role == 'child';
     }
     function isCurrentMirrorSource(familyId, sourceId) {
@@ -883,6 +893,23 @@ service cloud.firestore {
           && request.resource.data == resource.data;
       }
     }
+    // Rotating the pointer requires creation of a previously unused grant in
+    // the same commit. Membership and consent are independent of generation.
+    function validReplacementGrant(familyId, oldId, newId, next) {
+      let before = familyPublicationGrant(familyId, oldId);
+      return oldId != newId && newId.matches('^[a-f0-9]{32}$')
+        && before.get('phase', 'active') == 'active'
+        && getAfter(/databases/$(database)/documents/families/$(familyId)/typedMirrorControls/$(oldId)).data == before
+        && !exists(/databases/$(database)/documents/families/$(familyId)/typedMirrorControls/$(newId))
+        && next.keys().hasOnly(['sourceId', 'enabled', 'consentRevision', 'publisherEpoch', 'deviceLease', 'leaseCounter', 'previousSourceId'])
+        && next.previousSourceId == oldId
+        && next.sourceId == newId && next.enabled == before.enabled
+        && next.consentRevision == before.consentRevision
+        && next.publisherEpoch == before.publisherEpoch
+        && next.deviceLease is string && next.deviceLease.matches('^[a-f0-9]{32}$')
+        && next.deviceLease != before.get('deviceLease', '')
+        && next.leaseCounter == 1;
+    }
     match /families/{familyId}/mirror/source {
       allow get: if request.auth != null
         && (isRestoreOwner(familyId, activeEntryChild(familyId))
@@ -893,6 +920,45 @@ service cloud.firestore {
           'sourceId': request.resource.data.sourceId, 'sequence': 0}
         && validInitialPublicationGrant(request.resource.data.sourceId,
           getAfter(/databases/$(database)/documents/families/$(familyId)/typedMirrorControls/$(request.resource.data.sourceId)).data);
+      allow update: if isRestoreOwner(familyId, request.auth.uid)
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data == {'ownerUid': request.auth.uid,
+          'sourceId': request.resource.data.sourceId, 'sequence': 0}
+        && validReplacementGrant(familyId, resource.data.sourceId, request.resource.data.sourceId,
+          getAfter(/databases/$(database)/documents/families/$(familyId)/typedMirrorControls/$(request.resource.data.sourceId)).data);
+    }
+    // Stress history (including private notes) has a separate opt-in. An old
+    // source's consent cannot authorize reads after the source is replaced.
+    function hasStressConsent(familyId, childUid, sourceId, revision) {
+      let consent = get(/databases/$(database)/documents/families/$(familyId)/mirror/stressConsent).data;
+      return consent.enabled == true && consent.ownerUid == childUid
+        && consent.sourceId == sourceId && consent.consentRevision == revision;
+    }
+    match /families/{familyId}/mirror/stressConsent {
+      function canReadStressConsent() {
+        let child = activeEntryChild(familyId);
+        let sourceId = get(/databases/$(database)/documents/families/$(familyId)/mirror/source).data.sourceId;
+        let grant = familyPublicationGrant(familyId, sourceId);
+        return canReadManagedChildMirror(child) && grant.enabled == true
+          && grant.get('phase', 'active') == 'active'
+          && resource.data.ownerUid == child && resource.data.sourceId == sourceId
+          && resource.data.consentRevision == grant.consentRevision;
+      }
+      allow get: if request.auth != null && (isRestoreOwner(familyId, request.auth.uid)
+        || resource != null && canReadStressConsent());
+      function validStressConsent(value) {
+        let source = getAfter(/databases/$(database)/documents/families/$(familyId)/mirror/source).data;
+        let grant = getAfter(/databases/$(database)/documents/families/$(familyId)/typedMirrorControls/$(source.sourceId)).data;
+        let fields = ['ownerUid', 'sourceId', 'enabled', 'consentRevision', 'deviceLease'];
+        return value.keys().hasAll(fields) && value.keys().hasOnly(fields)
+          && value.ownerUid == request.auth.uid && source.ownerUid == request.auth.uid
+          && value.enabled is bool && value.sourceId == source.sourceId
+          && value.consentRevision is int && value.consentRevision == grant.consentRevision
+          && value.deviceLease == grant.get('deviceLease', null)
+          && (!value.enabled || grant.enabled == true && grant.get('phase', 'active') == 'active');
+      }
+      allow create, update: if isRestoreOwner(familyId, request.auth.uid)
+        && validStressConsent(request.resource.data);
     }
     match /familyMealDecisionPreferences/{uid} {
       function binding() {
@@ -1274,6 +1340,64 @@ service cloud.firestore {
         && typedMirrorScalar(payload.notification_revision);
     }
 
+    function typedMirrorMealWizardLinks(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'dismissed', 'meal_id', 'remote_wizard_id', 'remote_source', 'relation_type',
+          'created_at'
+        ]) && payload.size() == 7
+        && payload.id is int
+        && id == string(payload.id)
+        && payload.dismissed in [0, 1]
+        && payload.meal_id is int && payload.meal_id > 0
+        && payload.remote_wizard_id is string && payload.remote_wizard_id.size() > 0 && payload.remote_wizard_id.size() <= 512
+        && payload.remote_source is string && payload.remote_source.size() > 0 && payload.remote_source.size() <= 512
+        && payload.relation_type in ['initial', 'continuation', 'correction']
+        && payload.created_at is int;
+    }
+
+    function typedMirrorMealAdvisorResults(id, payload) {
+      return payload.keys().hasOnly([
+          'meal_id', 'result', 'initial_wait_time', 'final_wait_time', 'wait_time_ignored',
+          'extended_carbs_grams', 'extended_carbs_delivery_mode',
+          'extended_carbs_delay_minutes', 'extended_carbs_duration_minutes', 'decision_reason',
+          'advice_source', 'caregiver_uid', 'caregiver_request_id', 'version', 'created_at',
+          'updated_at'
+        ]) && payload.size() == 16
+        && payload.meal_id is int
+        && id == string(payload.meal_id)
+        && payload.result is string && payload.result.size() <= 128
+        && payload.initial_wait_time is int
+        && payload.final_wait_time is int
+        && payload.wait_time_ignored in [0, 1]
+        && payload.extended_carbs_grams is int
+        && typedMirrorScalar(payload.extended_carbs_delivery_mode)
+        && typedMirrorScalar(payload.extended_carbs_delay_minutes)
+        && typedMirrorScalar(payload.extended_carbs_duration_minutes)
+        && typedMirrorScalar(payload.decision_reason)
+        && typedMirrorScalar(payload.advice_source)
+        && typedMirrorScalar(payload.caregiver_uid)
+        && typedMirrorScalar(payload.caregiver_request_id)
+        && typedMirrorScalar(payload.version)
+        && typedMirrorScalar(payload.created_at)
+        && typedMirrorScalar(payload.updated_at);
+    }
+
+    function typedMirrorStressEvents(id, payload) {
+      return payload.keys().hasOnly([
+          'id', 'source', 'external_id', 'notes', 'ended_at', 'stress_level', 'occurred_at',
+          'recorded_at'
+        ]) && payload.size() == 8
+        && payload.id is int
+        && id == string(payload.id)
+        && payload.source is string && payload.source.size() > 0 && payload.source.size() <= 512
+        && (payload.external_id == null || payload.external_id is string && payload.external_id.size() <= 512)
+        && (payload.notes == null || payload.notes is string && payload.notes.size() <= 32000)
+        && (payload.ended_at == null || payload.ended_at is int && payload.ended_at > payload.occurred_at)
+        && payload.stress_level in ['low', 'moderate', 'high']
+        && payload.occurred_at is int
+        && payload.recorded_at is int;
+    }
+
     function validTypedMirrorPayload(data) {
       return data.payload is map && (
            data.kind == 'quickLowTreatmentItems' && typedMirrorQuickLowTreatmentItems(data.id, data.payload)
@@ -1294,6 +1418,9 @@ service cloud.firestore {
         || data.kind == 'ingredientHistory' && typedMirrorIngredientHistory(data.id, data.payload)
         || data.kind == 'workflowLocks' && typedMirrorWorkflowLocks(data.id, data.payload)
         || data.kind == 'activityOccurrenceReschedules' && typedMirrorActivityOccurrenceReschedules(data.id, data.payload)
+        || data.kind == 'mealWizardLinks' && typedMirrorMealWizardLinks(data.id, data.payload)
+        || data.kind == 'mealAdvisorResults' && typedMirrorMealAdvisorResults(data.id, data.payload)
+        || data.kind == 'stressEvents' && typedMirrorStressEvents(data.id, data.payload)
       );
     }
     function typedRecordKind(kind) {
@@ -1302,7 +1429,8 @@ service cloud.firestore {
           'ingredientOrigins', 'meals', 'mealIngredients', 'mealHistory', 'mealSnapshots',
           'activities', 'activitySchedules', 'activityOccurrences', 'activityLogs',
           'mealTemplates', 'mealTemplateIngredients', 'ingredientHistory',
-          'workflowLocks', 'activityOccurrenceReschedules'
+          'workflowLocks', 'activityOccurrenceReschedules',
+          'mealWizardLinks', 'mealAdvisorResults', 'stressEvents'
         ];
     }
     function isCurrentManagerOf(childUid, authorUid) {
@@ -1356,17 +1484,25 @@ service cloud.firestore {
     }
     function matchesFamilyPublicationGrant(familyId, sourceId, value) {
       let grant = getAfter(/databases/$(database)/documents/families/$(familyId)/typedMirrorControls/$(sourceId)).data;
-      return grant.enabled == true && grant.consentRevision == value.consentRevision
+      return grant.get('phase', 'active') == 'active'
+        && grant.enabled == true && grant.consentRevision == value.consentRevision
         && grant.publisherEpoch == value.publisherEpoch
-        && grant.get('executorAssignment', 0) == value.get('executorAssignment', 0);
+        && grant.get('executorAssignment', 0) == value.get('executorAssignment', 0)
+        && grant.get('deviceLease', '') == value.get('deviceLease', '');
     }
     function validInitialPublicationGrant(sourceId, grant) {
       return sourceId is string && sourceId.matches('^[a-f0-9]{32}$')
-        && grant.keys().hasOnly(['sourceId', 'consentRevision', 'publisherEpoch', 'enabled'])
+        && grant.keys().hasOnly([
+          'sourceId', 'consentRevision', 'publisherEpoch', 'enabled', 'deviceLease', 'leaseCounter'
+        ])
         && grant.sourceId == sourceId && grant.enabled == true
         && grant.consentRevision is int && grant.consentRevision >= 1
         && grant.consentRevision <= 9007199254740991
-        && grant.publisherEpoch is string && grant.publisherEpoch.matches('^[a-f0-9]{32}$');
+        && grant.publisherEpoch is string && grant.publisherEpoch.matches('^[a-f0-9]{32}$')
+        && (!('deviceLease' in grant) && !('leaseCounter' in grant)
+          || 'deviceLease' in grant && 'leaseCounter' in grant
+            && grant.deviceLease is string && grant.deviceLease.matches('^[a-f0-9]{32}$')
+            && grant.leaseCounter == 1);
     }
     match /families/{familyId}/typedMirrorControls/{sourceId} {
       function sourcePath() {
@@ -1378,28 +1514,111 @@ service cloud.firestore {
           || isCurrentMirrorSource(familyId, sourceId)
               && canReadManagedChildMirror(activeEntryChild(familyId)));
       allow create: if request.auth != null && isRestoreOwner(familyId, request.auth.uid)
-        && !exists(sourcePath())
         && getAfter(sourcePath()).data.sourceId == sourceId
-        && validInitialPublicationGrant(sourceId, request.resource.data);
+        && (!exists(sourcePath())
+          ? validInitialPublicationGrant(sourceId, request.resource.data)
+          : validReplacementGrant(familyId, get(sourcePath()).data.sourceId, sourceId, request.resource.data));
+      function beginsRestore() {
+        let before = resource.data;
+        let next = request.resource.data;
+        let retired = before.get('retiredDeviceLeases', []);
+        return next.diff(before).affectedKeys().hasOnly([
+            'deviceLease', 'leaseCounter', 'executorAssignment', 'retiredDeviceLeases', 'phase'
+          ])
+          && next.phase == 'transferring'
+          && next.deviceLease is string && next.deviceLease.matches('^[a-f0-9]{32}$')
+          && next.deviceLease != before.get('deviceLease', '') && !(next.deviceLease in retired)
+          && next.get('retiredDeviceLeases', []) == ('deviceLease' in before
+            ? retired.concat([before.deviceLease]) : retired)
+          && next.leaseCounter is int && next.leaseCounter == before.get('leaseCounter', 0) + 1
+          && next.leaseCounter <= 9007199254740991
+          && next.executorAssignment is int && next.executorAssignment == before.get('executorAssignment', 0) + 1
+          && next.executorAssignment <= 9007199254740991;
+      }
+      function finishesRestore() {
+        let before = resource.data;
+        let next = request.resource.data;
+        return before.get('phase', 'active') == 'transferring'
+          && next.phase == 'active'
+          && next.diff(before).affectedKeys().hasOnly(['phase', 'leaseCounter'])
+          && next.leaseCounter is int && next.leaseCounter == before.leaseCounter + 1
+          && next.leaseCounter <= 9007199254740991;
+      }
       allow update: if isRestoreOwner(familyId, activeEntryChild(familyId))
         && isCurrentMirrorSource(familyId, sourceId)
-        && (request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['enabled', 'consentRevision'])
-            && request.resource.data.enabled is bool
-            && request.resource.data.consentRevision is int
-            && request.resource.data.consentRevision > resource.data.consentRevision
-            && request.resource.data.consentRevision <= 9007199254740991
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['executorAssignment'])
-            && resource.data.enabled == true
-            && request.resource.data.executorAssignment is int
-            && request.resource.data.executorAssignment > resource.data.get('executorAssignment', 0)
-            && request.resource.data.executorAssignment <= 9007199254740991);
+        && (beginsRestore() || finishesRestore() || (resource.data.get('phase', 'active') == 'active'
+        && (!('deviceLease' in resource.data)
+          ? (request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['enabled', 'consentRevision'])
+              && request.resource.data.enabled is bool
+              && request.resource.data.consentRevision is int
+              && request.resource.data.consentRevision > resource.data.consentRevision
+              && request.resource.data.consentRevision <= 9007199254740991
+            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['executorAssignment'])
+              && resource.data.enabled == true
+              && request.resource.data.executorAssignment is int
+              && request.resource.data.executorAssignment > resource.data.get('executorAssignment', 0)
+              && request.resource.data.executorAssignment <= 9007199254740991
+            || request.resource.data.diff(resource.data).affectedKeys()
+                .hasAll(['deviceLease', 'leaseCounter', 'executorAssignment'])
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['deviceLease', 'leaseCounter', 'executorAssignment', 'enabled', 'consentRevision'])
+              && request.resource.data.deviceLease is string
+              && request.resource.data.deviceLease.matches('^[a-f0-9]{32}$')
+              && request.resource.data.leaseCounter == 1
+              && request.resource.data.executorAssignment is int
+              && request.resource.data.executorAssignment == resource.data.get('executorAssignment', 0) + 1
+              && request.resource.data.executorAssignment <= 9007199254740991
+              && request.resource.data.enabled is bool
+              && request.resource.data.consentRevision is int
+              && (request.resource.data.consentRevision > resource.data.consentRevision
+                || request.resource.data.consentRevision == resource.data.consentRevision
+                  && request.resource.data.enabled == resource.data.enabled)
+              && request.resource.data.consentRevision <= 9007199254740991)
+          : (request.resource.data.deviceLease == resource.data.deviceLease
+              && request.resource.data.leaseCounter == resource.data.leaseCounter + 1
+              && request.resource.data.leaseCounter <= 9007199254740991
+              && (request.resource.data.diff(resource.data).affectedKeys()
+                    .hasOnly(['enabled', 'consentRevision', 'leaseCounter'])
+                  && request.resource.data.enabled is bool
+                  && request.resource.data.consentRevision is int
+                  && request.resource.data.consentRevision > resource.data.consentRevision
+                  && request.resource.data.consentRevision <= 9007199254740991
+                || request.resource.data.diff(resource.data).affectedKeys()
+                    .hasOnly(['executorAssignment', 'leaseCounter'])
+                  && resource.data.enabled == true
+                  && request.resource.data.executorAssignment is int
+                  && request.resource.data.executorAssignment > resource.data.get('executorAssignment', 0)
+                  && request.resource.data.executorAssignment <= 9007199254740991)
+            || request.resource.data.deviceLease is string
+              && request.resource.data.deviceLease.matches('^[a-f0-9]{32}$')
+              && request.resource.data.deviceLease != resource.data.deviceLease
+              && !(request.resource.data.deviceLease in resource.data.get('retiredDeviceLeases', []))
+              && request.resource.data.retiredDeviceLeases
+                == resource.data.get('retiredDeviceLeases', []).concat([resource.data.deviceLease])
+              && request.resource.data.leaseCounter == resource.data.leaseCounter + 1
+              && request.resource.data.leaseCounter <= 9007199254740991
+              && request.resource.data.executorAssignment is int
+              && request.resource.data.executorAssignment == resource.data.get('executorAssignment', 0) + 1
+              && request.resource.data.executorAssignment <= 9007199254740991
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasAll(['deviceLease', 'leaseCounter', 'executorAssignment'])
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['deviceLease', 'leaseCounter', 'executorAssignment', 'enabled', 'consentRevision', 'retiredDeviceLeases'])
+              && request.resource.data.enabled == resource.data.enabled
+              && request.resource.data.consentRevision == resource.data.consentRevision
+              && request.resource.data.consentRevision <= 9007199254740991))));
     }
     function familyPublicationDeleteProofPath(familyId, sourceId) {
       return /databases/$(database)/documents/families/$(familyId)/typedMirrorDeleteProofs/$(sourceId);
     }
     function validFamilyPublicationDeleteProof(familyId, sourceId, proof) {
-      return proof.keys().hasOnly(['kind', 'recordId', 'consentRevision', 'publisherEpoch', 'committedAt', 'executorAssignment'])
+      return proof.keys().hasOnly([
+          'kind', 'recordId', 'consentRevision', 'publisherEpoch', 'committedAt',
+          'executorAssignment', 'deviceLease'
+        ])
+        && (!('deviceLease' in proof)
+          || proof.deviceLease is string && proof.deviceLease.matches('^[a-f0-9]{32}$'))
         && typedRecordKind(proof.kind) && proof.recordId.size() <= 100
         && proof.recordId.matches('^([1-9][0-9]*(_[1-9][0-9]*)?|draft_[A-Za-z0-9]{20})$')
         && proof.committedAt == request.time
@@ -1413,7 +1632,7 @@ service cloud.firestore {
         && (!exists(path) || get(path).data.committedAt != proof.committedAt);
     }
     match /families/{familyId}/typedMirrorDeleteProofs/{sourceId} {
-      allow create, update: if isRestoreOwner(familyId, activeEntryChild(familyId))
+      allow create, update: if request.auth != null && isRestoreOwner(familyId, request.auth.uid)
         && isCurrentMirrorSource(familyId, sourceId)
         && validFamilyPublicationDeleteProof(familyId, sourceId, request.resource.data)
         && publicationTargetAbsent(familyId, request.resource.data);
@@ -1438,8 +1657,10 @@ service cloud.firestore {
           ])
           && value.keys().hasOnly([
             'kind', 'id', 'sourceId', 'consentRevision', 'publisherEpoch', 'deleted', 'payload', 'sortKey',
-            'ingredientSearchPrefixes', 'executorAssignment', 'changeToken'
+            'ingredientSearchPrefixes', 'executorAssignment', 'changeToken', 'deviceLease'
           ])
+          && (!('deviceLease' in value)
+            || value.deviceLease is string && value.deviceLease.matches('^[a-f0-9]{32}$'))
           && (!('changeToken' in value) || kind in [
             'meals', 'activities', 'activitySchedules',
             'activityOccurrences', 'activityOccurrenceReschedules'
@@ -1471,7 +1692,14 @@ service cloud.firestore {
         return typedRecordKind(kind) && resource.data.kind == kind
           && resource.data.deleted == false && resource.data.sourceId == sourceId
           && grant.enabled == true && resource.data.consentRevision == grant.consentRevision
-          && (canReadOwnChildMirror(entryChild()) || canReadManagedChildMirror(entryChild()));
+          && (canReadOwnChildMirror(entryChild()) || canReadManagedChildMirror(entryChild())
+            && (kind != 'stressEvents' || hasStressConsent(familyId, entryChild(), sourceId, grant.consentRevision)));
+      }
+      function canRestoreOwnPublishedRecord() {
+        let sourceId = get(/databases/$(database)/documents/families/$(familyId)/mirror/source).data.sourceId;
+        return typedRecordKind(kind) && resource.data.kind == kind
+          && resource.data.deleted == false && resource.data.sourceId == sourceId
+          && canReadOwnChildMirror(entryChild());
       }
       function validPublishedRecordKey(value) {
         return recordId == value.id
@@ -1481,24 +1709,27 @@ service cloud.firestore {
       function canInspectOwnPublication() {
         let source = get(/databases/$(database)/documents/families/$(familyId)/mirror/source).data.sourceId;
         return canReadOwnChildMirror(entryChild()) && typedRecordKind(kind)
-          && familyPublicationGrant(familyId, source).enabled == true
           && (resource == null || resource.data.sourceId == source);
       }
       allow create: if canPublish(request.resource.data)
         && validPublishedRecordKey(request.resource.data);
-      allow update: if resource.data.sourceId == request.resource.data.sourceId
-        && resource.data.kind == kind && string(resource.data.id) == request.resource.data.id
+      allow update: if resource.data.kind == kind
+        && (resource.data.sourceId == request.resource.data.sourceId
+          && string(resource.data.id) == request.resource.data.id
+          || resource.data.sourceId != request.resource.data.sourceId
+            && recordId == request.resource.data.id
+            && familyPublicationGrant(familyId, request.resource.data.sourceId).get('previousSourceId', '') != '')
         && validPublishedRecordKey(request.resource.data)
         && canPublish(request.resource.data);
-      allow delete: if canReadOwnChildMirror(entryChild())
+      allow delete: if request.auth != null && isRestoreOwner(familyId, request.auth.uid)
         && typedRecordKind(kind)
         && (resource == null || resource.data.kind == kind)
         && hasFamilyPublicationDeleteProof(familyId,
           get(/databases/$(database)/documents/families/$(familyId)/mirror/source).data.sourceId,
           kind, recordId);
-      allow get: if resource != null && canReadPublishedRecord();
+      allow get: if resource != null && (canReadPublishedRecord() || canRestoreOwnPublishedRecord());
       allow get: if canInspectOwnPublication();
-      allow list: if request.query.limit <= 201 && canReadPublishedRecord();
+      allow list: if request.query.limit <= 201 && (canReadPublishedRecord() || canRestoreOwnPublishedRecord());
     }
     match /families/{familyId}/entries/data/{kind}/{draftId} {
       function entryChild() {
@@ -1512,9 +1743,19 @@ service cloud.firestore {
         return isCurrentMirrorSource(familyId, value.sourceId)
           && grant.enabled == true && value.consentRevision == grant.consentRevision;
       }
+      function currentDraftForBinding(value, next) {
+        let grant = familyPublicationGrant(familyId, value.sourceId);
+        return isCurrentMirrorSource(familyId, value.sourceId)
+          && grant.get('phase', 'active') == 'active'
+          && grant.enabled == true && value.consentRevision == grant.consentRevision
+          && ('deviceLease' in grant
+            ? next.get('deviceLease', '') == grant.deviceLease
+            : !('deviceLease' in next));
+      }
       function validDraftPayload(value) {
         return value.keys().hasOnly(['id', 'authorUid', 'sourceId', 'consentRevision', 'kind', 'payload'])
           && value.id == null && value.kind == kind && value.authorUid == request.auth.uid
+          && familyPublicationGrant(familyId, value.sourceId).get('phase', 'active') == 'active'
           && currentDraft(value) && value.payload is map
           && (kind == 'ingredients' ? validCaregiverIngredient(value.payload)
             : kind == 'meals' ? validCaregiverMeal(value.payload)
@@ -1609,12 +1850,12 @@ service cloud.firestore {
         && canReadOwnChildMirror(entryChild()) && resource.data.id == null && currentDraft(resource.data);
       allow create: if validDraftPath() && canReadManagedChildMirror(entryChild())
         && validDraftPayload(request.resource.data);
-      allow update: if validDraftPath() && resource.data.id == null
-        && canReadOwnChildMirror(entryChild()) && currentDraft(resource.data)
+      allow update: if request.auth != null && validDraftPath() && resource.data.id == null
+        && isRestoreOwner(familyId, request.auth.uid) && currentDraftForBinding(resource.data, request.resource.data)
         && isCurrentManagerOf(entryChild(), resource.data.authorUid)
-        && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['id'])
+        && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['id', 'deviceLease'])
             && request.resource.data.get('id', null) is int && request.resource.data.id > 0
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['id', 'rejected'])
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['id', 'rejected', 'deviceLease'])
             && !('id' in request.resource.data) && request.resource.data.rejected == true);
     }
 
@@ -1943,14 +2184,146 @@ service cloud.firestore {
       allow get: if ownGoogleAccount();
       allow create, update: if ownGoogleAccount() && request.resource.data == {'at': request.time};
     }
+    // Existing private snapshots remain deletable by their verified owner.
+    // New snapshots require no active family.
+    function ownsSoloMirrorAccount(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+    }
+    function canCreateSoloMirror(uid) {
+      return ownsSoloMirrorAccount(uid)
+        && !exists(/databases/$(database)/documents/users/$(uid)/family/current);
+    }
+    function soloGenerationId(value) {
+      return value is string && value.matches('^[a-f0-9]{32}$');
+    }
+    function soloHeadPath(uid) {
+      return /databases/$(database)/documents/soloMirrors/$(uid);
+    }
+    function soloMarkerPath(uid, generationId) {
+      return /databases/$(database)/documents/soloMirrors/$(uid)/generations/$(generationId);
+    }
+    function soloInactiveAfter(uid, generationId) {
+      let head = soloHeadPath(uid);
+      return !existsAfter(head) || getAfter(head).data.generationId != generationId;
+    }
+    match /soloMirrors/{uid} {
+      function validHead(value) {
+        return value.keys().hasAll(['formatVersion', 'generationId', 'recordCount', 'digest'])
+          && value.keys().hasOnly(['formatVersion', 'generationId', 'recordCount', 'digest'])
+          && value.formatVersion == 1 && soloGenerationId(value.generationId)
+          && value.recordCount is int && value.recordCount >= 0
+          && value.recordCount <= 100000
+          && value.digest is string && value.digest.matches('^[a-f0-9]{64}$');
+      }
+      function publishesGeneration(value) {
+        let marker = soloMarkerPath(uid, value.generationId);
+        return validHead(value)
+          && get(marker).data.state == 'staging'
+          && getAfter(marker).data.state == 'published';
+      }
+      allow get: if ownsSoloMirrorAccount(uid);
+      allow create, update: if canCreateSoloMirror(uid) && publishesGeneration(request.resource.data);
+      allow delete: if ownsSoloMirrorAccount(uid)
+        && getAfter(soloMarkerPath(uid, resource.data.generationId)).data.state == 'deleting';
+      match /generations/{generationId} {
+        function validMarker(value) {
+          return value.keys().hasOnly(['state', 'createdAt'])
+            && value.state in ['staging', 'published', 'deleting']
+            && value.createdAt is timestamp;
+        }
+        function validTransition() {
+          let next = request.resource.data;
+          let before = resource.data;
+          return validMarker(next) && next.createdAt == before.createdAt
+            && (before.state == 'staging' && next.state == 'published'
+                  && getAfter(soloHeadPath(uid)).data.generationId == generationId
+              || next.state == 'deleting' && soloInactiveAfter(uid, generationId)
+                  && (before.state == 'published'
+                    || before.state == 'staging' && before.createdAt + duration.value(7, 'd') <= request.time));
+        }
+        allow get: if ownsSoloMirrorAccount(uid) && soloGenerationId(generationId);
+        allow list: if ownsSoloMirrorAccount(uid) && request.query.limit <= 200;
+        allow create: if canCreateSoloMirror(uid) && soloGenerationId(generationId)
+          && validMarker(request.resource.data)
+          && request.resource.data.state == 'staging'
+          && request.resource.data.createdAt == request.time;
+        allow update: if ownsSoloMirrorAccount(uid) && soloGenerationId(generationId)
+          && validTransition()
+          && (request.resource.data.state == 'deleting' || canCreateSoloMirror(uid));
+        allow delete: if ownsSoloMirrorAccount(uid) && soloGenerationId(generationId)
+          && resource.data.state == 'deleting' && soloInactiveAfter(uid, generationId);
+        match /records/{recordId} {
+          function validSoloRecord(value) {
+            return value.keys().hasAll(['kind', 'id', 'payload'])
+              && value.keys().hasOnly(['kind', 'id', 'payload'])
+              && typedRecordKind(value.kind) && value.kind != 'workflowLocks'
+              && value.id is string && value.id.size() <= 42
+              && (value.kind in ['ingredientPortions', 'mealTemplateIngredients']
+                ? value.id.matches('^[1-9][0-9]*_[1-9][0-9]*$')
+                : value.id.matches('^[1-9][0-9]*$'))
+              && recordId == value.kind + '_' + value.id
+              && validTypedMirrorPayload(value);
+          }
+          allow get: if ownsSoloMirrorAccount(uid) && soloGenerationId(generationId);
+          allow list: if ownsSoloMirrorAccount(uid) && soloGenerationId(generationId)
+            && request.query.limit <= 200;
+          allow create: if canCreateSoloMirror(uid) && soloGenerationId(generationId)
+            && get(soloMarkerPath(uid, generationId)).data.state == 'staging'
+            && getAfter(soloMarkerPath(uid, generationId)).data.state == 'staging'
+            && soloInactiveAfter(uid, generationId) && validSoloRecord(request.resource.data);
+          allow delete: if ownsSoloMirrorAccount(uid) && soloGenerationId(generationId)
+            && get(soloMarkerPath(uid, generationId)).data.state == 'deleting'
+            && soloInactiveAfter(uid, generationId);
+        }
+      }
+    }
+    match /users/{uid}/settings/current {
+      function ownsSettings() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'google.com'
+          && request.auth.token.email_verified == true;
+      }
+      function validSettings(value) {
+        let fields = ['schemaVersion', 'language', 'theme', 'residenceCountry'];
+        return value.keys().hasAll(fields) && value.keys().hasOnly(fields)
+          && value.schemaVersion is int && value.schemaVersion == 1
+          && value.language in ['system', 'pl', 'en']
+          && value.theme in ['system', 'light', 'dark']
+          && (value.residenceCountry == null
+            || (value.residenceCountry is string && value.residenceCountry.matches('^[A-Z]{2}$')));
+      }
+      allow get, delete: if ownsSettings();
+      allow create, update: if ownsSettings() && validSettings(request.resource.data);
+    }
+    match /users/{uid}/settings/synchronization {
+      function ownsSyncSettings() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'google.com'
+          && request.auth.token.email_verified == true;
+      }
+      function validSyncSettings(value) {
+        let fields = ['schemaVersion', 'nightscoutUrl', 'bgSource', 'treatmentsSource',
+          'pumpStatusSource', 'historySource', 'mirrorToLocal'];
+        return value.keys().hasAll(fields) && value.keys().hasOnly(fields)
+          && value.schemaVersion is int && value.schemaVersion == 1
+          && (value.nightscoutUrl == null || (value.nightscoutUrl is string
+            && value.nightscoutUrl.size() <= 512
+            && value.nightscoutUrl.matches('^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$')))
+          && value.bgSource in ['cloud', 'aaps', 'xdrip']
+          && value.treatmentsSource in ['cloud', 'aaps']
+          && value.pumpStatusSource in ['cloud', 'aaps']
+          && value.historySource in ['cloud', 'local', 'local_on_mobile']
+          && value.mirrorToLocal is bool;
+      }
+      allow get, delete: if ownsSyncSettings();
+      allow create, update: if ownsSyncSettings() && validSyncSettings(request.resource.data);
+    }
     match /users/{uid}/family/current {
       allow get: if request.auth != null && request.auth.uid == uid
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true;
-      allow get: if resource.data.keys().hasOnly(['familyId', 'role'])
-        && resource.data.role == 'child'
-        && resource.data.familyId is string
-        && isRestoreOwner(resource.data.familyId, uid);
     }
     match /pairingCodeIndex/{document=**} { allow read, write: if false; }
     match /pairingInvites/{document=**} { allow read, write: if false; }

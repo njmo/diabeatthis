@@ -6,12 +6,14 @@ import 'package:clock/clock.dart';
 import 'package:diabeatthis/common/app_mode/application_device_mode.dart';
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
 import 'package:diabeatthis/common/handoff/controllers/handoff_controller.dart';
+import 'package:diabeatthis/common/family_sync/active_child_device_guard.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/core/data/provider/initial_configuration_provider.dart';
 import 'package:diabeatthis/core/data/provider/shared_prefs_provider.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/features/family_chat/application/family_treatment_adapter.dart';
+import 'package:diabeatthis/features/family_chat/application/use_cases/confirm_family_treatment.dart';
 import 'package:diabeatthis/features/family_chat/application/use_cases/family_chat_consumption_action.dart';
 import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
 import 'package:diabeatthis/features/family_chat/data/family_chat_guard_fence.dart';
@@ -34,7 +36,11 @@ import '../../features/low_treatment/application/low_treatment_aaps_handoff_test
     show LowTreatmentGatewayFake, LowTreatmentLauncherFake;
 
 class _NutritionRequestDatabase extends Fake implements FamilyRequestDatabase {
-  _NutritionRequestDatabase(this.now, this.carbsPerUnit, {this.offline = false});
+  _NutritionRequestDatabase(
+    this.now,
+    this.carbsPerUnit, {
+    this.offline = false,
+  });
 
   static const requestId = 'nutrition_test_0001';
   final DateTime now;
@@ -43,7 +49,9 @@ class _NutritionRequestDatabase extends Fake implements FamilyRequestDatabase {
   int reservations = 0;
 
   @override
-  Future<({TreatmentRequestDetails details, DateTime startedAt, DateTime expiresAt})>
+  Future<
+    ({TreatmentRequestDetails details, DateTime startedAt, DateTime expiresAt})
+  >
   reserveTreatment(
     FamilyRequestAddress address, {
     required String operationId,
@@ -73,7 +81,6 @@ class _NutritionRequestDatabase extends Fake implements FamilyRequestDatabase {
     required double quantity,
   }) async {}
 }
-
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -125,6 +132,9 @@ void main() {
           );
           final container = ProviderContainer(
             overrides: [
+              familyDeviceAdmissionProvider.overrideWithValue(
+                (uid) async => uid == 'child',
+              ),
               databaseProvider.overrideWithValue(medical),
               sharedPrefsProvider.overrideWith((ref) async => prefs),
               familyRequestDatabaseProvider.overrideWithValue(requests),
@@ -323,6 +333,9 @@ void main() {
           final chat = FamilyChatDatabase(NativeDatabase.memory());
           final container = ProviderContainer(
             overrides: [
+              familyDeviceAdmissionProvider.overrideWithValue(
+                (uid) async => uid == 'child',
+              ),
               databaseProvider.overrideWithValue(medical),
               sharedPrefsProvider.overrideWith((ref) async => prefs),
               familyRequestDatabaseProvider.overrideWithValue(
@@ -359,7 +372,9 @@ void main() {
               'stamp',
             );
             final output = <String>[];
-            final episode = SharedPreferencesAapsCarbsRequestEpisodeStore(loadPreferences: () async => prefs);
+            final episode = SharedPreferencesAapsCarbsRequestEpisodeStore(
+              loadPreferences: () async => prefs,
+            );
             final observedAt = now.subtract(const Duration(minutes: 1));
             await episode.start('${observedAt.microsecondsSinceEpoch}:test');
             await episode.acceptStatus(observedAt, 8);
@@ -368,7 +383,9 @@ void main() {
               () => subscription.read().confirm(
                 messageId,
                 actualQuantity: example.actual ?? 1,
-                onSaved: (id) async { handoffs.add(id); },
+                onSaved: (id) async {
+                  handoffs.add(id);
+                },
                 acceptedAuthorization: (
                   epoch: 'epoch',
                   accountOffGeneration: 0,
@@ -402,7 +419,8 @@ void main() {
               example.delivery,
             );
             expect(
-              (await medical.select(medical.lowTreatmentHandoff).getSingle()).suggestionAt,
+              (await medical.select(medical.lowTreatmentHandoff).getSingle())
+                  .suggestionAt,
               observedAt.millisecondsSinceEpoch,
             );
             final gateway = LowTreatmentGatewayFake(),
@@ -428,7 +446,12 @@ void main() {
               result.mealId,
             );
             expect(
-              (await subscription.read().confirm(messageId, onSaved: (id) async { handoffs.add(id); })).mealId,
+              (await subscription.read().confirm(
+                messageId,
+                onSaved: (id) async {
+                  handoffs.add(id);
+                },
+              )).mealId,
               result.mealId,
             );
             expect(handoffs, [result.mealId]);
@@ -443,7 +466,12 @@ void main() {
       },
     );
   }
-  for (final invalid in ['caregiver', 'otherOwner', 'notConfigured']) {
+  for (final invalid in [
+    'caregiver',
+    'otherOwner',
+    'notConfigured',
+    'superseded',
+  ]) {
     test(
       'clinical adapter denies $invalid before preparing a consumption intent',
       () async {
@@ -454,8 +482,13 @@ void main() {
         final prefs = await SharedPreferences.getInstance();
         final medical = DatabaseImpl(NativeDatabase.memory()),
             chat = FamilyChatDatabase(NativeDatabase.memory());
+        var admissionChecks = 0;
         final container = ProviderContainer(
           overrides: [
+            familyDeviceAdmissionProvider.overrideWithValue((uid) async {
+              admissionChecks++;
+              return invalid != 'superseded' && uid == 'child';
+            }),
             databaseProvider.overrideWithValue(medical),
             sharedPrefsProvider.overrideWith((ref) async => prefs),
           ],
@@ -485,8 +518,9 @@ void main() {
           );
           await expectLater(
             subscription.read().confirm('request_clinical_authorization_test'),
-            throwsStateError,
+            throwsA(isA<PatientTreatmentAuthorizationUnavailable>()),
           );
+          expect(admissionChecks, invalid == 'superseded' ? 1 : 0);
           expect(
             await medical
                 .customSelect('SELECT * FROM family_treatment_journal')

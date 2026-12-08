@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/data/provider/shared_prefs_provider.dart';
+import '../../features/settings/application/sync_account_cloud_settings.dart';
+import '../../features/settings/data/account_cloud_settings.dart';
 import 'application_language_defaults.dart';
 import 'application_language_storage_keys.dart';
 import 'language.dart';
@@ -78,7 +81,21 @@ class ApplicationLanguageController extends _$ApplicationLanguageController {
     return language;
   }
 
-  Future<void> setLanguage(ApplicationLanguage language) async {
+  Future<void> setLanguage(
+    ApplicationLanguage language, {
+    bool syncToCloud = true,
+  }) async {
+    final sync = !syncToCloud
+        ? null
+        : ref
+              .read(syncAccountCloudSettingsProvider)
+              .prepare(
+                (existing) => AccountCloudSettings(
+                  language: AccountCloudLanguage.values.byName(language.code),
+                  theme: existing.theme,
+                  residenceCountry: existing.residenceCountry,
+                ),
+              );
     final previous = state.maybeWhen(
       data: (language) => language,
       orElse: () => null,
@@ -100,6 +117,7 @@ class ApplicationLanguageController extends _$ApplicationLanguageController {
       throw StateError('Could not save application language.');
     }
 
+    if (sync != null) unawaited(sync(prefs));
     ref.invalidate(sharedPrefsProvider);
   }
 }

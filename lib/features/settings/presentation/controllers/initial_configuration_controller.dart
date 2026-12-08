@@ -96,6 +96,7 @@ class InitialConfigurationController extends _$InitialConfigurationController
 
   Future<bool> submit({
     InitialConfigurationBinding? chatSetupBinding,
+    Future<void> Function()? ensureLocalOwner,
     String? nightscoutUrl,
     String? nightscoutToken,
     bool enableFamilySharing = false,
@@ -118,12 +119,14 @@ class InitialConfigurationController extends _$InitialConfigurationController
         final reconcileSharing = ref.read(
           reconcileInitialFamilySharingProvider,
         );
+        await ensureLocalOwner?.call();
         await reconcileSharing(enableFamilySharing);
         final apply = enableFamilySharing
             ? ref.read(applyInitialFamilyConfigurationProvider)
             : _applyInitialConfigurationUseCase;
         await apply(
           chatSetupBinding: chatSetupBinding,
+          ensureLocalOwner: ensureLocalOwner,
           tempTargetsEnabled: tempTargetsEnabled ?? current.tempTargetsEnabled,
           lowTreatmentsEnabled:
               lowTreatmentsEnabled ?? current.lowTreatmentsEnabled,

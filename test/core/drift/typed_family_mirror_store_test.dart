@@ -57,6 +57,24 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test(
+    'legacy lease is durable and executor alignment preserves local ownership',
+    () async {
+      final lease = await store.ensureActiveDeviceLease(scope);
+      expect(lease, isNotNull);
+      final adopted = (await store.readScope('child'))!;
+      expect(adopted.deviceLease, lease);
+      final first = await store.assignExecutor();
+      expect(await store.alignExecutor(adopted, first, first + 10), first + 10);
+      expect(await store.isExecutor(first), false);
+      expect(await store.alignExecutor(adopted, first, first + 20), isNull);
+      await db.close();
+      await open();
+      expect((await store.readScope('child'))!.deviceLease, lease);
+      expect(await store.isExecutor(first + 10), true);
+    },
+  );
+
   test('typed activation stops legacy capture and seed after reopening', () async {
     final old = await createMeal('Original');
     Future<List<Map<String, Object?>>> legacy() async =>
@@ -481,6 +499,11 @@ void main() {
       """INSERT INTO meal_ingredients(meal_id,ingredient_id,portion_id,quantity_confidence)
         VALUES(1,1,1,0.9)""",
       "INSERT INTO meal_status_history(meal_id,status) VALUES(1,'eating-extra')",
+      "INSERT INTO meal(id,name,status) VALUES(3,'History','eaten-bolused')",
+      "INSERT INTO meal_wizard_link(id,meal_id,remote_source,remote_wizard_id,relation_type) VALUES(1,3,'fixture','remote','initial')",
+      "INSERT INTO meal_advisor_result(meal_id,result,initial_wait_time,final_wait_time,wait_time_ignored) VALUES(3,'manual',0,0,0)",
+      "INSERT INTO stress_event(id,source,stress_level,occurred_at,recorded_at) VALUES(1,'fixture','low',1000,1000)",
+
       """INSERT INTO meal_snapshot(meal_id,snapshot_type,total_grams,total_carbs_g,
         total_fiber_g,total_net_carbs_g,total_fat_g,total_protein_g,total_calories_kcal)
         VALUES(1,'planned',30,12,1,11,1,2,67)""",
@@ -506,8 +529,36 @@ void main() {
       for (final integration in familyMirrorIntegrations) integration.kind,
     });
     expect(
-      {for (final change in captures) (change.kind, change.id): change.payload},
+      {
+        for (final change in captures)
+          if (!familyMirrorTypedOnlyKinds.contains(change.kind))
+            (change.kind, change.id): change.payload,
+      },
       {for (final record in legacy) (record.kind, record.id): record.payload},
+    );
+    expect(
+      captures
+          .singleWhere((change) => change.kind == 'mealWizardLinks')
+          .payload?['remote_wizard_id'],
+      'remote',
+    );
+    expect(
+      captures
+          .singleWhere((change) => change.kind == 'mealAdvisorResults')
+          .payload?['result'],
+      'manual',
+    );
+    expect(
+      captures
+          .singleWhere((change) => change.kind == 'stressEvents')
+          .payload?['stress_level'],
+      'low',
+    );
+    expect(
+      legacy.where(
+        (record) => familyMirrorTypedOnlyKinds.contains(record.kind),
+      ),
+      isEmpty,
     );
     for (final capture in captures) {
       expect(await store.acknowledge(scope, capture), isTrue);

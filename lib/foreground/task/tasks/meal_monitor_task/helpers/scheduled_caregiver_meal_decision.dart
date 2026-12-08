@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../common/backend/authenticated_callable_transport.dart';
+import '../../../../../common/family_sync/active_child_device_guard.dart';
 import '../../../../../common/meal/meal_activation_guard.dart';
 import '../../../../../common/meal/meal_decision.dart';
 import '../../../../../common/meal_advisor/meal_decision_preferences.dart';
@@ -87,12 +88,16 @@ final scheduledMealDecisionUidProvider = Provider<Future<String?> Function()>((
 });
 
 final scheduledMealDecisionReadProvider = Provider<MealDecisionInboxReader>((
-  _,
+  ref,
 ) {
   final firestore = FirebaseFirestore.instance;
   String? currentUid() => FirebaseAuth.instance.currentUser?.uid;
   return FirestoreMealDecisionInbox(
-    FamilyDecisionSdkGateway(firestore, currentUid),
+    FamilyDecisionSdkGateway(
+      firestore,
+      currentUid,
+      deviceAdmission: ref.watch(familyDeviceAdmissionProvider),
+    ),
     child: true,
   );
 });

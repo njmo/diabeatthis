@@ -244,6 +244,7 @@ class FirestoreCaregiverDomainWrites {
     required int localId,
     String kind = 'ingredients',
     String? expectedFamilyId,
+    String? deviceLease,
   }) async {
     if (localId < 1) throw ArgumentError.value(localId, 'localId');
     final document = (await _documents(
@@ -251,19 +252,33 @@ class FirestoreCaregiverDomainWrites {
       kind: kind,
       expectedFamilyId: expectedFamilyId,
     )).doc(operationId);
+    final familyId = document.parent.parent!.parent.parent!.id;
     await firestore.runTransaction((transaction) async {
       _requireAccount(childUid);
       final current = (await transaction.get(document)).data();
+      final grant = (await transaction.get(
+        familyPublicationGrant(firestore, familyId, sourceId),
+      )).data();
       _requireAccount(childUid);
       if (current == null ||
           current['sourceId'] != sourceId ||
           current['consentRevision'] != consentRevision) {
         throw StateError('Caregiver operation scope changed');
       }
+      final grantLease = grant?['deviceLease'];
+      if (grant?['phase'] == 'transferring') {
+        throw StateError('Family mirror transfer in progress');
+      }
+      if (grantLease != deviceLease) {
+        throw StateError('Typed mirror publisher lease changed');
+      }
       final id = current['id'];
       if (id == localId || id == '$localId') return;
       if (id != null) throw StateError('Caregiver operation already bound');
-      transaction.update(document, {'id': localId});
+      transaction.update(document, {
+        'id': localId,
+        if (grantLease is String) 'deviceLease': deviceLease,
+      });
     });
     _requireAccount(childUid);
   }
@@ -281,9 +296,13 @@ class FirestoreCaregiverDomainWrites {
       kind: kind,
       expectedFamilyId: scope.familyId,
     )).doc(operation.operationId);
+    final familyId = document.parent.parent!.parent.parent!.id;
     await firestore.runTransaction((transaction) async {
       _requireAccount(childUid);
       final data = (await transaction.get(document)).data();
+      final grant = (await transaction.get(
+        familyPublicationGrant(firestore, familyId, scope.sourceId),
+      )).data();
       _requireAccount(childUid);
       if (data == null ||
           data['sourceId'] != scope.sourceId ||
@@ -291,10 +310,18 @@ class FirestoreCaregiverDomainWrites {
           data['authorUid'] != operation.authorUid) {
         throw StateError('Caregiver operation scope changed');
       }
+      final grantLease = grant?['deviceLease'];
+      if (grant?['phase'] == 'transferring') {
+        throw StateError('Family mirror transfer in progress');
+      }
+      if (grantLease != scope.deviceLease) {
+        throw StateError('Typed mirror publisher lease changed');
+      }
       if (!data.containsKey('id') || data['id'] != null) return;
       transaction.update(document, {
         'id': FieldValue.delete(),
         'rejected': true,
+        if (grantLease is String) 'deviceLease': scope.deviceLease,
       });
     });
   }
@@ -327,6 +354,37 @@ class FirestoreCaregiverDomainWrites {
   void _requireAccount(String expectedUid) {
     if (currentUid() != expectedUid) throw StateError('Family account changed');
   }
+
+  Future<bool> isActiveChildScope(TypedFamilyMirrorScope scope) async {
+    _requireAccount(scope.ownerUid);
+    final familyId = await readFamilyEntryScope(firestore, scope.ownerUid);
+    if (scope.familyId != familyId) {
+      throw StateError('Caregiver operation family changed');
+    }
+    final source = await familyMirrorSource(
+      firestore,
+      familyId,
+    ).get(const GetOptions(source: Source.server));
+    _requireAccount(scope.ownerUid);
+    if (source.metadata.isFromCache ||
+        source.metadata.hasPendingWrites ||
+        source.data()?['ownerUid'] != scope.ownerUid ||
+        source.data()?['sourceId'] != scope.sourceId)
+      return false;
+    final snapshot = await familyPublicationGrant(
+      firestore,
+      familyId,
+      scope.sourceId,
+    ).get(const GetOptions(source: Source.server));
+    _requireAccount(scope.ownerUid);
+    final grant = snapshot.data();
+    return !snapshot.metadata.isFromCache &&
+        !snapshot.metadata.hasPendingWrites &&
+        grant?['enabled'] == true &&
+        grant?['phase'] != 'transferring' &&
+        grant?['consentRevision'] == scope.consentRevision &&
+        grant?['deviceLease'] == scope.deviceLease;
+  }
 }
 
 /// Child-side inbox over [FirestoreCaregiverDomainWrites].
@@ -340,6 +398,7 @@ final class FirestoreCaregiverOperationInbox
   Stream<CaregiverDomainOperation> pending(
     TypedFamilyMirrorScope scope,
   ) async* {
+    if (!await writes.isActiveChildScope(scope)) return;
     for (final kind in FirestoreCaregiverDomainWrites.typedDraftKinds) {
       await for (final document in writes.pending(
         childUid: scope.ownerUid,
@@ -362,6 +421,7 @@ final class FirestoreCaregiverOperationInbox
     TypedFamilyMirrorScope scope,
     CaregiverDomainOperation operation,
   ) async {
+    if (!await writes.isActiveChildScope(scope)) return null;
     final data = await writes.readForChild(
       childUid: scope.ownerUid,
       sourceId: scope.sourceId,
@@ -369,7 +429,7 @@ final class FirestoreCaregiverOperationInbox
       kind: operation.kind == 'ingredient' ? 'ingredients' : operation.kind,
       expectedFamilyId: scope.familyId,
     );
-    return data == null
+    return data == null || !await writes.isActiveChildScope(scope)
         ? null
         : caregiverDomainOperationFromData(operation.operationId, data);
   }
@@ -394,6 +454,7 @@ final class FirestoreCaregiverOperationInbox
       consentRevision: scope.consentRevision,
       localId: id,
       expectedFamilyId: scope.familyId,
+      deviceLease: scope.deviceLease,
     );
   }
 }
@@ -447,7 +508,8 @@ final class WatchedCaregiverOperationInbox
       a.ownerUid == b.ownerUid &&
       a.sourceId == b.sourceId &&
       a.consentRevision == b.consentRevision &&
-      a.familyId == b.familyId;
+      a.familyId == b.familyId &&
+      a.deviceLease == b.deviceLease;
 
   @override
   Future<CaregiverDomainOperation?> authorize(

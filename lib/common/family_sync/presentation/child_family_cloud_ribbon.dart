@@ -9,7 +9,9 @@ import '../../../core/drift/providers/database_provider.dart';
 import '../../../core/firebase/family_mirror_firebase_config.dart';
 import '../../l10n/language.dart';
 import '../../presentation/dashboard/family_sync_ribbon.dart';
+import '../../routing/form_bottom_sheet_route.dart';
 import '../family_mirror_status.dart';
+import 'family_sync_page.dart';
 
 class FamilyCloudState {
   const FamilyCloudState({required this.enabled, required this.status});
@@ -32,8 +34,7 @@ Future<FamilyCloudState> readChildFamilyCloudState(DatabaseImpl db) async {
       .getSingle();
   return FamilyCloudState(
     enabled: row.read<int>('enabled') == 1,
-    status:
-        row.readNullable<String>('connection_state') == 'disconnected'
+    status: row.readNullable<String>('connection_state') == 'disconnected'
         ? FamilyMirrorStatus.failed
         : row.readNullable<String>('connection_state') != 'connected'
         ? FamilyMirrorStatus.syncing
@@ -57,22 +58,41 @@ class ChildFamilyCloudRibbon extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(childFamilyCloudStateProvider).asData?.value;
     if (state?.enabled != true) return const SizedBox.shrink();
-    return FamilySyncRibbon(
+    final status = state!.status;
+    final foreign = status == FamilyMirrorStatus.foreignSource;
+    final superseded = status == FamilyMirrorStatus.superseded;
+    final shortFailure = foreign
+        ? context.lang.familySyncRibbonForeignSource
+        : superseded
+        ? context.lang.familySyncRibbonSuperseded
+        : null;
+    final ribbon = FamilySyncRibbon(
       compact: true,
       busy: [
         FamilyMirrorStatus.syncing,
         FamilyMirrorStatus.waiting,
-      ].contains(state!.status),
+      ].contains(status),
       failed: [
         FamilyMirrorStatus.failed,
         FamilyMirrorStatus.blocked,
-      ].contains(state.status),
+        FamilyMirrorStatus.foreignSource,
+        FamilyMirrorStatus.superseded,
+      ].contains(status),
       ready: true,
-      failureIcon: Icons.person_off_outlined,
+      failureIcon: foreign || superseded
+          ? Icons.phonelink_setup_outlined
+          : Icons.person_off_outlined,
       syncIcon: Icons.cloud_upload_outlined,
       busyLabel: context.lang.childCloudSyncing,
       readyLabel: context.lang.childCloudSynced,
-      failureLabel: context.lang.childCloudUnavailable,
+      failureLabel: shortFailure ?? context.lang.childCloudUnavailable,
+      shortFailureLabel: shortFailure,
+    );
+    if (!foreign && !superseded) return ribbon;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showFormBottomSheet<void>(context, const FamilySyncPage()),
+      child: ribbon,
     );
   }
 }

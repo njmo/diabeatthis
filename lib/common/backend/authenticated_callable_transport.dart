@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../core/firebase/local_family_firebase.dart';
+
 class CallableIdentity {
   const CallableIdentity(this.uid, this.idToken, this.appCheckToken);
   final String uid;
@@ -43,6 +45,9 @@ class AuthenticatedCallableTransport {
     String? expectedUid,
     Future<bool> Function()? allowRequest,
   }) async {
+    if (projectId == localFamilyFirebaseProject) {
+      throw const CallableFailure('unavailable');
+    }
     if (!functions.contains(function)) {
       throw const CallableFailure('invalid-argument');
     }

@@ -12,6 +12,7 @@ class FamilySyncRibbon extends StatefulWidget {
     this.busyLabel,
     this.readyLabel,
     this.failureLabel,
+    this.shortFailureLabel,
     this.failureIcon = Icons.cloud_off_outlined,
     this.syncIcon = Icons.cloud_download_outlined,
     this.compact = false,
@@ -20,7 +21,7 @@ class FamilySyncRibbon extends StatefulWidget {
   final bool busy;
   final bool failed;
   final bool ready;
-  final String? busyLabel, readyLabel, failureLabel;
+  final String? busyLabel, readyLabel, failureLabel, shortFailureLabel;
   final IconData failureIcon, syncIcon;
   final bool compact;
 
@@ -76,7 +77,7 @@ class _FamilySyncRibbonState extends State<FamilySyncRibbon>
         ? widget.readyLabel ?? context.lang.familySyncUpdated
         : context.lang.familyPlanWaitingForChild;
     final shortText = widget.failed
-        ? context.lang.mealDecisionContextNoSync
+        ? widget.shortFailureLabel ?? context.lang.mealDecisionContextNoSync
         : widget.busy
         ? context.lang.dashboardSyncBusy
         : widget.ready

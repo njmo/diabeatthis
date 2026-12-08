@@ -113,6 +113,7 @@ class FamilyChatBackground {
     this.firestoreReads,
     this.firestoreWriter,
     this.requestDatabase,
+    this.deviceAdmission,
   });
   static final _unreadChanges = StreamController<String>.broadcast();
 
@@ -128,6 +129,7 @@ class FamilyChatBackground {
   final FirestoreFamilyChatWriter? firestoreWriter;
   final FamilyRequestDatabase? requestDatabase;
   final String? Function() currentUid;
+  final Future<bool> Function(String uid)? deviceAdmission;
   final FamilyChatPushPresenter presenter;
   bool _id(Object? value) =>
       value is String && RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(value);
@@ -169,7 +171,9 @@ class FamilyChatBackground {
       return null;
     }
     final uid = data['uid'] as String;
-    if (currentUid() != uid) return null;
+    if (currentUid() != uid ||
+        (deviceAdmission != null && !await deviceAdmission!(uid)))
+      return null;
     final guard = await db.activeChat();
     final scope = jsonEncode([uid, data['familyId'], data['epoch']]);
     if (guard['enabled'] != true ||
@@ -367,6 +371,7 @@ class FamilyChatBackground {
     final uid = guard['uid'] as String;
     final id = view.message['id'] as String;
     if (currentUid() != uid ||
+        (deviceAdmission != null && !await deviceAdmission!(uid)) ||
         view.message['senderUid'] == uid ||
         view.message['participants']?[uid] != view.config['epoch'] ||
         view.message['receipts']?[uid] == null ||
@@ -474,7 +479,8 @@ class FamilyChatBackground {
           !await allowed()) {
         return false;
       }
-      final writer = firestoreWriter ?? FirestoreFamilyChatWriter(sdk.firestore);
+      final writer =
+          firestoreWriter ?? FirestoreFamilyChatWriter(sdk.firestore);
       final family = config['familyId'] as String;
       final childUid = FirestoreFamilyChatWriter.childUid(config);
       final conversation = familyChatConversationId(
@@ -582,6 +588,8 @@ class FamilyChatBackground {
     required int? historyGeneration,
   }) async {
     if (currentUid() != uid) return false;
+    if (deviceAdmission != null && !await deviceAdmission!(uid)) return false;
+    if (currentUid() != uid) return false;
     if (await db.fence.accountRevocation(uid) != null) return false;
     if (currentUid() != uid) return false;
     // Captured guard (and durable history when captured) is verified under
@@ -602,6 +610,7 @@ class FamilyChatBackground {
   ) async {
     final uid = payload['uid'] as String, scope = payload['scope'] as String;
     if (currentUid() != uid ||
+        (deviceAdmission != null && !await deviceAdmission!(uid)) ||
         !_id(payload['messageId']) ||
         !_id(payload['target'])) {
       return null;

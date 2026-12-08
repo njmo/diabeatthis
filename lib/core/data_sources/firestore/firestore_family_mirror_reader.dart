@@ -46,6 +46,23 @@ class FirestoreFamilyMirrorReader {
     final result = <String, ({int records, int pending})>{};
     for (final kind in kinds) {
       checkScope();
+      if (kind == 'stressEvents') {
+        try {
+          final stress = await firestore
+              .doc('families/$familyId/mirror/stressConsent')
+              .get(_server);
+          if (stress.metadata.isFromCache ||
+              stress.metadata.hasPendingWrites ||
+              stress.data()?['ownerUid'] != owner ||
+              stress.data()?['sourceId'] != source ||
+              stress.data()?['consentRevision'] != consent ||
+              stress.data()?['enabled'] != true)
+            continue;
+        } on FirebaseException catch (error) {
+          if (error.code == 'permission-denied') continue;
+          rethrow;
+        }
+      }
       final base = familyEntries(firestore, familyId, kind)
           .where('kind', isEqualTo: kind)
           .where('sourceId', isEqualTo: source)
@@ -53,17 +70,30 @@ class FirestoreFamilyMirrorReader {
           .where('deleted', isEqualTo: false)
           .orderBy(FieldPath.documentId)
           .limit(pageSize);
-      var total = (await base.count().get()).count ?? 0;
-      if (total == pageSize) {
-        total = 0;
-        var next = base;
-        while (true) {
-          checkScope();
-          final page = await next.get(_server);
-          total += page.size;
-          if (page.size < pageSize) break;
-          next = base.startAfterDocument(page.docs.last);
+      int total;
+      try {
+        total = (await base.count().get()).count ?? 0;
+        // Do not fetch private stress payloads merely to count them.
+        if (total == pageSize && kind != 'stressEvents') {
+          total = 0;
+          var next = base;
+          while (true) {
+            checkScope();
+            final page = await next.get(_server);
+            total += page.size;
+            if (page.size < pageSize) break;
+            next = base.startAfterDocument(page.docs.last);
+          }
         }
+      } on FirebaseException catch (error) {
+        if (error.code == 'permission-denied' &&
+            [
+              'stressEvents',
+              'mealWizardLinks',
+              'mealAdvisorResults',
+            ].contains(kind))
+          continue;
+        rethrow;
       }
       result[kind] = (records: total, pending: 0);
     }
@@ -75,6 +105,25 @@ class FirestoreFamilyMirrorReader {
         latestGrant?['enabled'] != true ||
         latestGrant?['consentRevision'] != consent) {
       return {};
+    }
+    if (result.containsKey('stressEvents')) {
+      try {
+        final category = await firestore
+            .doc('families/$familyId/mirror/stressConsent')
+            .get(_server);
+        checkScope();
+        if (category.metadata.isFromCache ||
+            category.metadata.hasPendingWrites ||
+            category.data()?['ownerUid'] != owner ||
+            category.data()?['sourceId'] != source ||
+            category.data()?['consentRevision'] != consent ||
+            category.data()?['enabled'] != true) {
+          result.remove('stressEvents');
+        }
+      } on FirebaseException catch (error) {
+        if (error.code != 'permission-denied') rethrow;
+        result.remove('stressEvents');
+      }
     }
     return result;
   }
@@ -394,6 +443,14 @@ class _MirrorRecords {
     return rows;
   }
 
+  Future<void> _optionalHistory(Future<Object?> Function() read) async {
+    try {
+      await read();
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied') rethrow;
+    }
+  }
+
   Future<void> meal(int id, bool context) async {
     final meal = await readOne('meals', id);
     if (meal == null) throw StateError('Meal unavailable');
@@ -402,6 +459,12 @@ class _MirrorRecords {
       addMealRows('mealSnapshots', id),
       addMealRows('mealHistory', id),
     ]);
+    if (!context) {
+      await Future.wait([
+        _optionalHistory(() => addMealRows('mealWizardLinks', id)),
+        _optionalHistory(() => readOne('mealAdvisorResults', id)),
+      ]);
+    }
     final mealPayload = meal['payload'] as Map;
     final items = parts[0];
     final snapshots = parts[1].map((row) => row['payload'] as Map);

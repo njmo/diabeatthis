@@ -159,7 +159,8 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
             current?.ownerUid == scope.ownerUid &&
             current?.sourceId == scope.sourceId &&
             current?.familyId == scope.familyId &&
-            current?.consentRevision == scope.consentRevision;
+            current?.consentRevision == scope.consentRevision &&
+            current?.deviceLease == scope.deviceLease;
       }
 
       final receive = _receiveOperations;
@@ -224,7 +225,8 @@ final class TypedFamilyMirrorUiRuntime implements MirrorPublication {
     if (previous?.ownerUid == scope.ownerUid &&
         previous?.sourceId == scope.sourceId &&
         previous?.familyId == scope.familyId &&
-        previous?.consentRevision == scope.consentRevision) {
+        previous?.consentRevision == scope.consentRevision &&
+        previous?.deviceLease == scope.deviceLease) {
       return;
     }
     _stopWatchingOperations();

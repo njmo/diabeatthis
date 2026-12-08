@@ -1,12 +1,13 @@
+import '../../../core/firebase/local_family_firebase.dart';
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/data/provider/initial_configuration_provider.dart';
 import '../../../core/data/provider/shared_prefs_provider.dart';
@@ -18,6 +19,7 @@ import '../../../features/family_chat/data/firestore_family_push_devices.dart';
 import '../../app_mode/application_device_mode.dart';
 import '../../auth/google_authentication_providers.dart';
 import '../../family/family_providers.dart';
+import '../../family_sync/active_child_device_guard.dart';
 import '../../notifications/firebase_background_handler.dart';
 import '../meal_decision_eligibility.dart';
 import '../meal_decision_preferences_provider.dart';
@@ -25,9 +27,11 @@ import '../remote/meal_decision_remote_controller.dart';
 import 'meal_decision_notification_eligibility.dart';
 import 'meal_decision_push.dart';
 import 'notification_token_serial_queue.dart';
+import 'pending_meal_decision_pushes.dart';
 
 final mealDecisionNotificationsProvider = Provider<void>((ref) {
-  if (kIsWeb ||
+  if (localFamilyFirebaseEnabled ||
+      kIsWeb ||
       !{
         TargetPlatform.android,
         TargetPlatform.iOS,
@@ -67,6 +71,60 @@ final mealDecisionNotificationsProvider = Provider<void>((ref) {
   final runtime = MealDecisionNotificationsRuntime(
     enabled,
     revoke: revoke,
+    deviceAdmission: mode == ApplicationDeviceMode.patient
+        ? ref.watch(familyDeviceAdmissionStatusProvider)
+        : null,
+    verifyPendingChildRequest: mode == ApplicationDeviceMode.patient
+        ? (requestId) async {
+            String? currentUid() =>
+                ref.mounted ? FirebaseAuth.instance.currentUser?.uid : null;
+            const denied = FamilyDeviceAdmissionState.denied;
+            const unavailable = FamilyDeviceAdmissionState.unavailable;
+            if (currentUid() != uid) return denied;
+            try {
+              final scope = await FirestoreFamilyChatReads(
+                firestore,
+                currentUid,
+              ).fetchSettings(uid).timeout(const Duration(seconds: 5));
+              final family = scope['familyId'];
+              final epoch = scope['epoch'];
+              if (currentUid() != uid ||
+                  family is! String ||
+                  family.isEmpty ||
+                  family.contains('/') ||
+                  epoch is! String) {
+                return denied;
+              }
+              final snapshot = await firestore
+                  .doc('families/$family/requests/$requestId')
+                  .get(const GetOptions(source: Source.server))
+                  .timeout(const Duration(seconds: 4));
+              if (currentUid() != uid) return denied;
+              if (snapshot.metadata.isFromCache ||
+                  snapshot.metadata.hasPendingWrites)
+                return unavailable;
+              final data = snapshot.data();
+              final expiresAt = data?['expiresAt'];
+              if (data?['senderUid'] != uid ||
+                  data?['senderEpoch'] != epoch ||
+                  data?['type'] != 'mealDecision' ||
+                  data?['status'] != 'answered' ||
+                  expiresAt is! Timestamp ||
+                  !expiresAt.toDate().isAfter(DateTime.now())) {
+                return denied;
+              }
+              return FamilyDeviceAdmissionState.admitted;
+            } on FirebaseException catch (error) {
+              return currentUid() != uid ||
+                      error.code == 'permission-denied' ||
+                      error.code == 'unauthenticated'
+                  ? denied
+                  : unavailable;
+            } catch (_) {
+              return currentUid() != uid ? denied : unavailable;
+            }
+          }
+        : null,
     registerSdk: (uid, token, active) async {
       String? currentUid() =>
           ref.mounted ? FirebaseAuth.instance.currentUser?.uid : null;
@@ -121,6 +179,11 @@ final mealDecisionNotificationsProvider = Provider<void>((ref) {
       }
     },
   );
+  if (mode == ApplicationDeviceMode.patient && configured) {
+    ref.listen(familyDeviceAdmissionChangesProvider(uid), (_, next) {
+      if (next.hasValue) runtime.scheduleRegistration();
+    });
+  }
   ref.onDispose(runtime.dispose);
   runtime.start();
 });
@@ -129,6 +192,8 @@ class MealDecisionNotificationsRuntime {
   MealDecisionNotificationsRuntime(
     this.enabled, {
     this.revoke = true,
+    this.deviceAdmission,
+    this.verifyPendingChildRequest,
     this.shouldShowForegroundPush,
     this.afterForegroundPush,
     required this.registerSdk,
@@ -137,6 +202,9 @@ class MealDecisionNotificationsRuntime {
   final bool Function(String requestId)? shouldShowForegroundPush;
   final bool enabled;
   final bool revoke;
+  final FamilyDeviceAdmissionCheck? deviceAdmission;
+  final Future<FamilyDeviceAdmissionState> Function(String requestId)?
+  verifyPendingChildRequest;
   final Future<void> Function(String uid, String? token, bool enabled)
   registerSdk;
   static final NotificationTokenSerialQueue tokenQueue =
@@ -145,10 +213,31 @@ class MealDecisionNotificationsRuntime {
   StreamSubscription<String>? tokenSubscription;
   StreamSubscription<RemoteMessage>? messageSubscription;
   Timer? retry;
+  Timer? _deferredRetry;
+  bool _deferredRunning = false;
+  int _deferredFailures = 0;
+  final _registrationGate = FamilyPushRegistrationGate();
+  AppLifecycleListener? registrationLifecycle;
+  int retryFailures = 0;
   bool disposed = false;
   int generation = 0;
 
   void start() {
+    if (localFamilyFirebaseEnabled) return;
+    registrationLifecycle = AppLifecycleListener(
+      onResume: () {
+        if (disposed || !enabled && !revoke) return;
+        final force = retry != null;
+        retry?.cancel();
+        retry = null;
+        retryFailures = 0;
+        scheduleRegistration(force: force);
+        _deferredRetry?.cancel();
+        _deferredRetry = null;
+        _deferredFailures = 0;
+        unawaited(_recoverDeferred());
+      },
+    );
     if (!enabled) {
       scheduleRegistration();
       return;
@@ -159,7 +248,17 @@ class MealDecisionNotificationsRuntime {
         final id = message.data['requestId'];
         if (defaultTargetPlatform == TargetPlatform.android &&
             (id is! String || shouldShowForegroundPush?.call(id) != false)) {
-          await showMealDecisionPush(message);
+          await showMealDecisionPush(message, deviceAdmission: deviceAdmission);
+          final uid = FirebaseAuth.instance.currentUser?.uid;
+          if (uid != null && deviceAdmission != null) {
+            try {
+              if ((await PendingMealDecisionPushes().pending(uid)).isNotEmpty) {
+                _scheduleDeferredRetry();
+              }
+            } catch (_) {
+              // Optional recovery metadata must not prevent inbox refresh.
+            }
+          }
         }
         if (id is String) await afterForegroundPush?.call(id);
       }());
@@ -173,9 +272,21 @@ class MealDecisionNotificationsRuntime {
     });
   }
 
-  void scheduleRegistration() {
+  String _registrationIntent(String uid) => '$uid:$enabled:$revoke';
+
+  void scheduleRegistration({bool force = true}) {
     final expectedGeneration = generation;
     final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (disposed ||
+        uid == null ||
+        !enabled && !revoke ||
+        !_registrationGate.shouldCheck(
+          _registrationIntent(uid),
+          force: force,
+          desired: enabled,
+          localReady: true,
+        ))
+      return;
     unawaited(
       tokenQueue
           .run(
@@ -187,15 +298,17 @@ class MealDecisionNotificationsRuntime {
                   FirebaseAuth.instance.currentUser?.uid != uid) {
                 return;
               }
-              await register(uid, expectedGeneration);
+              if (_registrationGate.shouldCheck(
+                _registrationIntent(uid),
+                force: force,
+                desired: enabled,
+                localReady: true,
+              )) {
+                await register(uid, expectedGeneration);
+              }
             },
           )
-          .catchError((Object _) {
-            if (!disposed) {
-              retry?.cancel();
-              retry = Timer(const Duration(seconds: 30), scheduleRegistration);
-            }
-          }),
+          .catchError((Object _) => scheduleRetry()),
     );
   }
 
@@ -204,15 +317,39 @@ class MealDecisionNotificationsRuntime {
     if (!enabled && !revoke) return;
     try {
       final messaging = FirebaseMessaging.instance;
-      final storage = SharedPreferencesAsync();
-      await MealDecisionNotificationEligibility().set(uid, enabled);
+      var active = enabled;
+      if (active && deviceAdmission != null) {
+        // An unavailable server is not a confirmed revocation. Keep the
+        // previous eligibility; incoming child pushes independently require
+        // fresh admission before presentation. Retry registration unchanged.
+        active = await resolveFamilyPushAdmission(() => deviceAdmission!(uid));
+      }
+      if (disposed ||
+          generation != expectedGeneration ||
+          FirebaseAuth.instance.currentUser?.uid != uid)
+        return;
+      await MealDecisionNotificationEligibility().set(uid, active);
       if (disposed ||
           generation != expectedGeneration ||
           FirebaseAuth.instance.currentUser?.uid != uid) {
         return;
       }
-      final key = 'meal_decision_registered_token:$uid';
-      if (enabled && defaultTargetPlatform == TargetPlatform.iOS) {
+      final pending = PendingMealDecisionPushes();
+      bool isCurrent() =>
+          !disposed &&
+          generation == expectedGeneration &&
+          FirebaseAuth.instance.currentUser?.uid == uid;
+      try {
+        if (!isCurrent()) return;
+        await pending.retainAccount(uid);
+        if (!active) await pending.clearPending(uid);
+      } catch (_) {
+        // Optional notification metadata must not invalidate registration.
+      }
+      if (!isCurrent()) return;
+      // Recovery uses its own bounded retry, never re-registers a token.
+      if (active) unawaited(_recoverDeferred());
+      if (active && defaultTargetPlatform == TargetPlatform.iOS) {
         final settings = await messaging.getNotificationSettings();
         final permission =
             settings.authorizationStatus == AuthorizationStatus.notDetermined
@@ -225,13 +362,13 @@ class MealDecisionNotificationsRuntime {
           throw StateError('APNs token is still unavailable');
         }
       }
-      if (enabled) {
+      if (active) {
         await FamilyPushTokenRetirement.retry(
           messaging.deleteToken,
         ).timeout(const Duration(seconds: 4));
       }
-      final token = enabled ? await messaging.getToken() : null;
-      if (enabled && token == null) {
+      final token = active ? await messaging.getToken() : null;
+      if (active && token == null) {
         throw StateError('Notification token unavailable');
       }
       if (disposed ||
@@ -239,25 +376,89 @@ class MealDecisionNotificationsRuntime {
           FirebaseAuth.instance.currentUser?.uid != uid) {
         return;
       }
-      await registerSdk(uid, token, enabled);
+      await registerSdk(uid, token, active);
       if (disposed ||
           generation != expectedGeneration ||
           FirebaseAuth.instance.currentUser?.uid != uid) {
         return;
       }
-      await storage.remove(key);
+      _registrationGate.complete(_registrationIntent(uid));
       retry?.cancel();
+      retry = null;
+      retryFailures = 0;
     } catch (_) {
-      if (!disposed) {
-        retry?.cancel();
-        retry = Timer(const Duration(seconds: 30), scheduleRegistration);
+      scheduleRetry();
+    }
+  }
+
+  Future<void> _recoverDeferred() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final expectedGeneration = generation;
+    final check = deviceAdmission;
+    final verify = verifyPendingChildRequest;
+    bool isCurrent() =>
+        !disposed &&
+        generation == expectedGeneration &&
+        FirebaseAuth.instance.currentUser?.uid == uid;
+    if (uid == null ||
+        !enabled ||
+        check == null ||
+        verify == null ||
+        defaultTargetPlatform != TargetPlatform.android ||
+        _deferredRunning ||
+        !isCurrent())
+      return;
+    _deferredRunning = true;
+    var needsRetry = false;
+    try {
+      final pending = PendingMealDecisionPushes();
+      for (final requestId in await pending.pending(uid)) {
+        if (!isCurrent()) return;
+        if (await retryPendingChildMealDecisionPush(
+          uid: uid,
+          requestId: requestId,
+          deviceAdmission: check,
+          verifyRequest: verify,
+          isCurrent: isCurrent,
+        )) {
+          needsRetry = true;
+          break;
+        }
+      }
+    } catch (_) {
+      needsRetry = true;
+    } finally {
+      _deferredRunning = false;
+      if (isCurrent() && needsRetry) {
+        _scheduleDeferredRetry();
+      } else if (!needsRetry) {
+        _deferredFailures = 0;
       }
     }
   }
 
+  void _scheduleDeferredRetry() {
+    if (disposed || _deferredRetry != null || _deferredFailures >= 4) return;
+    _deferredRetry = Timer(const Duration(seconds: 30), () {
+      _deferredRetry = null;
+      _deferredFailures++;
+      unawaited(_recoverDeferred());
+    });
+  }
+
+  void scheduleRetry() {
+    if (disposed || retry != null) return;
+    retry = Timer(familyPushRetryDelay(++retryFailures), () {
+      retry = null;
+      scheduleRegistration();
+    });
+  }
+
   void dispose() {
     disposed = true;
+    registrationLifecycle?.dispose();
     retry?.cancel();
+    _deferredRetry?.cancel();
     unawaited(authSubscription?.cancel());
     unawaited(tokenSubscription?.cancel());
     unawaited(messageSubscription?.cancel());

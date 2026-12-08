@@ -1,3 +1,4 @@
+import '../../../core/firebase/local_family_firebase.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -15,6 +16,7 @@ import '../../../common/app_mode/application_device_mode.dart';
 import '../../../common/app_mode/application_permissions.dart';
 import '../../../common/auth/google_authentication_providers.dart';
 import '../../../common/family/family_providers.dart';
+import '../../../common/family_sync/active_child_device_guard.dart';
 import '../../../common/family/presentation/family_management_page.dart';
 import '../../../common/l10n/language.dart';
 import '../../../common/meal_advisor/notifications/meal_decision_notification_intent.dart';
@@ -98,7 +100,9 @@ FamilyChatTreatmentSheetPresentation familyChatTreatmentSheetPresentation({
 }
 
 final familyChatNotificationsProvider = Provider<void>((ref) {
-  if (!supportsFamilyChat || Firebase.apps.isEmpty) {
+  if (localFamilyFirebaseEnabled ||
+      !supportsFamilyChat ||
+      Firebase.apps.isEmpty) {
     return;
   }
   if (ref.watch(initialConfigurationDoneProvider).asData?.value != true) return;
@@ -115,13 +119,18 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
     () => FirebaseAuth.instance.currentUser?.uid,
   );
   final presenter = ref.watch(familyChatUiPresenterProvider);
-  var disposed = false, running = false, again = false;
+  final deviceAdmission = ref.watch(familyDeviceAdmissionProvider);
+  final checkDevice = ref.watch(familyDeviceAdmissionStatusProvider);
+  var disposed = false, running = false, again = false, forceAgain = false;
   String? lastKey;
+  final registrationGate = FamilyPushRegistrationGate();
+  var retryFailures = 0;
   Timer? retry;
   Future<void> register({bool force = false}) async {
-    if (disposed) return;
+    if (disposed || (!force && retry != null)) return;
     if (running) {
       again = true;
+      forceAgain = forceAgain || force;
       return;
     }
     running = true;
@@ -136,15 +145,43 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
       }
       final session = runtime.session;
       final registrationScope = session?.scope;
-      if (wantsEnabled() && session?.enabled != true) return;
+      final desired = wantsEnabled();
       final guard = await runtime.db.activeChat();
-      final enabled =
-          wantsEnabled() &&
+      final localReady =
+          desired &&
+          session?.enabled == true &&
           registrationScope != null &&
           guard['enabled'] == true &&
           guard['uid'] == uid &&
           guard['scope'] == registrationScope;
-      if (wantsEnabled() && !enabled) return;
+      final intentKey = jsonEncode([
+        uid,
+        desired,
+        registrationScope,
+        localReady,
+      ]);
+      // Chat-message changes do not warrant a new remote admission check.
+      // The shared admission-change stream explicitly forces revalidation.
+      if (!registrationGate.shouldCheck(
+        intentKey,
+        force: force,
+        desired: desired,
+        localReady: localReady,
+      ))
+        return;
+      var enabled = localReady;
+      if (desired) {
+        phase = 'device admission';
+        final admitted = await resolveFamilyPushAdmission(
+          () => checkDevice(uid),
+        );
+        if (disposed || FirebaseAuth.instance.currentUser?.uid != uid) return;
+        if (!admitted) {
+          enabled = false; // Revoke this installation, not the whole account.
+        } else if (!localReady) {
+          return;
+        }
+      }
       final messaging = FirebaseMessaging.instance;
       phase = 'notification permission';
       if (isCaregiverOnlyPlatform && enabled) {
@@ -175,7 +212,10 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
         return;
       }
       final key = jsonEncode([uid, enabled, registrationScope, token]);
-      if (!force && key == lastKey) return;
+      if (!force && key == lastKey) {
+        registrationGate.complete(intentKey);
+        return;
+      }
       final sequence = await runtime.db.fence.nextRegistration();
       if (disposed || FirebaseAuth.instance.currentUser?.uid != uid) return;
       bool hasCurrentScope() =>
@@ -185,7 +225,7 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
           wantsEnabled();
       if (enabled && !hasCurrentScope()) return;
       phase = 'device registration';
-      final scope = enabled ? jsonDecode(registrationScope) as List : null;
+      final scope = enabled ? jsonDecode(registrationScope!) as List : null;
       await sdkDevices.setRegistration(
         channel: FamilyPushChannel.chat,
         uid: uid,
@@ -199,7 +239,10 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
       );
       if (!disposed && FirebaseAuth.instance.currentUser?.uid == uid) {
         lastKey = key;
+        registrationGate.complete(intentKey);
         retry?.cancel();
+        retry = null;
+        retryFailures = 0;
       }
     } catch (error) {
       final failure = error is FirebaseException
@@ -208,7 +251,8 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
       Log.w('FamilyChatPush', 'Registration failed at $phase ($failure)');
       if (!disposed) {
         retry?.cancel();
-        retry = Timer(const Duration(seconds: 30), () {
+        retry = Timer(familyPushRetryDelay(++retryFailures), () {
+          retry = null;
           unawaited(register(force: true));
         });
       }
@@ -216,7 +260,9 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
       running = false;
       if (again && !disposed) {
         again = false;
-        unawaited(register());
+        final forced = forceAgain;
+        forceAgain = false;
+        unawaited(register(force: forced));
       }
     }
   }
@@ -227,9 +273,21 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
 
   runtime.addListener(changed);
   settings?.addListener(changed);
-  final appleLifecycle = isCaregiverOnlyPlatform
-      ? AppLifecycleListener(onResume: changed)
-      : null;
+  ref.listen(familyDeviceAdmissionChangesProvider(uid), (_, next) {
+    if (next.hasValue && !disposed) unawaited(register(force: true));
+  });
+  final registrationLifecycle = AppLifecycleListener(
+    onResume: () {
+      if (retry != null) {
+        retry?.cancel();
+        retry = null;
+        retryFailures = 0;
+        unawaited(register(force: true));
+      } else if (isCaregiverOnlyPlatform) {
+        unawaited(register(force: true));
+      }
+    },
+  );
   if (!isCaregiverOnlyPlatform) {
     FirebaseMessaging.onBackgroundMessage(familyFirebaseBackgroundHandler);
   }
@@ -243,6 +301,7 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
       try {
         if (message.data['conversationId'] is String &&
             !message.data.containsKey('messageId')) {
+          if (!await deviceAdmission(uid)) return;
           final session = runtime.session;
           if (!disposed &&
               session != null &&
@@ -263,6 +322,7 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
           currentUid: () =>
               disposed ? null : FirebaseAuth.instance.currentUser?.uid,
           presenter: presenter,
+          deviceAdmission: deviceAdmission,
           firestoreReceipts: FirestoreFamilyChatReceipts(
             firestore,
             () => disposed ? null : FirebaseAuth.instance.currentUser?.uid,
@@ -295,7 +355,7 @@ final familyChatNotificationsProvider = Provider<void>((ref) {
   ref.onDispose(() {
     disposed = true;
     retry?.cancel();
-    appleLifecycle?.dispose();
+    registrationLifecycle.dispose();
     runtime.removeListener(changed);
     settings?.removeListener(changed);
     unawaited(tokens.cancel());
@@ -953,7 +1013,8 @@ class _FamilyChatNotificationRuntimeState
 
   @override
   Widget build(BuildContext context) {
-    if (supportsFamilyChat &&
+    if (!localFamilyFirebaseEnabled &&
+        supportsFamilyChat &&
         Firebase.apps.isNotEmpty &&
         _remoteOpens == null) {
       _remoteOpens = FirebaseMessaging.onMessageOpenedApp.listen(

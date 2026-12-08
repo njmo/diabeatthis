@@ -7,6 +7,7 @@ import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart
 import 'package:diabeatthis/features/family_chat/application/controllers/family_chat_session.dart';
 import 'package:diabeatthis/features/family_chat/data/family_chat_database.dart';
 import 'package:diabeatthis/features/family_chat/data/firestore_family_chat_reads.dart';
+import 'package:diabeatthis/features/family_chat/data/firestore_family_push_devices.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -204,7 +205,11 @@ class _MemorySnapshot<T extends Object?> extends Fake
     this.value, {
     this.id = '',
     this.hasPendingWrites = false,
+    this.documentReference,
   });
+  final DocumentReference<T>? documentReference;
+  @override
+  DocumentReference<T> get reference => documentReference!;
   final T? value;
   @override
   final String id;
@@ -250,8 +255,16 @@ class _MemoryTransaction extends Fake implements Transaction {
   @override
   Future<DocumentSnapshot<T>> get<T extends Object?>(
     DocumentReference<T> documentReference,
-  ) async =>
-      _MemorySnapshot<T>(firestore.documents[documentReference.path] as T?);
+  ) async => _MemorySnapshot<T>(
+    firestore.documents[documentReference.path] as T?,
+    documentReference: documentReference,
+  );
+
+  @override
+  Transaction delete(DocumentReference documentReference) {
+    firestore.documents.remove(documentReference.path);
+    return this;
+  }
 
   @override
   Transaction update(
@@ -453,12 +466,52 @@ class _PersistenceReads extends Fake implements FirestoreFamilyChatReads {
 }
 
 void main() {
+  test(
+    'push slot cleanup preserves the current installation and other accounts',
+    () async {
+      final firestore = _MemoryFirestore();
+      addTearDown(firestore.changes.close);
+      final keep = List.filled(43, 'A').join();
+      final other = List.filled(43, 'B').join();
+      firestore.documents['familyPushDevices/account/slots/0'] = {
+        'installationId': keep,
+      };
+      firestore.documents['familyPushDevices/account/slots/1'] = {
+        'installationId': other,
+      };
+      firestore.documents['familyPushDevices/other-account/slots/0'] = {
+        'installationId': other,
+      };
+      var uid = 'account';
+      final slots = FirestoreFamilyPushDevices(firestore, () => uid);
+      await slots.revokeOtherInstallations('account', keep);
+      expect(
+        firestore.documents.keys,
+        unorderedEquals([
+          'familyPushDevices/account/slots/0',
+          'familyPushDevices/other-account/slots/0',
+        ]),
+      );
+      firestore.documents['familyPushDevices/account/slots/2'] = {
+        'installationId': other,
+      };
+      uid = 'other-account';
+      await expectLater(
+        slots.revokeOtherInstallations('account', keep),
+        throwsStateError,
+      );
+      expect(
+        firestore.documents['familyPushDevices/account/slots/2'],
+        isNotNull,
+      );
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test('message states exclude snapshots with pending local writes', () async {
     final store = _MemoryFirestore();
     const conversationId = 'direct_opaque';
-    final confirmedPath =
-        'families/f/chat/$conversationId/messages/confirmed';
+    final confirmedPath = 'families/f/chat/$conversationId/messages/confirmed';
     final pendingPath = 'families/f/chat/$conversationId/messages/pending';
     Map<String, dynamic> message(String text) => {
       'conversationId': conversationId,
@@ -650,6 +703,15 @@ void main() {
       await session.saveDraft('mom', 'Still typing');
       firestore.offlineWrites = true;
       await session.send('mom', 'Queued by Firestore');
+      // The composer returns after local admission. Fresh remote admission
+      // and SDK handoff can complete asynchronously.
+      for (
+        var attempt = 0;
+        attempt < 100 && firestore.pendingWrites.isEmpty;
+        attempt++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
       expect(firestore.pendingWrites, hasLength(1));
       expect(session.messages('mom'), hasLength(1));
       reads.authUnavailable = true;

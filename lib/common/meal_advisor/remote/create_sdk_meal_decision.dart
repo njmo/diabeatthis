@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import '../../../core/drift/database_impl.dart';
 import '../../../features/family_chat/data/firestore_family_chat_reads.dart';
 import '../../../features/family_request/data/family_decision_sdk_gateway.dart';
 import '../../../features/family_request/domain/family_request.dart';
+import '../notifications/pending_meal_decision_pushes.dart';
 import 'meal_decision_edit_lock.dart';
 import 'meal_decision_mirror_provider.dart';
 
@@ -17,7 +20,9 @@ Future<Map<String, dynamic>?> createSdkMealDecision({
   final requestId = values['requestId'] as String;
   final sourceId = values['sourceId'] as String;
   final lock = MealDecisionEditLock(db);
-  final existing = await gateway.find(uid, requestId);
+  final lookup = await gateway.lookup(uid, requestId);
+  if (!lookup.admitted) return null;
+  final existing = lookup.request;
   if (existing != null) {
     final details = existing.details as MealDecisionRequestDetails;
     if (details.mealId != mealId || details.sourceId != sourceId) {
@@ -54,7 +59,7 @@ Future<Map<String, dynamic>?> createSdkMealDecision({
         familyId: config['familyId'] as String,
         requestId: requestId,
       );
-      return lock.create(
+      final result = await lock.create(
         mealId,
         requestId,
         () async {
@@ -71,6 +76,11 @@ Future<Map<String, dynamic>?> createSdkMealDecision({
           if (confirmed == null) {
             throw const MealDecisionCreationRejected(
               'Meal is not synchronized',
+            );
+          }
+          if (!await gateway.allowsDevice(uid)) {
+            throw const MealDecisionCreationRejected(
+              'Family phone is not active',
             );
           }
           await gateway.database.create(
@@ -122,6 +132,16 @@ Future<Map<String, dynamic>?> createSdkMealDecision({
           return binding != null;
         },
       );
+      // Best effort metadata for notification recovery only; never change
+      // request creation, acceptance, or its returned result.
+      if (gateway.currentUid() == uid && result['requestId'] == requestId) {
+        unawaited(
+          PendingMealDecisionPushes()
+              .recordOrigin(uid, requestId)
+              .catchError((Object _) {}),
+        );
+      }
+      return result;
     }
   }
   return null;
