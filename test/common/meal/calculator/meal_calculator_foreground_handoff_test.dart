@@ -14,6 +14,7 @@ import 'package:diabeatthis/foreground/event/internal/treatment_available_event.
 import 'package:diabeatthis/foreground/event/internal/treatment_event_dispatcher.dart';
 import 'package:diabeatthis/foreground/providers/calculator_submissions_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../foreground/utils/fake_runtime_harness.dart';
@@ -109,11 +110,15 @@ void main() {
       final rows = <List<bool>>[];
       final owner = MealCalculatorRequestController(
         store: store,
-        onEntriesChanged: () => entryChanges.add(
-          recordedMealCalculatorEntries(
+        // The card also refreshes on gram changes; this test follows only
+        // the changes in which meals have an entry.
+        onEntriesChanged: () {
+          final entries = recordedMealCalculatorEntries(
             store.requests.map(MealCalculatorRequest.fromJson),
-          ),
-        ),
+          );
+          final last = entryChanges.isEmpty ? const <int>{} : entryChanges.last;
+          if (!setEquals(entries, last)) entryChanges.add(entries);
+        },
         now: () => now,
         readContext: (_) async => null,
         projectExtendedConfirmation: (_, _, _, _) async {},

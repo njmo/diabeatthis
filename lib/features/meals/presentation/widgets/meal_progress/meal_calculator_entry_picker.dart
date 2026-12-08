@@ -138,9 +138,9 @@ class _EntryTile extends StatelessWidget {
     final number = NumberFormat.decimalPattern(locale)
       ..maximumFractionDigits = 2;
     final enabled = !candidate.linkedElsewhere;
+    // Carbs and time only: the app never shows insulin as a dose to give.
     final amounts = lang.mealLinkCalculatorEntryAmounts(
       number.format(wizard.carbs),
-      number.format(wizard.insulin),
     );
     final time = DateFormat.Hm(locale).format(wizard.createdAt);
     return Opacity(

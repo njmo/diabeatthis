@@ -87,6 +87,8 @@ class MealCalculatorEvidence {
     scheduledExtendedCarbRows = const [];
     expectedExtendedCarbsStartAt = null;
     carbsEntered = false;
+    enteredCarbsTotal = 0;
+    scheduledExtendedCarbsTotal = 0;
     extendedCarbsConfirmed = event.extendedCarbs <= 0;
     extendedCarbsSurplus = false;
     if (event.carbs < 0) {
@@ -127,6 +129,7 @@ class MealCalculatorEvidence {
       0,
       (sum, row) => sum + (row['carbs'] as num),
     );
+    enteredCarbsTotal = enteredCarbs;
     final deliveredCarbs = matching
         .where((row) => row['complete'] == true)
         .fold<num>(0, (sum, row) => sum + (row['carbs'] as num));
@@ -181,6 +184,7 @@ class MealCalculatorEvidence {
           0,
           (sum, row) => sum + (row['carbs'] as num),
         );
+        scheduledExtendedCarbsTotal = scheduledCarbs;
         extendedCarbsConfirmed = meets(scheduledCarbs, event.extendedCarbs);
         extendedCarbsSurplus = scheduledCarbs > event.extendedCarbs + 0.001;
       }
@@ -191,6 +195,11 @@ class MealCalculatorEvidence {
   bool bolusConfirmed = false;
   bool carbsEntered = false;
   bool extendedCarbsConfirmed = false;
+
+  /// Calculator carbs and scheduled eCarbs this request's evidence shows,
+  /// even when they fall short of the request.
+  num enteredCarbsTotal = 0;
+  num scheduledExtendedCarbsTotal = 0;
   bool extendedCarbsSurplus = false;
 
   /// The unambiguous eCarbs entries matching the schedule, even when they do

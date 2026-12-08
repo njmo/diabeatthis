@@ -154,6 +154,114 @@ void main() {
     expect(step.canStartEatingWithoutExtendedCarbs, isTrue);
   });
 
+  group('amounts already entered and still to enter', () {
+    const firstRequest = (
+      carbs: 40,
+      extendedCarbs: 15,
+      enteredCarbs: 0,
+      enteredExtendedCarbs: 0,
+    );
+
+    test('the first request shows its grams while nothing is entered', () {
+      final step = mealNextStep(
+        status: 'waiting-for-bolus',
+        firstRequest: firstRequest,
+      )!;
+
+      expect(step.action, MealNextAction.enterCalculator);
+      expect(step.carbs, 40);
+      expect(step.extendedCarbs, 15);
+      expect(step.enteredCarbs, isNull);
+      expect(step.enteredExtendedCarbs, isNull);
+    });
+
+    test('seen calculator carbs drop the chip instead of turning green', () {
+      // The sum cannot tell which meal owns the entry.
+      for (final entered in [25, 40]) {
+        final step = mealNextStep(
+          status: 'waiting-for-bolus',
+          calculatorEntrySeen: entered == 40,
+          firstRequest: (
+            carbs: 40,
+            extendedCarbs: 15,
+            enteredCarbs: entered,
+            enteredExtendedCarbs: 5,
+          ),
+        )!;
+
+        expect(step.carbs, isNull, reason: '$entered g');
+        expect(step.enteredCarbs, isNull, reason: '$entered g');
+        expect(step.enteredExtendedCarbs, 5, reason: '$entered g');
+        expect(step.extendedCarbs, 10, reason: '$entered g');
+      }
+    });
+
+    test('more grams than asked are capped at the request', () {
+      final step = mealNextStep(
+        status: 'bolused-waiting',
+        waitHeldByExtendedCarbs: true,
+        firstRequest: (
+          carbs: 40,
+          extendedCarbs: 15,
+          enteredCarbs: 40,
+          enteredExtendedCarbs: 20,
+        ),
+      )!;
+
+      expect(step.enteredExtendedCarbs, 15);
+      expect(step.extendedCarbs, isNull);
+    });
+
+    test('a wait held by eCarbs names them and the carbs already in', () {
+      final step = mealNextStep(
+        status: 'bolused-waiting',
+        waitHeldByExtendedCarbs: true,
+        firstRequest: firstRequest,
+      )!;
+
+      expect(step.action, MealNextAction.enterExtendedCarbs);
+      expect(step.extendedCarbs, 15);
+      expect(step.enteredCarbs, 40);
+      expect(step.carbs, isNull);
+    });
+
+    test('a covered request keeps no carbs to show: they are remaining', () {
+      // requestedCarbs is what is still missing, so it drops to zero once
+      // the calculator entry covers it.
+      final step = mealNextStep(
+        status: 'waiting-for-bolus',
+        request: _request(requestedCarbs: 0, awaitingBolus: false),
+      )!;
+
+      expect(step.carbs, isNull);
+      expect(step.enteredCarbs, isNull);
+      expect(step.extendedCarbs, 15);
+    });
+
+    test('confirmed eCarbs of a request show as entered', () {
+      final step = mealNextStep(
+        status: 'waiting-for-bolus',
+        request: _request(extendedCarbsConfirmed: true),
+      )!;
+
+      expect(step.carbs, 12);
+      expect(step.enteredCarbs, isNull);
+      expect(step.enteredExtendedCarbs, 15);
+    });
+
+    test('the first request is ignored once a later request is open', () {
+      final step = mealNextStep(
+        status: 'waiting-for-bolus',
+        request: _request(),
+        firstRequest: firstRequest,
+      )!;
+
+      expect(step.carbs, 12);
+      expect(step.extendedCarbs, 15);
+      expect(step.enteredCarbs, isNull);
+    });
+  });
+
   test('the remaining statuses map to one action', () {
     MealNextAction? action(String status) =>
         mealNextStep(status: status)?.action;

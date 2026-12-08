@@ -1,13 +1,16 @@
 import 'package:clock/clock.dart';
+import 'package:diabeatthis/common/meal/calculator/meal_calculator_entries_provider.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_evidence.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_request.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_controller.dart';
 import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_store.dart';
 import 'package:diabeatthis/common/meal/meal_add_on_bolus_context.dart';
+import 'package:diabeatthis/common/meal/meal_next_step.dart';
 import 'package:diabeatthis/core/notifications/domain/events/aaps_bolus_suggestion_notification.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  _shownInAapsTests();
   final opened = DateTime(2026, 11, 3, 12);
   final wizardAt = opened.add(const Duration(seconds: 10));
   const event = AapsBolusSuggestionNotificationEvent(
@@ -464,5 +467,114 @@ void main() {
     addOnEvidence['extendedCarb']['id'] = 'extended-add-on';
     await controller.observe(addOnEvidence);
     expect(surplus, 0);
+  });
+}
+
+void _shownInAapsTests() {
+  final opened = DateTime(2026, 11, 3, 12);
+  final wizardAt = opened.add(const Duration(seconds: 10));
+  const event = AapsBolusSuggestionNotificationEvent(
+    mealId: 7,
+    carbs: 30,
+    extendedCarbs: 15,
+    extendedCarbsDelayMinutes: 45,
+    extendedCarbsDurationMinutes: 120,
+  );
+  Map<String, dynamic> evidence({num carbs = 30, bool extended = false}) => {
+    'submissions': [
+      {
+        'at': wizardAt.millisecondsSinceEpoch,
+        'carbs': carbs,
+        'valid': true,
+        'complete': true,
+      },
+    ],
+    if (extended)
+      'extendedCarb': {
+        'id': 'extended-1',
+        'at': wizardAt.add(const Duration(minutes: 45)).millisecondsSinceEpoch,
+        'carbs': 15,
+        'duration': const Duration(hours: 2).inMilliseconds,
+        'valid': true,
+      },
+  };
+
+  group('grams the card reads as already in AAPS', () {
+    late MemoryMealCalculatorRequestStore store;
+    late int refreshes;
+
+    MealCalculatorRequestController controller({bool linkSucceeds = true}) {
+      final owner = MealCalculatorRequestController(
+        store: store,
+        publishWindow: (_, _) async {},
+        readContext: (_) async => null,
+        projectExtendedConfirmation: (_, _, _, _) async {},
+        linkExtendedCarbs: (_, _, _, _, _, _) async => linkSucceeds,
+        onEntriesChanged: () => refreshes++,
+        onError: (error, stack) => Error.throwWithStackTrace(error, stack),
+        now: () => opened.add(const Duration(minutes: 1)),
+      );
+      addTearDown(owner.dispose);
+      return owner;
+    }
+
+    Map<int, MealFirstRequestAmounts> amounts() => mealFirstRequestAmounts(
+      store.requests.map(MealCalculatorRequest.fromJson),
+    );
+
+    setUp(() {
+      store = MemoryMealCalculatorRequestStore();
+      refreshes = 0;
+    });
+
+    test('a registered request without entries has nothing in AAPS', () async {
+      await controller().register(event, openedAt: opened);
+
+      expect(amounts()[7], (
+        carbs: 30,
+        extendedCarbs: 15,
+        enteredCarbs: 0,
+        enteredExtendedCarbs: 0,
+      ));
+    });
+
+    test('a partial calculator entry counts only its grams', () async {
+      final owner = controller();
+      await owner.register(event, openedAt: opened);
+      await owner.observe(evidence(carbs: 20));
+
+      expect(amounts()[7]?.enteredCarbs, 20);
+      expect(amounts()[7]?.carbs, 30);
+      // The meal still has no full entry, yet the card must refresh.
+      expect(refreshes, greaterThan(0));
+    });
+
+    test('a fraction of a gram already counts as seen', () async {
+      final owner = controller();
+      await owner.register(event, openedAt: opened);
+      await owner.observe(evidence(carbs: 0.5));
+
+      expect(amounts()[7]?.enteredCarbs, 1);
+    });
+
+    test(
+      'eCarbs the monitor could not link are not in AAPS for the card',
+      () async {
+        final owner = controller(linkSucceeds: false);
+        await owner.register(event, openedAt: opened);
+        await owner.observe(evidence(extended: true));
+
+        expect(amounts()[7]?.enteredCarbs, 30);
+        expect(amounts()[7]?.enteredExtendedCarbs, 0);
+      },
+    );
+
+    test('linked eCarbs count in full', () async {
+      final owner = controller();
+      await owner.register(event, openedAt: opened);
+      await owner.observe(evidence(extended: true));
+
+      expect(amounts()[7]?.enteredExtendedCarbs, 15);
+    });
   });
 }

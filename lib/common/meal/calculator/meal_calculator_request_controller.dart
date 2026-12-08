@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show mapEquals, setEquals;
 
 import '../../../core/notifications/domain/events/aaps_bolus_suggestion_notification.dart';
 import '../meal_add_on_bolus_context.dart';
+import '../meal_next_step.dart';
 import 'meal_calculator_entries_provider.dart';
 import 'meal_calculator_evidence.dart';
 import 'meal_calculator_request.dart';
@@ -48,6 +49,7 @@ class MealCalculatorRequestController {
   final Future<void> Function(int)? onComplete;
   final void Function()? onEntriesChanged;
   Set<int> _savedEntries = const {};
+  Map<int, MealFirstRequestAmounts> _savedAmounts = const {};
   final Future<void> Function(int)? onTreatmentSurplus;
   final Future<List<int>?> Function(int, DateTime, int)? readAcceptedWizards;
   final Future<List<Map<String, dynamic>>> Function(DateTime, DateTime)?
@@ -476,6 +478,7 @@ class MealCalculatorRequestController {
       }
     }
     var complete = request.tracker.update(evidence);
+    var extendedCarbsCounted = true;
     if (id != null &&
         request.event.extendedCarbs > 0 &&
         linkExtendedCarbs != null) {
@@ -508,6 +511,7 @@ class MealCalculatorRequestController {
       if (!linked) {
         // Entries that could not be linked count neither as given nor as
         // given in excess.
+        extendedCarbsCounted = false;
         request.tracker.extendedCarbsSurplus = false;
         if (request.tracker.extendedCarbsConfirmed) {
           request.tracker.extendedCarbsConfirmed = false;
@@ -515,6 +519,13 @@ class MealCalculatorRequestController {
         }
       }
     }
+    request.shownInAaps = (
+      // Up, so even a fraction of a gram reads as an entry already seen.
+      carbs: request.tracker.enteredCarbsTotal.ceil(),
+      extendedCarbs: extendedCarbsCounted
+          ? request.tracker.scheduledExtendedCarbsTotal.floor()
+          : 0,
+    );
     if (id != null && request.tracker.extendedCarbsSurplus) {
       try {
         await onTreatmentSurplus?.call(id);
@@ -556,8 +567,14 @@ class MealCalculatorRequestController {
       _requests.values.map((request) => request.toJson()).toList(),
     );
     final entries = recordedMealCalculatorEntries(_requests.values);
-    if (!_disposed && !setEquals(entries, _savedEntries)) {
+    // The card also shows each first request's grams, so any change to them
+    // refreshes it, not only a change in which meals have an entry.
+    final amounts = mealFirstRequestAmounts(_requests.values);
+    if (!_disposed &&
+        (!setEquals(entries, _savedEntries) ||
+            !mapEquals(amounts, _savedAmounts))) {
       _savedEntries = entries;
+      _savedAmounts = amounts;
       onEntriesChanged?.call();
     }
   }

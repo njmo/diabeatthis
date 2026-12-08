@@ -1,6 +1,15 @@
 import '../../core/domain/model/meal_status_flow.dart';
 import 'meal_add_on_bolus_context.dart';
 
+/// The meal's first calculator request as the monitor last recorded it: the
+/// grams it asked for and how many of them AAPS already shows.
+typedef MealFirstRequestAmounts = ({
+  int carbs,
+  int extendedCarbs,
+  int enteredCarbs,
+  int enteredExtendedCarbs,
+});
+
 /// The one thing the child is asked to do next for an active meal.
 enum MealNextAction {
   /// The first request, before eating: its amounts live in the monitor.
@@ -30,6 +39,8 @@ class MealNextStep {
     this.action, {
     this.carbs,
     this.extendedCarbs,
+    this.enteredCarbs,
+    this.enteredExtendedCarbs,
     this.bolusPending = false,
     this.extendedCarbsPending = false,
     this.canContinueWithoutLink = false,
@@ -44,6 +55,11 @@ class MealNextStep {
 
   /// eCarbs grams still to enter, when the open request names them.
   final int? extendedCarbs;
+
+  /// Grams of the same request that AAPS already shows, so the card can mark
+  /// them done next to the ones still missing.
+  final int? enteredCarbs;
+  final int? enteredExtendedCarbs;
   final bool bolusPending;
   final bool extendedCarbsPending;
 
@@ -72,13 +88,15 @@ class MealNextStep {
 /// [waitingForExtraBolus] says an additional serving waits for its bolus;
 /// [calculatorEntrySeen] that AAPS has a calculator entry for the meal that
 /// is not linked yet; [waitHeldByExtendedCarbs] that the wait before eating
-/// is held until the first request's eCarbs appear.
+/// is held until the first request's eCarbs appear; [firstRequest] gives the
+/// first request's grams, used only while no later request is open.
 MealNextStep? mealNextStep({
   required String status,
   MealAddOnBolusContext? request,
   bool waitingForExtraBolus = false,
   bool calculatorEntrySeen = false,
   bool waitHeldByExtendedCarbs = false,
+  MealFirstRequestAmounts? firstRequest,
 }) {
   if (status == 'waiting-for-bolus' ||
       (status == 'eating-extra' && waitingForExtraBolus)) {
@@ -86,16 +104,27 @@ MealNextStep? mealNextStep({
       status: status,
       request: request,
       calculatorEntrySeen: calculatorEntrySeen,
+      firstRequest: firstRequest,
     );
   }
   if (status == 'bolused-waiting') {
-    return waitHeldByExtendedCarbs
-        ? const MealNextStep(
-            MealNextAction.enterExtendedCarbs,
-            extendedCarbsPending: true,
-            canStartEatingWithoutExtendedCarbs: true,
-          )
-        : const MealNextStep(MealNextAction.startEating);
+    if (!waitHeldByExtendedCarbs) {
+      return const MealNextStep(MealNextAction.startEating);
+    }
+    final extendedCarbs = _split(
+      firstRequest?.extendedCarbs,
+      firstRequest?.enteredExtendedCarbs,
+    );
+    // The monitor accepted this meal's bolus (the status says so, as does the
+    // done bolus step), so its requested carbs count as in AAPS.
+    return MealNextStep(
+      MealNextAction.enterExtendedCarbs,
+      extendedCarbs: extendedCarbs.missing,
+      enteredExtendedCarbs: extendedCarbs.entered,
+      enteredCarbs: _positive(firstRequest?.carbs),
+      extendedCarbsPending: true,
+      canStartEatingWithoutExtendedCarbs: true,
+    );
   }
   if (mealStatusesStartingEating.contains(status) || status == 'eating-extra') {
     return const MealNextStep(MealNextAction.finishEating);
@@ -110,18 +139,44 @@ MealNextStep? mealNextStep({
   };
 }
 
+int? _positive(int? grams) => grams != null && grams > 0 ? grams : null;
+
+({int? entered, int? missing}) _split(int? requested, int? entered) {
+  final total = requested ?? 0;
+  final done = (entered ?? 0).clamp(0, total);
+  return (entered: _positive(done), missing: _positive(total - done));
+}
+
 MealNextStep _requestStep({
   required String status,
   required MealAddOnBolusContext? request,
   required bool calculatorEntrySeen,
+  required MealFirstRequestAmounts? firstRequest,
 }) {
   final waitingForBolus = status == 'waiting-for-bolus';
   // Only the first request has no saved amounts the seen entry could miss.
   if (request == null) {
+    // Calculator carbs are summed without knowing which meal owns the entry,
+    // so they are never shown as done here: once any are seen the step asks
+    // to confirm the entry instead, and the chip goes rather than invite a
+    // second entry. Done carbs show once the monitor accepts the bolus.
+    final carbs = (firstRequest?.enteredCarbs ?? 0) > 0
+        ? (entered: null, missing: null)
+        : (entered: null, missing: _positive(firstRequest?.carbs));
+    // eCarbs counts exclude entries owned elsewhere or left unlinked; a
+    // partial entry shows its part as done and only the rest as missing.
+    final extendedCarbs = _split(
+      firstRequest?.extendedCarbs,
+      firstRequest?.enteredExtendedCarbs,
+    );
     return MealNextStep(
       calculatorEntrySeen
           ? MealNextAction.confirmCalculatorEntry
           : MealNextAction.enterCalculator,
+      carbs: carbs.missing,
+      enteredCarbs: carbs.entered,
+      extendedCarbs: extendedCarbs.missing,
+      enteredExtendedCarbs: extendedCarbs.entered,
       bolusPending: true,
       canContinueWithoutLink: waitingForBolus,
     );
@@ -147,6 +202,9 @@ MealNextStep _requestStep({
     action,
     carbs: bolusPending && carbs > 0 ? carbs : null,
     extendedCarbs: extendedCarbsPending ? extendedCarbs : null,
+    enteredExtendedCarbs: request.extendedCarbsConfirmed
+        ? _positive(request.requestedExtendedCarbs)
+        : null,
     bolusPending: bolusPending,
     extendedCarbsPending: extendedCarbsPending,
     canContinueWithoutLink:

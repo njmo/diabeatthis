@@ -25,6 +25,12 @@ class MealCalculatorRequest {
   bool acceptedByMeal = false;
   List<int> acceptedWizardTimes = [];
 
+  /// Grams AAPS shows for this request after the monitor's last check, with
+  /// entries owned elsewhere or left unlinked already excluded. Rebuilding the
+  /// tracker from [toJson] cannot repeat those exclusions, so the card reads
+  /// this instead; null until the monitor has checked the request.
+  ({int carbs, int extendedCarbs})? shownInAaps;
+
   bool get hasPendingScheduledExtendedCarbs =>
       event.extendedCarbs > 0 &&
       event.extendedCarbsDeliveryMode != ExtendedCarbsDeliveryMode.extraBolus &&
@@ -65,6 +71,11 @@ class MealCalculatorRequest {
     'extendedCarbsReminderShown': extendedCarbsReminderShown,
     'acceptedByMeal': acceptedByMeal,
     'acceptedWizardTimes': acceptedWizardTimes,
+    if (shownInAaps case final shown?)
+      'shownInAaps': {
+        'carbs': shown.carbs,
+        'extendedCarbs': shown.extendedCarbs,
+      },
   };
 
   factory MealCalculatorRequest.fromJson(Map<String, dynamic> json) {
@@ -88,6 +99,12 @@ class MealCalculatorRequest {
     request.acceptedByMeal = json['acceptedByMeal'] as bool? ?? false;
     request.acceptedWizardTimes =
         (json['acceptedWizardTimes'] as List?)?.cast<int>() ?? [];
+    if (json['shownInAaps'] case final Map shown) {
+      request.shownInAaps = (
+        carbs: shown['carbs'] as int? ?? 0,
+        extendedCarbs: shown['extendedCarbs'] as int? ?? 0,
+      );
+    }
     return request;
   }
 }

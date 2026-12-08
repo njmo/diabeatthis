@@ -78,6 +78,14 @@ class MealListToday extends ConsumerWidget {
         activeMeals.any((meal) => meal.status == 'waiting-for-bolus')
         ? ref.watch(mealCalculatorEntriesProvider).value
         : null;
+    final firstRequests =
+        activeMeals.any(
+          (meal) =>
+              meal.status == 'waiting-for-bolus' ||
+              meal.status == 'bolused-waiting',
+        )
+        ? ref.watch(mealFirstRequestAmountsProvider).value
+        : null;
     final insulinFormat = NumberFormat.decimalPattern(lang.localeName)
       ..maximumFractionDigits = 3;
     final bolusWarnings = {
@@ -100,15 +108,11 @@ class MealListToday extends ConsumerWidget {
                   const <MealBolusRecord>[])
             if (record.cancelled)
               lang.mealBolusCancelledInAaps
-            else if (record.source == TreatmentsSource.aaps)
-              if (record.recorded case final amount?)
-                if (!record.recommended.isFinite ||
-                    amount >= record.recommended - 0.001)
-                  lang.mealAapsBolusRecorded(insulinFormat.format(amount))
-                else
-                  null
-              else
-                lang.mealAapsCalculatorUsed,
+            // A recorded bolus shows as the done bolus step, without its
+            // dose: the app does not recommend insulin.
+            else if (record.source == TreatmentsSource.aaps &&
+                record.recorded == null)
+              lang.mealAapsCalculatorUsed,
         ].nonNulls.toList(),
     };
     final addOnRequests = {
@@ -154,6 +158,7 @@ class MealListToday extends ConsumerWidget {
                     meal.status == 'waiting-for-bolus' &&
                     calculatorEntries?.contains(meal.id) == true,
                 waitHeldByExtendedCarbs: waitsForExtendedCarbs(meal),
+                firstRequest: firstRequests?[meal.id],
               )
             : addOnRequests[meal.id]!.hasError
             ? const MealNextStep(MealNextAction.check)
