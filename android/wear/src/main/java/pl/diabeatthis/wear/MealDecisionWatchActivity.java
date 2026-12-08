@@ -634,13 +634,19 @@ public class MealDecisionWatchActivity extends Activity
             childBandLabel(content, active.status(), MUTED, ActiveMealPresentation.STATUS_SIZE);
         }
         boolean startAfterWait = active.canStartEating();
+        // Starting before the countdown ends skips the suggested wait: say so
+        // and ask first. The phone records the skipped wait either way.
+        boolean skipsWait = startAfterWait && deadline > System.currentTimeMillis();
         if (child && (active.canFinishEating() || active.readyToStart() || startAfterWait)) {
             footer.setVisibility(View.VISIBLE);
             var eaten = compactButton(footer,
-                string(active.readyToStart() || startAfterWait ? R.string.start_eating : R.string.meal_eaten), true,
+                string(skipsWait ? R.string.skip_wait
+                    : active.readyToStart() || startAfterWait ? R.string.start_eating : R.string.meal_eaten), true,
                 view -> {
                     if (active.readyToStart()) {
                         sendChildMealAction(phone, meal.optLong("mealId"), "startAcceptedMeal");
+                    } else if (skipsWait && deadline > System.currentTimeMillis()) {
+                        confirmSkipWait(phone, meal, deadline);
                     } else if (startAfterWait) {
                         sendChildMealAction(phone, meal.optLong("mealId"), "startEatingAfterWait");
                     } else {
@@ -903,6 +909,18 @@ public class MealDecisionWatchActivity extends Activity
         swipeLeft = cancel;
         childActions(R.string.child_cancel_skip, cancel, R.string.child_skip_meal, true,
             () -> sendChildMealAction(phone, meal.optLong("mealId"), "skipMeal"));
+    }
+
+    private void confirmSkipWait(String phone, JSONObject meal, long deadline) {
+        ++requestGeneration;
+        clearScreen();
+        long left = Math.max(0, deadline - System.currentTimeMillis());
+        int minutes = (int) Math.max(1, (left + 59_999) / 60_000);
+        title(string(R.string.skip_wait_confirm, minutes));
+        Runnable cancel = this::refresh;
+        swipeLeft = cancel;
+        childActions(R.string.skip_wait_keep, cancel, R.string.skip_wait_start, true,
+            () -> sendChildMealAction(phone, meal.optLong("mealId"), "startEatingAfterWait"));
     }
 
     private void childActions(int first, Runnable firstAction, int second,
