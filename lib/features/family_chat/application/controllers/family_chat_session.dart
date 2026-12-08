@@ -30,6 +30,8 @@ class FamilyChatSession extends ChangeNotifier {
     required this.db,
     required this.isCurrentAccount,
     this.chatReader,
+    this.deviceAdmission,
+    this.localDeviceAdmission,
     this.inboxUpdates,
     this.expectedScope,
     this.notificationPresenter,
@@ -39,6 +41,8 @@ class FamilyChatSession extends ChangeNotifier {
   }) : clock = clock ?? DateTime.now;
   final String uid;
   final FirestoreFamilyChatReads? chatReader;
+  final Future<bool> Function(String uid)? deviceAdmission;
+  final Future<bool> Function(String uid)? localDeviceAdmission;
   final Stream<String?> Function({
     required String uid,
     required String familyId,
@@ -88,6 +92,10 @@ class FamilyChatSession extends ChangeNotifier {
   final _statesCursor = <String, int>{};
   bool _syncQueued = false;
   bool _syncAgain = false;
+  final _receiptFlushQueued = <(String, String, int)>{};
+  final _receiptFlushAgain = <(String, String, int)>{};
+  final _shortcutSyncQueued = <(String, String)>{};
+  final _shortcutSyncAgain = <(String, String)>{};
   Future<void> _operations = Future.value();
   Future<void> _draftOperations = Future.value();
   final _elapsed = Stopwatch()..start();
@@ -101,6 +109,11 @@ class FamilyChatSession extends ChangeNotifier {
   String? _watchedInboxScope;
   StreamSubscription<List<Map<String, dynamic>>>? _directSubscription;
   String? _directWatchKey;
+  int _directWatchGeneration = 0;
+  bool _directReceiveQueued = false;
+  final _directReceiveRows = <String, Map<String, dynamic>>{};
+  Timer? _directRetry;
+  int _directRetryAttempts = 0;
   final _directPending = <String, Map<String, dynamic>>{};
   final _migratingSends = <(String, String)>{};
   Timer? _retentionBoundary;
@@ -154,6 +167,8 @@ class FamilyChatSession extends ChangeNotifier {
         _guardStamp == capturedStamp &&
         _generation == capturedGeneration;
     Future<bool> allowRequest() async {
+      if (!unchanged()) return false;
+      if (!await _remoteAdmission()) return false;
       if (!unchanged()) return false;
       if (await db.fence.accountRevocation(capturedUid) != null) {
         return false;
@@ -384,7 +399,7 @@ class FamilyChatSession extends ChangeNotifier {
       }
       _unread = await db.unread(currentScope, uid);
       _notify();
-      unawaited(synchronize(enqueueAgain: true));
+      _scheduleReceiptFlush(currentScope);
     });
   }
 
@@ -493,7 +508,7 @@ class FamilyChatSession extends ChangeNotifier {
     if (!enabled || scope != currentScope) return;
     _shortcutEdit = edit;
     _notify();
-    unawaited(synchronize(enqueueAgain: true));
+    _scheduleShortcutSync(currentScope);
   });
 
   Future<void> resolveShortcutConflict({required bool keepMine}) =>
@@ -525,8 +540,44 @@ class FamilyChatSession extends ChangeNotifier {
           return true;
         });
         _notify();
-        unawaited(synchronize(enqueueAgain: true));
+        _scheduleShortcutSync(currentScope);
       });
+
+  void _scheduleShortcutSync(String currentScope) {
+    final stamp = _guardStamp;
+    final key = (currentScope, stamp);
+    if (!_shortcutSyncQueued.add(key)) {
+      _shortcutSyncAgain.add(key);
+      return;
+    }
+    bool valid() =>
+        serverVerified && scope == currentScope && _guardStamp == stamp;
+    unawaited(
+      _serial(() async {
+        try {
+          do {
+            _shortcutSyncAgain.remove(key);
+            if (!valid()) return;
+            try {
+              await _syncShortcuts(currentScope);
+            } on CallableFailure catch (failure) {
+              if (valid() && failure.rejectionCode == 'invalid-argument') {
+                final edit = await db.metadata('shortcutEdit:$currentScope');
+                if (edit != null)
+                  await _shortcutProgress(currentScope, edit, conflict: true);
+              }
+            } catch (_) {
+              // Keep confirmed library and pending edits for the next sync.
+            }
+          } while (valid() && _shortcutSyncAgain.contains(key));
+        } finally {
+          _shortcutSyncQueued.remove(key);
+          _shortcutSyncAgain.remove(key);
+          if (active && scope == currentScope) _notify();
+        }
+      }).catchError((Object _) {}),
+    );
+  }
 
   static String _canonical(dynamic value) {
     dynamic sorted(dynamic value) => value is Map
@@ -713,9 +764,12 @@ class FamilyChatSession extends ChangeNotifier {
     if (!enabled || scope != currentScope) return;
     final attempt = await db.metadata('shortcutAttempt:$currentScope');
     if (attempt?['edit']?['id'] == edit['id'] && attempt?['phase'] == phase) {
-      await db.customStatement('DELETE FROM chat_metadata WHERE key=?', [
-        'shortcutAttempt:$currentScope',
-      ]);
+      await _store(
+        currentScope,
+        () => db.customStatement('DELETE FROM chat_metadata WHERE key=?', [
+          'shortcutAttempt:$currentScope',
+        ]),
+      );
     }
   });
 
@@ -773,7 +827,27 @@ class FamilyChatSession extends ChangeNotifier {
               clock().millisecondsSinceEpoch >=
                   (config?['_observedLocalAt'] as int? ?? 0));
 
+  Future<bool> _localAdmission() async {
+    if (!active) return false;
+    try {
+      return (localDeviceAdmission == null ||
+              await localDeviceAdmission!(uid)) &&
+          active &&
+          await db.fence.accountRevocation(uid) == null &&
+          active;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _remoteAdmission() async =>
+      await _localAdmission() &&
+      (deviceAdmission == null || await deviceAdmission!(uid)) &&
+      await _localAdmission();
+
   Future<bool> _mayWrite() async {
+    if (!active || !serverVerified || scope == null) return false;
+    if (!await _localAdmission()) return false;
     if (!active || !serverVerified || scope == null) return false;
     final expectedScope = scope!;
     final stamp = _guardStamp;
@@ -786,7 +860,10 @@ class FamilyChatSession extends ChangeNotifier {
         guard['uid'] == uid &&
         guard['scope'] == expectedScope &&
         guard['stamp'] == stamp &&
-        await db.historyAllows(expectedScope, _historyMinimum);
+        await db.historyAllows(expectedScope, _historyMinimum) &&
+        active &&
+        scope == expectedScope &&
+        _guardStamp == stamp;
   }
 
   Future<T?> _write<T>(String currentScope, Future<T> Function() action) async {
@@ -889,7 +966,7 @@ class FamilyChatSession extends ChangeNotifier {
     final chatOpened = chatVisible && (!_chatVisible || resumed);
     _appForeground = foreground;
     _chatVisible = chatVisible;
-    _updateInboxWatch();
+    unawaited(_updateInboxWatch().catchError((Object _) {}));
     if (!foreground || !active) {
       _cancelQueuedRetry(reset: true);
       return;
@@ -950,32 +1027,44 @@ class FamilyChatSession extends ChangeNotifier {
   }
 
   void _stopDirectWatch() {
+    _directWatchGeneration++;
+    _directReceiveQueued = false;
+    _directReceiveRows.clear();
+    _directRetry?.cancel();
+    _directRetry = null;
     final subscription = _directSubscription;
     _directSubscription = null;
     _directWatchKey = null;
     unawaited(subscription?.cancel());
   }
 
+  String _directKey(String currentScope, Map<String, dynamic> current) =>
+      jsonEncode([
+        currentScope,
+        _historyMinimum,
+        current['policy']?['revision'],
+        for (final member in (current['members'] as List).cast<Map>())
+          [member['uid'], member['epoch']],
+      ]);
+
   void _watchDirectMessages(String currentScope, Map<String, dynamic> current) {
     final reader = chatReader;
     if (reader == null) return;
-    final key = jsonEncode([
-      currentScope,
-      _historyMinimum,
-      current['policy']?['revision'],
-      for (final member in (current['members'] as List).cast<Map>())
-        [member['uid'], member['epoch']],
-    ]);
+    final key = _directKey(currentScope, current);
     if (_directWatchKey == key) return;
     _stopDirectWatch();
     _directWatchKey = key;
+    final generation = _directWatchGeneration;
     _directSubscription = reader
         .watchDirectMessages(uid: uid, config: current, serverNow: serverNow)
         .listen(
           (rows) {
-            unawaited(
-              _serial(() => _receiveDirectMessages(currentScope, key, rows)),
-            );
+            if (generation != _directWatchGeneration || _directWatchKey != key)
+              return;
+            for (final row in rows) {
+              _directReceiveRows['${row['conversationId']}/${row['id']}'] = row;
+            }
+            _queueDirectReceive(currentScope, key, generation);
           },
           onError: (Object error) {
             if (_directWatchKey == key) _stopDirectWatch();
@@ -987,17 +1076,65 @@ class FamilyChatSession extends ChangeNotifier {
         );
   }
 
+  void _queueDirectReceive(String currentScope, String key, int generation) {
+    if (_directReceiveQueued || _directReceiveRows.isEmpty) return;
+    _directReceiveQueued = true;
+    unawaited(
+      _serial(() async {
+        if (_directWatchGeneration != generation || _directWatchKey != key)
+          return;
+        final rows = _directReceiveRows.values.toList(growable: false);
+        _directReceiveRows.clear();
+        try {
+          await _receiveDirectMessages(currentScope, key, generation, rows);
+        } finally {
+          if (_directWatchGeneration == generation && _directWatchKey == key) {
+            _directReceiveQueued = false;
+            _queueDirectReceive(currentScope, key, generation);
+          }
+        }
+      }).catchError((Object _) {}),
+    );
+  }
+
+  void _retryDirectWatch(String currentScope) {
+    _stopDirectWatch();
+    if (!active ||
+        !_appForeground ||
+        scope != currentScope ||
+        _directRetryAttempts >= _queuedRetryDelays.length)
+      return;
+    final generation = _generation;
+    _directRetry = Timer(_queuedRetryDelays[_directRetryAttempts++], () {
+      _directRetry = null;
+      if (active &&
+          _appForeground &&
+          scope == currentScope &&
+          _generation == generation) {
+        unawaited(synchronize(enqueueAgain: true).catchError((Object _) {}));
+      }
+    });
+  }
+
   Future<void> _receiveDirectMessages(
     String currentScope,
     String key,
+    int watchGeneration,
     List<Map<String, dynamic>> rows,
   ) async {
     bool valid() =>
         active &&
         serverVerified &&
         scope == currentScope &&
-        _directWatchKey == key;
+        _directWatchKey == key &&
+        _directWatchGeneration == watchGeneration;
     if (!valid()) return;
+    if (!await _remoteAdmission()) {
+      if (valid()) _retryDirectWatch(currentScope);
+      return;
+    }
+    if (!valid()) return;
+    _directRetryAttempts = 0;
     final touched = <String>{};
     final incoming = <String, List<Map<String, dynamic>>>{};
     if (!await _store(currentScope, () async {
@@ -1044,7 +1181,7 @@ class FamilyChatSession extends ChangeNotifier {
     await _flushReceipts(currentScope, valid);
   }
 
-  void _updateInboxWatch() {
+  Future<void> _updateInboxWatch() async {
     final watch = inboxUpdates ?? chatReader?.watchInbox;
     final current = config;
     final currentScope = scope;
@@ -1054,6 +1191,29 @@ class FamilyChatSession extends ChangeNotifier {
         current == null ||
         currentScope == null) {
       _stopInboxWatch();
+      return;
+    }
+    if (_directWatchKey == _directKey(currentScope, current) &&
+        _watchedRosterScope == currentScope &&
+        (!_chatVisible ||
+            watch == null ||
+            _watchedInboxScope == currentScope)) {
+      if (!_chatVisible || watch == null) _stopInboxSummaryWatch();
+      _scheduleRetentionBoundary();
+      return;
+    }
+    // Opening/reopening a server subscription is a remote read, unlike saving
+    // a draft or receipt locally. Do not use cached local authorization.
+    final generation = _generation;
+    final stamp = _guardStamp;
+    if (!await _remoteAdmission() ||
+        !active ||
+        !serverVerified ||
+        !_appForeground ||
+        scope != currentScope ||
+        _generation != generation ||
+        _guardStamp != stamp) {
+      if (scope == currentScope && _generation == generation) _stopInboxWatch();
       return;
     }
     _watchDirectMessages(currentScope, current);
@@ -1323,6 +1483,7 @@ class FamilyChatSession extends ChangeNotifier {
     final worker = FamilyChatBackground(
       db: db,
       presenter: notificationPresenter!,
+      deviceAdmission: deviceAdmission,
       currentUid: () => active && enabled && scope == currentScope ? uid : null,
       shouldPresent: (_) =>
           _appForeground && !(isChatVisible?.call() ?? _chatVisible),
@@ -1552,7 +1713,6 @@ class FamilyChatSession extends ChangeNotifier {
       threads = [];
     } else {
       _purgeDirectPending(next['policy'] as Map);
-      await _cancelClearedNotices(nextScope);
       await _local(() async {
         if (!enabled || scope != nextScope) return;
         final shortcuts = await db.metadata('shortcuts:$nextScope');
@@ -1622,7 +1782,7 @@ class FamilyChatSession extends ChangeNotifier {
       _cachedDraftVersion = null;
       _cachedComposerScope = null;
     }
-    _updateInboxWatch();
+    await _updateInboxWatch();
     if (active) _notify();
   }
 
@@ -1704,24 +1864,43 @@ class FamilyChatSession extends ChangeNotifier {
     busy = true;
     _notify();
     var configVerified = false;
+    var configApplied = false;
+    var purgedBeforeNetwork = false;
     try {
-      await _localPurge();
+      final previousScope = scope;
+      if (previousScope != null && enabled) {
+        _adoptHistory(await db.historyState(previousScope));
+        final policy = config?['policy'] as Map?;
+        if (policy != null && scope == previousScope) {
+          _purgeDirectPending(policy);
+          if (await db.hasDueRetention(previousScope, serverNow)) {
+            await _localPurge();
+            purgedBeforeNetwork = true;
+          }
+        }
+      }
       if (!active) return;
       final generation = _generation;
       final guardVersion = (await db.fence.read())['version'] as String;
       final reader = chatReader;
-      if (reader == null) throw const CallableFailure('unavailable');
+      if (reader == null || !await _remoteAdmission()) {
+        _stopInboxWatch();
+        throw const CallableFailure('unavailable');
+      }
+      if (!active || generation != _generation) return;
       final next = await reader.fetchConfiguration(uid);
       if (!active || generation != _generation) return;
       configVerified = true;
       await _applyConfig(next, fresh: true, expectedGuardVersion: guardVersion);
+      configApplied = true;
       if (!active) return;
       await _persistConfig();
       error = null;
       if (!enabled) return;
       final currentScope = scope!;
+      final beforeClear = config?['historyGeneration'];
       if (!await _retryHistoryClear(currentScope)) return;
-      await _persistConfig();
+      if (config?['historyGeneration'] != beforeClear) await _persistConfig();
       final currentGeneration = _generation;
       bool valid() =>
           active &&
@@ -1918,7 +2097,12 @@ class FamilyChatSession extends ChangeNotifier {
         await _reloadPending(currentScope);
         // An optional shortcut service failure must not block messages or ACKs.
         try {
-          await _syncShortcuts(currentScope);
+          if (_chatVisible ||
+              loadHistoryWhenHidden ||
+              _shortcuts == null ||
+              _shortcutEdit != null) {
+            await _syncShortcuts(currentScope);
+          }
         } on CallableFailure catch (failure) {
           if (valid() && ['invalid-argument'].contains(failure.rejectionCode)) {
             final edit = await db.metadata('shortcutEdit:$currentScope');
@@ -1931,6 +2115,14 @@ class FamilyChatSession extends ChangeNotifier {
         }
       }
     } catch (failure) {
+      if (!active) return;
+      if (!configApplied && !purgedBeforeNetwork) {
+        try {
+          await _localPurge();
+        } catch (_) {
+          // Preserve the original synchronization failure.
+        }
+      }
       if (!active) return;
       error = failure is CallableFailure
           ? failure.rejectionCode ?? failure.code
@@ -2047,7 +2239,8 @@ class FamilyChatSession extends ChangeNotifier {
     final familyOff = _familyOffGeneration;
     final stamp = _guardStamp;
     bool current() => valid() && _guardStamp == stamp;
-    Future<bool> allowed() async => current() && await _mayWrite() && current();
+    Future<bool> allowed() async =>
+        current() && await _mayWrite() && await _remoteAdmission() && current();
     final signed = payload['ticket'] is String;
     final remoteId = _sdkMessageId(currentScope, id);
     final conversation = FirestoreFamilyChatReads.conversations(
@@ -2333,6 +2526,42 @@ class FamilyChatSession extends ChangeNotifier {
 
   /// ACKs stay durable in `chat_actions`. A transient ACK failure leaves them
   /// queued for the bounded session retry and does not abort fetch or outbox.
+  void _scheduleReceiptFlush(String currentScope) {
+    final stamp = _guardStamp;
+    final generation = _generation;
+    final key = (currentScope, stamp, generation);
+    if (!_receiptFlushQueued.add(key)) {
+      _receiptFlushAgain.add(key);
+      return;
+    }
+    bool valid() =>
+        active &&
+        serverVerified &&
+        scope == currentScope &&
+        _guardStamp == stamp &&
+        _generation == generation;
+    unawaited(
+      _serial(() async {
+        try {
+          do {
+            _receiptFlushAgain.remove(key);
+            if (!valid()) return;
+            try {
+              await _flushReceipts(currentScope, valid);
+            } catch (_) {
+              // Local receipts remain durable if device/network admission fails.
+              if (valid()) _receiptsPending = true;
+            }
+          } while (valid() && _receiptFlushAgain.contains(key));
+        } finally {
+          _receiptFlushQueued.remove(key);
+          _receiptFlushAgain.remove(key);
+          if (valid()) _scheduleQueuedRetry();
+        }
+      }).catchError((Object _) {}),
+    );
+  }
+
   Future<void> _flushReceipts(
     String currentScope,
     bool Function() valid,
@@ -2365,16 +2594,19 @@ class FamilyChatSession extends ChangeNotifier {
         ...result['acknowledged'] as List,
         ...result['ignored'] as List,
       };
-      for (final action in batch) {
-        final id = action.read<String>('id');
-        if (completed.contains(id)) {
-          await db.completeReceipt(
-            currentScope,
-            id,
-            action.read<int>('is_read') == 1,
-          );
+      if (!await _store(currentScope, () async {
+        for (final action in batch) {
+          final id = action.read<String>('id');
+          if (completed.contains(id)) {
+            await db.completeReceipt(
+              currentScope,
+              id,
+              action.read<int>('is_read') == 1,
+            );
+          }
         }
-      }
+      }))
+        return;
     }
     // Every batch reached the server; unacknowledged leftovers are retried by
     // the next ordinary sync rather than by the retry lifecycle.
@@ -2405,6 +2637,12 @@ class FamilyChatSession extends ChangeNotifier {
         targetEpoch is! String ||
         recipient?['role'] != 'child' ||
         recipient?['enabled'] == false) {
+      throw StateError('Treatment request is unavailable');
+    }
+    if (!await _mayWrite() ||
+        !await _remoteAdmission() ||
+        !serverVerified ||
+        !identical(config, current)) {
       throw StateError('Treatment request is unavailable');
     }
     final requestId = createUuid();
@@ -2467,7 +2705,8 @@ class FamilyChatSession extends ChangeNotifier {
     int? answerIndex,
     String? composerDraft,
   }) async {
-    if (!canQueueComposer ||
+    if (!await _localAdmission() ||
+        !canQueueComposer ||
         submittedScope == null ||
         submittedHistory != _historyMinimum ||
         scope != submittedScope) {
@@ -2546,7 +2785,13 @@ class FamilyChatSession extends ChangeNotifier {
         _draftEdits.remove(target);
         _draftRevisions[target] = (_draftRevisions[target] ?? 0) + 1;
       }
-      _writeDirectMessage(writer, current, pending);
+      _writeDirectMessage(
+        writer,
+        current,
+        pending,
+        expectedVersion: expectedVersion,
+        expectedStamp: stamp,
+      );
       if (showingOlder(target)) {
         unawaited(
           loadHistory(target, latest: true).catchError((Object error) {
@@ -2565,12 +2810,43 @@ class FamilyChatSession extends ChangeNotifier {
   void _writeDirectMessage(
     FirestoreFamilyChatWriter writer,
     Map<String, dynamic> config,
-    Map<String, dynamic> message,
-  ) {
+    Map<String, dynamic> message, {
+    required String expectedVersion,
+    required String? expectedStamp,
+  }) {
     final id = message['id'] as String;
+    final currentScope = message['scope'] as String;
+    final generation = _generation;
     message['delivery'] = 'pending';
-    final write = Future<void>.sync(
-      () => writer.send(
+    bool unchanged() =>
+        canQueueComposer &&
+        scope == currentScope &&
+        _generation == generation &&
+        (expectedStamp == null ||
+            serverVerified && _guardStamp == expectedStamp) &&
+        message['historyGeneration'] == _historyMinimum &&
+        message['accountOffGeneration'] == _accountOffGeneration &&
+        message['familyOffGeneration'] == _familyOffGeneration;
+    final write = Future<void>.sync(() async {
+      if (!unchanged() || !await _remoteAdmission()) {
+        throw StateError('Family phone is not active');
+      }
+      // Admission was asynchronous. The independent durable fence may have
+      // changed OFF→ON while the network check was in flight. Recheck the
+      // exact original version/stamp/history before handing off to the SDK.
+      final admitted = await db.withComposerQueueAdmission(
+        uid: uid,
+        scope: currentScope,
+        expectedVersion: expectedVersion,
+        expectedStamp: expectedStamp,
+        expectedHistoryGeneration: message['historyGeneration'] as int,
+        allowed: unchanged,
+        action: () async => true,
+      );
+      if (admitted != true || !unchanged()) {
+        throw StateError('Chat session changed');
+      }
+      await writer.send(
         uid: uid,
         familyId: config['familyId'] as String,
         messageId: id,
@@ -2586,8 +2862,8 @@ class FamilyChatSession extends ChangeNotifier {
         answers: (message['answers'] as List).cast<String>(),
         replyTo: message['replyTo'] as String?,
         answerIndex: message['answerIndex'] as int?,
-      ),
-    );
+      );
+    });
     _notify();
     unawaited(
       write.catchError((Object _) {
@@ -2604,16 +2880,25 @@ class FamilyChatSession extends ChangeNotifier {
   Future<bool> markRead(String target, {Set<String>? ids}) =>
       _local(() => _markRead(target, ids));
   Future<bool> _markRead(String target, Set<String>? ids) async {
-    if (historyClearPending || !await _mayWrite()) return false;
+    if (historyClearPending || scope == null) return false;
     final currentScope = scope!;
-    final notices = <FamilyChatNotice>[];
-    for (final message in messages(target)) {
-      if (!await _mayWrite() || scope != currentScope) return false;
-      if ((ids == null || ids.contains(message['id'])) &&
-          message['senderUid'] != uid &&
-          (message['receipts'] as Map?)?[uid]?['readAt'] == null) {
-        final answers = message['answers'];
-        final queued = await _write(currentScope, () async {
+    // The receipts and notification cancellation markers are local SQLite
+    // writes. Admit once, then commit the whole batch under the durable
+    // account/scope/history fence; remote receipt delivery still revalidates.
+    final stamp = _guardStamp;
+    final notices = await _write(currentScope, () async {
+      final pending = <FamilyChatNotice>[];
+      for (final message in messages(target)) {
+        if (!active ||
+            !serverVerified ||
+            scope != currentScope ||
+            stamp != _guardStamp) {
+          throw StateError('Chat unavailable');
+        }
+        if ((ids == null || ids.contains(message['id'])) &&
+            message['senderUid'] != uid &&
+            (message['receipts'] as Map?)?[uid]?['readAt'] == null) {
+          final answers = message['answers'];
           final keepNotification =
               ((message['kind'] == 'question' &&
                       answers is List &&
@@ -2630,16 +2915,21 @@ class FamilyChatSession extends ChangeNotifier {
               currentScope,
               message['id'] as String,
             );
+            pending.add(
+              familyChatNotice(currentScope, message['id'] as String),
+            );
           }
-          return keepNotification;
-        });
-        if (queued == null) return false;
-        if (!queued) {
-          notices.add(familyChatNotice(currentScope, message['id'] as String));
         }
       }
-    }
-    if (!active || scope != currentScope) return false;
+      if (!active ||
+          !serverVerified ||
+          scope != currentScope ||
+          stamp != _guardStamp) {
+        throw StateError('Chat unavailable');
+      }
+      return pending;
+    });
+    if (notices == null || !active || scope != currentScope) return false;
     _history[target] = await _readHistory(currentScope, target);
     _unread = await db.unread(currentScope, uid);
     _notify();
@@ -2651,7 +2941,7 @@ class FamilyChatSession extends ChangeNotifier {
         operation: notificationPresenter?.cancel,
       ),
     );
-    unawaited(synchronize(enqueueAgain: true));
+    _scheduleReceiptFlush(currentScope);
     return true;
   }
 
@@ -2723,7 +3013,8 @@ class FamilyChatSession extends ChangeNotifier {
     String text,
     String currentScope,
   ) async {
-    if (!_mayPersistDraft || scope != currentScope) return;
+    if (!_mayPersistDraft || scope != currentScope || !await _localAdmission())
+      return;
     final edit = _draftEdits[target];
     final revision = _draftRevisions[target];
     var saved = false;
@@ -2786,10 +3077,19 @@ class FamilyChatSession extends ChangeNotifier {
           direct['accountOffGeneration'] == _accountOffGeneration &&
           direct['familyOffGeneration'] == _familyOffGeneration &&
           direct['delivery'] == 'failed') {
+        final stamp = _guardStamp;
+        final version = (await db.fence.read())['version'];
+        if (version is! String ||
+            !serverVerified ||
+            scope != currentScope ||
+            stamp != _guardStamp)
+          return;
         _writeDirectMessage(
           FirestoreFamilyChatWriter(reader.firestore),
           current,
           direct,
+          expectedVersion: version,
+          expectedStamp: stamp,
         );
       }
       return;

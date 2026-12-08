@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers/app_event_router_provider.dart';
@@ -18,6 +20,7 @@ import '../../../core/data_sources/nightscout/providers/nightscout_url_provider.
 import '../../../core/logger/logger.dart';
 import '../data/models/nightscout_settings_draft.dart';
 import '../data/settings_storage_keys.dart';
+import 'sync_account_cloud_settings.dart';
 
 final saveNightscoutSettingsUseCaseProvider =
     Provider<SaveNightscoutSettingsUseCase>(SaveNightscoutSettingsUseCase.new);
@@ -28,6 +31,12 @@ class SaveNightscoutSettingsUseCase with Logging {
   final Ref _ref;
 
   Future<void> call(NightscoutSettingsDraft draft) async {
+    final syncCloud = _ref
+        .read(syncAccountCloudSettingsProvider)
+        .prepareSynchronization(updateUrl: true, url: draft.url);
+    final initializeCloud = _ref
+        .read(syncAccountCloudSettingsProvider)
+        .prepareSynchronization();
     final prefsFuture = _ref.read(sharedPrefsProvider.future);
     final configFuture = draft.dataSourceConfig == null
         ? _ref.read(dataSourceConfigProvider.future)
@@ -118,7 +127,10 @@ class SaveNightscoutSettingsUseCase with Logging {
       _ref.invalidate(nightscoutTokenProvider);
     }
 
-    if (caregiver) return;
+    final publishCloud = urlChanged ? syncCloud : initializeCloud;
+    if (publishCloud != null)
+      unawaited(publishCloud(prefs).catchError((Object _) {}));
+    if (!_ref.mounted || caregiver) return;
     if ((tempTargetsChanged || lowTreatmentsChanged) && !connectionChanged) {
       _ref
           .read(appEventRouterProvider)

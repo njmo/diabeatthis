@@ -13,6 +13,11 @@ import '../../domain/family_treatment_carbs.dart';
 
 typedef FamilyTreatmentResult = ({int? mealId, bool acknowledged});
 
+class PatientTreatmentAuthorizationUnavailable extends StateError {
+  PatientTreatmentAuthorizationUnavailable()
+    : super('Patient authorization unavailable');
+}
+
 /// Replays only a previously persisted explicit consumption, never a new action.
 Future<void> recoverFamilyTreatmentConsumptions({
   required ConfirmFamilyTreatment executor,
@@ -188,7 +193,7 @@ class ConfirmFamilyTreatment {
     }
     if (guard['uid'] is! String ||
         !await _allowed(guard, admitted: recoveryAdmitted)) {
-      throw StateError('Patient authorization unavailable');
+      throw PatientTreatmentAuthorizationUnavailable();
     }
     final uid = guard['uid'] as String;
     final scope = jsonDecode(guard['scope'] as String) as List;

@@ -62,6 +62,14 @@ void main() {
       familyId: 'other',
     );
     expect(await inbox.pending(otherFamily).toList(), isEmpty);
+    const otherLease = TypedFamilyMirrorScope(
+      ownerUid: 'child',
+      sourceId: 'source',
+      consentRevision: 1,
+      familyId: 'family',
+      deviceLease: 'replacement',
+    );
+    expect(await inbox.pending(otherLease).toList(), isEmpty);
   });
 
   test('lists every pending operation without a page limit', () async {

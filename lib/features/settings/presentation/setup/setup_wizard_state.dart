@@ -18,6 +18,7 @@ class SetupWizardState {
     required this.name,
     required this.nightscoutUrl,
     required this.nightscoutToken,
+    this.cloudRestoredChildUid,
     this.mealDecisionPreferences = const MealDecisionPreferences(),
     this.initialNotificationRetriesEnabled = true,
     this.familyChatPreferences = const FamilyChatPreferences(),
@@ -55,6 +56,8 @@ class SetupWizardState {
   bool requireGoogleForFamily = false;
   SetupAccountChoice accountChoice = SetupAccountChoice.undecided;
   GoogleAccount? googleAccount;
+  String? cloudRestoredChildUid;
+  bool cloudManualSetup = false;
   bool signingIn = false;
   bool signInFailed = false;
   final requestingPermissions = <SetupRequirement>{};

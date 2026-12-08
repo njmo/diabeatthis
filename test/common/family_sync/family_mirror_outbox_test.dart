@@ -210,14 +210,18 @@ void main() {
               ).readAsStringSync(),
             )
             as Map;
-    for (final integration in familyMirrorIntegrations) {
+    for (final integration in legacyFamilyMirrorIntegrations) {
       expect(remote[integration.kind], {
         'table': integration.table,
         'keys': integration.keys,
         'columns': integration.columns,
       });
     }
-    expect(remote.length, familyMirrorIntegrations.length);
+    expect(remote.length, legacyFamilyMirrorIntegrations.length);
+    expect(
+      remote.keys.toSet().intersection(familyMirrorTypedOnlyKinds),
+      isEmpty,
+    );
   });
   test(
     'local edits, cascaded deletes and acknowledgement races remain durable without network',

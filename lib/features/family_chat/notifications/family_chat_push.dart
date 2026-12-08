@@ -9,6 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/app_mode/application_device_mode.dart';
+import '../../../common/family_sync/active_child_device_guard.dart';
 import '../../../common/identifiers/create_uuid.dart';
 import '../../../common/l10n/language.dart';
 import '../../../core/drift/database_impl.dart';
@@ -84,6 +85,7 @@ Future<void> _withWorker(
         FamilyChatBackground(
           db: db,
           currentUid: () => auth.currentUser?.uid,
+          deviceAdmission: providers.read(familyDeviceAdmissionProvider),
           presenter: presenter,
           shouldPresent: shouldPresent,
           firestoreReceipts: firestore == null

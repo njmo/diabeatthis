@@ -119,3 +119,17 @@ Build the app with the matching `FAMILY_MIRROR_CUTOVER_PROJECT` and `FAMILY_MIRR
 Finite retention uses the Firestore Timestamp field `retentionDeleteAfter` on chat messages and older inbox copies. The notification dispatcher sets the deadline for new messages. Changing the policy starts a family-scoped pass that deletes overdue messages and their copies and updates remaining deadlines. This pass preserves the shared cycle deadline and calculates the rolling deadline from the original creation time. Unlimited retention clears finite TTL on surviving documents.
 
 After the phones are upgraded, deploy the Firestore rules and TTL configuration with the updated dispatcher. Policy changes are processed by the managing caregiver through the Firestore SDK. Remove the previously deployed retention functions only at production cutover. Legacy data is removed manually after cutover.
+
+### Retired mirror cleanup
+
+A source reset immediately retires the previous generation through the client
+Firestore transaction. The `cleanupRetiredFamilyMirror` background handler
+then removes its obsolete records in bounded, retry-safe server transactions.
+It never reads payload fields and never deletes records belonging to the current
+source; the small retired grant remains as the generation fence. Retired
+payloads remain inaccessible to clients while cleanup runs. This server-only
+maintenance is separate from normal SDK synchronization, which does not require
+a callable. Deploy updated rules before releasing a client that uses the new
+lease/restore fields. The cleanup handler must also be deployed to enable
+physical cleanup of future source resets; nothing is deployed by running local
+tests.

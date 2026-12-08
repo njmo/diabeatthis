@@ -1267,11 +1267,7 @@ void main() {
       );
       await session.start();
       final scope = session.scope!;
-      await _seedUnknownLegacyOperation(
-        db,
-        scope,
-        session.serverNow,
-      );
+      await _seedUnknownLegacyOperation(db, scope, session.serverNow);
       await session.synchronize();
       await tester.pumpWidget(
         MaterialApp(
@@ -2280,25 +2276,35 @@ void main() {
       addTearDown(db.close);
       final api = FamilyChatTestApi('child');
       final now = DateTime.now().millisecondsSinceEpoch;
-      api.messages.add({
-        'id': 'incoming',
-        'conversationId': 'mom',
-        'participants': {'child': api.epoch, 'mom': 'p'},
-        'senderUid': 'mom',
-        'sequence': 1,
-        'sentAt': now,
-        'expiresAt': now + 86400000,
-        'text': 'Question',
-        'receipts': {
-          'child': {'deliveredAt': null, 'readAt': null},
-        },
-      });
+      for (var index = 0; index < 10; index++) {
+        api.messages.add({
+          'id': 'incoming$index',
+          'conversationId': 'mom',
+          'participants': {'child': api.epoch, 'mom': 'p'},
+          'senderUid': 'mom',
+          'sequence': index + 1,
+          'sentAt': now,
+          'expiresAt': now + 86400000,
+          'text': 'Question',
+          'receipts': {
+            'child': {'deliveredAt': null, 'readAt': null},
+          },
+        });
+      }
       final reads = _LiveReads(api, _LiveChatStore())..attach();
+      var checks = 0;
+      var localAllowed = true;
+      var remoteAllowed = true;
       final session = FamilyChatSession(
         uid: 'child',
         db: db,
         isCurrentAccount: () => true,
         chatReader: reads,
+        localDeviceAdmission: (_) async => localAllowed,
+        deviceAdmission: (_) async {
+          checks++;
+          return remoteAllowed;
+        },
       );
       addTearDown(session.dispose);
       await session.start();
@@ -2312,16 +2318,40 @@ void main() {
         ..pageRelease = release;
       final sync = session.synchronize();
       await entered.future.timeout(const Duration(seconds: 1));
+      checks = 0;
       expect(
-        await session
-            .markRead('mom', ids: {'incoming'})
-            .timeout(const Duration(seconds: 1)),
+        await session.markRead('mom').timeout(const Duration(seconds: 1)),
         true,
       );
-      expect(session.messages('mom').single['_localRead'], true);
+      expect(checks, 0);
+      localAllowed = false;
+      expect(await session.markRead('mom'), isFalse);
+      await session.saveDraft('mom', 'blocked-local');
+      expect(await db.draft(session.scope!, 'mom'), isEmpty);
+      expect(checks, 0);
+      localAllowed = true;
+      await session.saveDraft('mom', 'local-only');
+      expect(await db.draft(session.scope!, 'mom'), 'local-only');
+      expect(checks, 0);
+      expect(session.messages('mom'), hasLength(10));
+      expect(
+        session
+            .messages('mom')
+            .every((message) => message['_localRead'] == true),
+        true,
+      );
       expect(await db.receipts(session.scope!), isNotEmpty);
+      remoteAllowed = false;
       release.complete();
       await sync;
+      // Local work remains durable, but neither sync nor targeted ACK may
+      // use an unavailable/superseded remote admission.
+      await session.synchronize();
+      expect(await db.receipts(session.scope!), isNotEmpty);
+      expect(checks, greaterThan(0));
+      remoteAllowed = true;
+      await session.synchronize();
+      expect(await db.receipts(session.scope!), isEmpty);
     },
   );
   test(

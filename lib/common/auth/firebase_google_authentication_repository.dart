@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../core/logger/logger.dart';
+import '../../core/firebase/local_family_firebase.dart';
 import '../../core/notifications/family_push_token_retirement.dart';
 import '../../features/family_chat/data/family_chat_guard_fence.dart';
 import '../../features/family_chat/data/firestore_family_push_devices.dart';
@@ -53,6 +54,14 @@ class FirebaseGoogleAuthenticationRepository
     if (!isSupported) {
       throw UnsupportedError('Google sign-in is unavailable on this platform.');
     }
+    if (localFamilyFirebaseEnabled) {
+      if (auth.app.options.projectId != localFamilyFirebaseProject) {
+        throw StateError('Expected the local Firebase project.');
+      }
+      return account(
+        (await auth.signInWithProvider(GoogleAuthProvider())).user,
+      );
+    }
     initialization ??= google.initialize(
       clientId: isCaregiverOnlyPlatform
           ? DefaultFirebaseOptions.ios.iosClientId
@@ -85,6 +94,10 @@ class FirebaseGoogleAuthenticationRepository
   Future<void> signOut() async {
     if (!isSupported) return;
     final firebaseAuth = auth;
+    if (localFamilyFirebaseEnabled) {
+      await firebaseAuth.signOut();
+      return;
+    }
     final uid = firebaseAuth.currentUser?.uid;
     final firestore = FirebaseFirestore.instanceFor(app: firebaseAuth.app);
     if (uid != null) {

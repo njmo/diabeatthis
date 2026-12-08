@@ -14,6 +14,7 @@ class TypedFamilyMirrorScope {
     required this.consentRevision,
     this.familyId,
     this.executorAssignment,
+    this.deviceLease,
   });
 
   final String ownerUid;
@@ -21,6 +22,7 @@ class TypedFamilyMirrorScope {
   final int consentRevision;
   final String? familyId;
   final int? executorAssignment;
+  final String? deviceLease;
 
   List<Variable> get _variables => [
     Variable(ownerUid),
@@ -28,7 +30,11 @@ class TypedFamilyMirrorScope {
     Variable(consentRevision),
   ];
 
-  List<Variable> get _publicationVariables => [..._variables, Variable(familyId)];
+  List<Variable> get _publicationVariables => [
+    ..._variables,
+    Variable(familyId),
+    Variable(deviceLease),
+  ];
 }
 
 class TypedFamilyMirrorChange {
@@ -99,7 +105,9 @@ class TypedFamilyMirrorStore {
     final current = await readScope(scope.ownerUid);
     if (!isCurrentAccount() ||
         current?.sourceId != scope.sourceId ||
-        current?.consentRevision != scope.consentRevision) {
+        current?.consentRevision != scope.consentRevision ||
+        current?.deviceLease != scope.deviceLease ||
+        (await readConflictState(scope.ownerUid)).state != null) {
       return false;
     }
     if (await usesTypedFamilyMirror(db)) return true;
@@ -116,36 +124,62 @@ class TypedFamilyMirrorStore {
     String ownerUid, {
     String? expectedSource,
     int? expectedRevision,
-  }) => db.transaction(() async {
-    final changed = await db.customUpdate(
-      '''
+  }) async {
+    final committed = await db.transaction(() async {
+      final changed = await db.customUpdate(
+        '''
       UPDATE family_sync_identity SET enabled=0, enabled_revision=enabled_revision+1
       WHERE singleton=1 AND enabled=1 AND (owner_uid IS NULL OR owner_uid=?)
         AND (? IS NULL OR (source_id=? AND owner_uid=?))
         AND (? IS NULL OR enabled_revision=?)
       ''',
-      variables: [
-        Variable(ownerUid),
-        Variable(expectedSource),
-        Variable(expectedSource),
-        Variable(ownerUid),
-        Variable(expectedRevision),
-        Variable(expectedRevision),
-      ],
-    );
-    if (changed == 0) return;
-    await db.customStatement(
-      '''
+        variables: [
+          Variable(ownerUid),
+          Variable(expectedSource),
+          Variable(expectedSource),
+          Variable(ownerUid),
+          Variable(expectedRevision),
+          Variable(expectedRevision),
+        ],
+      );
+      if (changed == 0) return false;
+      await db.customStatement(
+        '''
       INSERT INTO typed_family_mirror_pending_closure(owner_uid, source_id, consent_revision)
       SELECT owner_uid, source_id, enabled_revision FROM family_sync_identity
-      WHERE singleton=1 AND owner_uid=? AND EXISTS (
+      WHERE singleton=1 AND owner_uid=? AND conflict_state IS NULL AND EXISTS (
         SELECT 1 FROM family_mirror_transport_mode WHERE singleton=1 AND typed=1
       )
       ON CONFLICT(owner_uid, source_id) DO UPDATE SET consent_revision=excluded.consent_revision
       ''',
-      [ownerUid],
-    );
-  });
+        [ownerUid],
+      );
+      await db.customStatement(
+        '''
+      DELETE FROM typed_family_mirror_pending_closure
+      WHERE owner_uid=? AND source_id IN (
+        SELECT source_id FROM family_sync_identity WHERE singleton=1
+          AND owner_uid=? AND enabled=0 AND conflict_state IN ('foreign_source','superseded')
+          AND COALESCE(conflict_remote_source_id, '') NOT LIKE 'restore:%'
+      )
+      ''',
+        [ownerUid, ownerUid],
+      );
+      await _clearConflictState(ownerUid);
+      return true;
+    });
+    if (committed)
+      db.notifyUpdates({const TableUpdate('family_sync_identity')});
+  }
+
+  /// Retired scopes cannot close someone else's active server grant. Once
+  /// the server has confirmed retirement, retire only this local closure.
+  Future<void> settleRetiredClosure(TypedFamilyMirrorScope scope) =>
+      db.transaction(() async {
+        if (!await matchesConsent(scope, enabled: false)) return;
+        await confirmClosure(scope);
+        await clearConflictState(scope.ownerUid);
+      });
 
   Future<bool> hasPendingClosure(String ownerUid) async =>
       await db
@@ -169,9 +203,13 @@ class TypedFamilyMirrorStore {
             '''
         SELECT 1 FROM family_sync_identity
         WHERE singleton=1 AND owner_uid=? AND source_id=?
-          AND enabled_revision=? AND enabled=?
+          AND enabled_revision=? AND enabled=? AND device_lease IS ?
         ''',
-            variables: [...scope._variables, Variable(enabled ? 1 : 0)],
+            variables: [
+              ...scope._variables,
+              Variable(enabled ? 1 : 0),
+              Variable(scope.deviceLease),
+            ],
           )
           .getSingleOrNull() !=
       null;
@@ -218,7 +256,7 @@ class TypedFamilyMirrorStore {
     final row = await db
         .customSelect(
           '''
-      SELECT source_id, enabled_revision,
+      SELECT source_id, enabled_revision, device_lease,
         (SELECT family_id FROM typed_family_mirror_destination WHERE singleton=1) AS family_id
       FROM family_sync_identity
       WHERE singleton=1 AND owner_uid=? AND (enabled=1 OR ?)
@@ -233,24 +271,166 @@ class TypedFamilyMirrorStore {
       consentRevision: row.read<int>('enabled_revision'),
       familyId: row.readNullable<String>('family_id'),
       executorAssignment: executorAssignment,
+      deviceLease: row.readNullable<String>('device_lease'),
+    );
+  }
+
+  Future<bool> hasPendingCloudReset(String uid) =>
+      _hasPendingIntent('child_cloud_reset_intent', uid);
+
+  Future<bool> hasPendingCloudTransfer(String uid) =>
+      _hasPendingIntent('child_cloud_transfer_intent', uid);
+
+  Future<bool> _hasPendingIntent(String name, String uid) async {
+    final table = await db
+        .customSelect(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+          variables: [Variable(name)],
+        )
+        .getSingleOrNull();
+    if (table == null) return false;
+    return await db
+            .customSelect(
+              'SELECT owner_uid FROM $name WHERE owner_uid=?',
+              variables: [Variable(uid)],
+            )
+            .getSingleOrNull() !=
+        null;
+  }
+
+  /// Raise the local executor floor after a server-confirmed grant adoption.
+  /// Never overwrite an assignment another runtime has already claimed.
+  Future<int?> alignExecutor(
+    TypedFamilyMirrorScope scope,
+    int expected,
+    int minimum,
+  ) => db.transaction(() async {
+    if (!await matchesConsent(scope, enabled: true) ||
+        !await isExecutor(expected))
+      return null;
+    if (minimum <= expected) return expected;
+    await db.customStatement(
+      'UPDATE typed_family_mirror_executor SET assignment=? WHERE singleton=1 AND assignment=?',
+      [minimum, expected],
+    );
+    return await isExecutor(minimum) ? minimum : null;
+  });
+
+  Future<String?> ensureActiveDeviceLease(TypedFamilyMirrorScope scope) =>
+      db.transaction(() async {
+        if (!await matchesConsent(scope, enabled: true) ||
+            await hasPendingCloudTransfer(scope.ownerUid))
+          return null;
+        return ensureDeviceLease();
+      });
+
+  Future<String> ensureDeviceLease() {
+    return db.transaction(() async {
+      final row = await db
+          .customSelect(
+            'SELECT device_lease FROM family_sync_identity WHERE singleton=1',
+          )
+          .getSingle();
+      final existing = row.readNullable<String>('device_lease');
+      if (existing != null && existing.isNotEmpty) {
+        return existing;
+      }
+      await db.customUpdate('''
+        UPDATE family_sync_identity
+        SET device_lease = lower(hex(randomblob(16)))
+        WHERE singleton=1 AND (device_lease IS NULL OR device_lease = '')
+        ''');
+      final updated = await db
+          .customSelect(
+            'SELECT device_lease FROM family_sync_identity WHERE singleton=1',
+          )
+          .getSingle();
+      return updated.read<String>('device_lease');
+    });
+  }
+
+  Future<void> recordConflictState({
+    required String ownerUid,
+    required String state,
+    String? remoteSourceId,
+  }) async {
+    final changed = await db.customUpdate(
+      '''
+      UPDATE family_sync_identity
+      SET conflict_state = ?, conflict_remote_source_id = ?
+      WHERE singleton=1 AND owner_uid=?
+        AND COALESCE(conflict_remote_source_id, '') NOT LIKE 'restore:%'
+        AND enabled=1
+        AND (conflict_state IS NOT ? OR conflict_remote_source_id IS NOT ?)
+      ''',
+      variables: [
+        Variable(state),
+        Variable(remoteSourceId),
+        Variable(ownerUid),
+        Variable(state),
+        Variable(remoteSourceId),
+      ],
+    );
+    if (changed > 0)
+      db.notifyUpdates({const TableUpdate('family_sync_identity')});
+  }
+
+  Future<void> clearConflictState(String ownerUid) async {
+    final changed = await _clearConflictState(ownerUid);
+    if (changed > 0)
+      db.notifyUpdates({const TableUpdate('family_sync_identity')});
+  }
+
+  Future<int> _clearConflictState(String ownerUid) => db.customUpdate(
+    '''
+      UPDATE family_sync_identity
+      SET conflict_state = NULL, conflict_remote_source_id = NULL
+      WHERE singleton=1 AND owner_uid=?
+        AND COALESCE(conflict_remote_source_id, '') NOT LIKE 'restore:%'
+        AND (conflict_state IS NOT NULL OR conflict_remote_source_id IS NOT NULL)
+      ''',
+    variables: [Variable(ownerUid)],
+  );
+
+  Future<({String? state, String? remoteSourceId})> readConflictState(
+    String ownerUid,
+  ) async {
+    final row = await db
+        .customSelect(
+          '''
+      SELECT conflict_state, conflict_remote_source_id
+      FROM family_sync_identity
+      WHERE singleton=1 AND owner_uid=?
+      ''',
+          variables: [Variable(ownerUid)],
+        )
+        .getSingleOrNull();
+    if (row == null) return (state: null, remoteSourceId: null);
+    return (
+      state: row.readNullable<String>('conflict_state'),
+      remoteSourceId: row.readNullable<String>('conflict_remote_source_id'),
     );
   }
 
   static const _publicationDestination = '''
     (SELECT family_id FROM typed_family_mirror_destination WHERE singleton=1) IS ?
   ''';
-  static const _activeScope = '''
+  static const _activeScope =
+      '''
     SELECT 1 FROM family_sync_identity
     WHERE singleton=1 AND enabled=1 AND owner_uid=? AND source_id=?
       AND enabled_revision=? AND $_publicationDestination
+      AND device_lease IS ? AND conflict_state IS NULL
   ''';
-  static const _preparedScope = '''
+  static const _preparedScope =
+      '''
     SELECT 1 FROM typed_family_mirror_generation AS generation
     JOIN family_sync_identity AS identity USING(singleton, owner_uid, source_id)
     WHERE identity.singleton=1 AND identity.enabled=1
       AND identity.owner_uid=? AND identity.source_id=? AND identity.enabled_revision=?
       AND generation.consent_revision=identity.enabled_revision
       AND $_publicationDestination
+      AND identity.device_lease IS ? AND identity.conflict_state IS NULL
   ''';
   static const _executorMatches = '''
     (? IS NULL OR EXISTS (
@@ -330,11 +510,27 @@ class TypedFamilyMirrorStore {
     );
   }
 
+  /// Acknowledge one committed batch in a single local transaction. The
+  /// existing exact-token checks still apply to every row independently.
+  Future<void> acknowledgeBatch(
+    TypedFamilyMirrorScope scope,
+    List<TypedFamilyMirrorChange> changes,
+  ) => db.transaction(() async {
+    for (final change in changes) {
+      await _acknowledge(scope, change);
+    }
+  });
+
   /// Confirms only the exact token for the currently enabled consent generation.
   Future<bool> acknowledge(
     TypedFamilyMirrorScope scope,
     TypedFamilyMirrorChange change,
-  ) => db.transaction(() async {
+  ) => db.transaction(() => _acknowledge(scope, change));
+
+  Future<bool> _acknowledge(
+    TypedFamilyMirrorScope scope,
+    TypedFamilyMirrorChange change,
+  ) async {
     final integration = _integrations[change.kind];
     if (integration == null) return false;
     final acknowledged = await db.customUpdate(
@@ -368,7 +564,7 @@ class TypedFamilyMirrorStore {
       }
     }
     return true;
-  });
+  }
 
   Future<bool> isMealConfirmed(TypedFamilyMirrorScope scope, int mealId) async {
     return await confirmedMealVersion(scope, mealId) != null;
@@ -436,6 +632,7 @@ class TypedFamilyMirrorStore {
           integration,
           familyMirrorKeySql(integration),
           from: 'FROM "${integration.table}"',
+          where: familyMirrorEligibleSql(integration),
         ),
       );
       await db.customStatement('''

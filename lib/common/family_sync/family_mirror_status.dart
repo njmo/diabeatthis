@@ -12,6 +12,8 @@ enum FamilyMirrorStatus {
   failed,
   blocked,
   synchronized,
+  foreignSource,
+  superseded,
 }
 
 Future<FamilyMirrorStatus> readFamilyMirrorStatus(DatabaseImpl db) async {
@@ -28,6 +30,7 @@ Future<FamilyMirrorStatus> readFamilyMirrorStatus(DatabaseImpl db) async {
         WHERE is_synced=0 AND kind IN ($placeholders)
       )
       SELECT identity.enabled,
+        identity.conflict_state,
         EXISTS(
           SELECT 1 FROM typed_family_mirror_generation AS generation
           WHERE generation.singleton=1 AND generation.owner_uid=identity.owner_uid
@@ -44,6 +47,11 @@ Future<FamilyMirrorStatus> readFamilyMirrorStatus(DatabaseImpl db) async {
         )
         .getSingle();
     if (row.read<int>('enabled') != 1) return FamilyMirrorStatus.hidden;
+    final conflictState = row.readNullable<String>('conflict_state');
+    if (conflictState == 'superseded') return FamilyMirrorStatus.superseded;
+    if (conflictState == 'foreign_source') {
+      return FamilyMirrorStatus.foreignSource;
+    }
     if (row.read<int>('prepared') == 0) return FamilyMirrorStatus.waiting;
     if (row.read<int>('blocked') != 0) return FamilyMirrorStatus.blocked;
     if (row.read<int>('pending') != 0) return FamilyMirrorStatus.syncing;
@@ -51,10 +59,14 @@ Future<FamilyMirrorStatus> readFamilyMirrorStatus(DatabaseImpl db) async {
   }
   final identity = await db
       .customSelect(
-        'SELECT enabled FROM family_sync_identity WHERE singleton=1',
+        'SELECT enabled, conflict_state FROM family_sync_identity WHERE singleton=1',
       )
       .getSingle();
-  return identity.read<int>('enabled') == 1
-      ? FamilyMirrorStatus.waiting
-      : FamilyMirrorStatus.hidden;
+  if (identity.read<int>('enabled') != 1) return FamilyMirrorStatus.hidden;
+  final conflictState = identity.readNullable<String>('conflict_state');
+  if (conflictState == 'superseded') return FamilyMirrorStatus.superseded;
+  if (conflictState == 'foreign_source') {
+    return FamilyMirrorStatus.foreignSource;
+  }
+  return FamilyMirrorStatus.waiting;
 }

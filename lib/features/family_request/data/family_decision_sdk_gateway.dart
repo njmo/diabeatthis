@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:collection/collection.dart';
 
 import '../../../core/data_sources/firestore/family_membership_path.dart';
 import '../../../common/meal_advisor/meal_decision_answer.dart';
@@ -7,10 +8,20 @@ import '../domain/family_request.dart';
 import 'firestore_family_request_database.dart';
 
 class FamilyDecisionSdkGateway {
-  const FamilyDecisionSdkGateway(this.firestore, this.currentUid);
+  const FamilyDecisionSdkGateway(
+    this.firestore,
+    this.currentUid, {
+    this.deviceAdmission,
+  });
 
   final FirebaseFirestore firestore;
   final String? Function() currentUid;
+  final Future<bool> Function(String uid)? deviceAdmission;
+
+  Future<bool> allowsDevice(String uid) async =>
+      currentUid() == uid &&
+      (deviceAdmission == null || await deviceAdmission!(uid)) &&
+      currentUid() == uid;
 
   FirestoreFamilyRequestDatabase get database =>
       FirestoreFamilyRequestDatabase(firestore);
@@ -18,16 +29,13 @@ class FamilyDecisionSdkGateway {
   Future<({String familyId, FamilyRequestParticipant member})?> scope(
     String uid,
   ) async {
-    final binding =
-        (await firestore
-                .doc(familyMembershipPath(uid))
-                .get(const GetOptions(source: Source.server)))
-            .data();
-    if (currentUid() != uid || binding?['familyId'] is! String) return null;
+    if (!await allowsDevice(uid)) return null;
+    // fetchSettings already resolves and verifies membership transactionally.
     final settings = await FirestoreFamilyChatReads(
       firestore,
       currentUid,
     ).fetchSettings(uid);
+    if (currentUid() != uid || settings['familyId'] is! String) return null;
     return (
       familyId: settings['familyId'] as String,
       member: (uid: uid, epoch: settings['epoch'] as String),
@@ -98,23 +106,54 @@ class FamilyDecisionSdkGateway {
       .decisionInbox(familyId, member: member, child: child)
       .snapshots(includeMetadataChanges: true)
       .where(
-        (event) => !event.metadata.isFromCache && currentUid() == member.uid,
+        (event) =>
+            !event.metadata.isFromCache &&
+            !event.metadata.hasPendingWrites &&
+            currentUid() == member.uid,
       )
-      .map((event) => database.decodeDecisionInbox(familyId, event));
+      .distinct(
+        (previous, next) => const DeepCollectionEquality().equals(
+          [
+            for (final doc in previous.docs) [doc.id, doc.data()],
+          ],
+          [
+            for (final doc in next.docs) [doc.id, doc.data()],
+          ],
+        ),
+      )
+      .asyncMap(
+        (event) async => await allowsDevice(member.uid)
+            ? database.decodeDecisionInbox(familyId, event)
+            : <FamilyRequest>[],
+      );
 
-  Future<FamilyRequest?> find(String uid, String requestId) async {
+  Future<FamilyRequest?> find(String uid, String requestId) async =>
+      (await lookup(uid, requestId)).request;
+
+  /// Separate a confirmed missing request from denied admission, so callers
+  /// need not repeat the same admission check before looking up a request.
+  Future<({bool admitted, FamilyRequest? request})> lookup(
+    String uid,
+    String requestId,
+  ) async {
+    if (!await allowsDevice(uid)) return (admitted: false, request: null);
     final binding =
         (await firestore
                 .doc(familyMembershipPath(uid))
                 .get(const GetOptions(source: Source.server)))
             .data();
     final familyId = binding?['familyId'];
-    if (currentUid() != uid || familyId is! String) return null;
+    if (currentUid() != uid || familyId is! String)
+      return (admitted: false, request: null);
     final request = await database.read((
       familyId: familyId,
       requestId: requestId,
     ));
-    return request?.details is MealDecisionRequestDetails ? request : null;
+    if (currentUid() != uid) return (admitted: false, request: null);
+    return (
+      admitted: true,
+      request: request?.details is MealDecisionRequestDetails ? request : null,
+    );
   }
 
   Map<String, dynamic> project(FamilyRequest request) {
@@ -185,6 +224,8 @@ class FamilyDecisionSdkGateway {
     Map<String, Object?> values,
     String uid,
   ) async {
+    if (!await allowsDevice(uid))
+      throw StateError('Family phone is not active');
     switch (action) {
       case 'claim':
         await database.assignDecision(address, uid: uid);

@@ -4,7 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {initializeApp, deleteApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
-const {initializeTestEnvironment, assertFails, assertSucceeds} = require('@firebase/rules-unit-testing');
+const {initializeTestEnvironment, assertFails, assertSucceeds: assertRulesSucceeds} = require('@firebase/rules-unit-testing');
+async function assertSucceeds(operation) {
+  const callsite = new Error('Expected authorized chat operation to succeed');
+  try { return await assertRulesSucceeds(operation); }
+  catch (error) { callsite.message += `: ${error.message}`; throw callsite; }
+}
 const {arrayRemove, deleteDoc, disableNetwork, enableNetwork, getDoc, setDoc, doc, collection, getDocs, limit, onSnapshot, orderBy, query, runTransaction, updateDoc, FieldPath, serverTimestamp, Timestamp, where, writeBatch} = require('firebase/firestore');
 const {createChatService, DAY} = require('../support/chat_service.cjs');
 const {createFamilyService} = require('../../common/family_service.cjs');

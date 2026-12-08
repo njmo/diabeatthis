@@ -40,6 +40,18 @@ void main() {
       expect(allows(project: 'demo-family', selected: 'demo-family'), isFalse);
     },
   );
+  test('the default configured transport never accepts demo endpoints', () {
+    expect(
+      allowsConfiguredFamilyFirestore(
+        projectId: 'demo-diabeatthis-family',
+        cutoverProject: 'demo-diabeatthis-family',
+        publisherEpoch: '0123456789abcdef0123456789abcdef',
+        host: '10.0.2.2:8087',
+        sslEnabled: false,
+      ),
+      isFalse,
+    );
+  });
   test('the configured remote is shared and scoped to its configuration', () {
     final firestore = _Firestore();
     final container = ProviderContainer(

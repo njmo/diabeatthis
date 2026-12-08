@@ -10,9 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../common/app_mode/application_device_mode.dart';
 import '../common/meal_advisor/notifications/meal_decision_push.dart';
-import '../core/firebase/firebase_app_check_provider.dart';
+import '../core/firebase/initialize_family_firebase.dart';
+import '../core/firebase/local_family_firebase.dart';
 import '../core/logger/logger.dart';
-import '../firebase_options.dart';
 import 'app_container.dart';
 
 typedef BootstrapBuilder = FutureOr<Widget> Function();
@@ -51,6 +51,7 @@ Future<void> bootstrap(
 
       await (initializeFirebase ?? _initializeFirebase)();
       if (initializeFirebase == null &&
+          !localFamilyFirebaseRequested &&
           !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android &&
           Firebase.apps.isNotEmpty) {
@@ -75,17 +76,15 @@ Future<void> bootstrap(
 }
 
 Future<void> _initializeFirebase() async {
+  if (localFamilyFirebaseRequested) {
+    await initializeFamilyFirebase();
+    return;
+  }
   if (kIsWeb ||
       (defaultTargetPlatform != TargetPlatform.android &&
           !isCaregiverOnlyPlatform)) {
     return;
   }
 
-  if (Firebase.apps.isEmpty) {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-  }
-
-  await activateFamilyAppCheck();
+  await initializeFamilyFirebase();
 }

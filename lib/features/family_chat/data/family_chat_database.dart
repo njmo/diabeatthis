@@ -1372,6 +1372,31 @@ class FamilyChatDatabase extends GeneratedDatabase {
     );
     return true;
   });
+
+  /// Cheap existence probe for local retention work before a remote sync.
+  /// The freshly fetched configuration still applies retention and purges.
+  Future<bool> hasDueRetention(String scope, int now) async {
+    final row = await customSelect(
+      'SELECT (EXISTS(SELECT 1 FROM chat_messages WHERE scope=? AND expires_at<=?) '
+      'OR EXISTS(SELECT 1 FROM chat_tickets WHERE scope=? AND expires_at<=?) '
+      'OR EXISTS(SELECT 1 FROM chat_outbox WHERE scope=? AND '
+      '((expires_at<=? AND error IS NULL) OR retention_until<=?)) '
+      'OR EXISTS(SELECT 1 FROM chat_drafts WHERE scope=? AND retention_until<=?)) AS due',
+      variables: [
+        Variable(scope),
+        Variable(now),
+        Variable(scope),
+        Variable(now),
+        Variable(scope),
+        Variable(now),
+        Variable(now),
+        Variable(scope),
+        Variable(now),
+      ],
+    ).getSingle();
+    return row.read<int>('due') != 0;
+  }
+
   Future<void> purge(String scope, int serverNow) => transaction(() async {
     final previous = (await metadata('purgedAt:$scope'))?['time'] as int? ?? 0;
     await setMetadata('purgedAt:$scope', {

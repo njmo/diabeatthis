@@ -14,6 +14,8 @@ dependencies {
     implementation("androidx.window:window-java:1.0.0")
 }
 
+val localFirebase = System.getenv("DIABEATTHIS_LOCAL_FIREBASE") == "1"
+
 android {
     namespace = "com.example.diabeatthis"
     compileSdk = flutter.compileSdkVersion
@@ -38,6 +40,16 @@ android {
         versionName = flutter.versionName
     }
 
+    if (localFirebase) {
+        flavorDimensions += "firebase"
+        productFlavors {
+            create("localFirebase") {
+                dimension = "firebase"
+                applicationIdSuffix = ".local"
+            }
+        }
+    }
+
     signingConfigs {
         create("release") {
             if (hasReleaseSigning) {
@@ -55,6 +67,12 @@ android {
         release {
             signingConfig = signingConfigs.getByName("release")
         }
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        if (localFirebase && variant.buildType != "debug") variant.enable = false
     }
 }
 

@@ -6,6 +6,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/pre_history_projection_schema.dart';
+
 void main() {
   test(
     'version 25 links survive migration and can be explicitly dismissed',
@@ -23,6 +25,7 @@ void main() {
         remoteSource: 'https://example.com',
       );
       final id = (await MealWizardLinkRepository(db).forMeal(meal)).single.id;
+      await removeHistoricalMirrorCapture(db);
       await db.customStatement(
         'ALTER TABLE meal_wizard_link DROP COLUMN dismissed',
       );

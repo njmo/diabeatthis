@@ -33,6 +33,7 @@ import '../remote_database_provider.dart';
 import 'family_activity_catalog_scope.dart';
 import 'family_activity_schedules.dart';
 import 'family_scope_guard.dart';
+import 'family_recorded_meal_history.dart';
 import 'models/family_activity_log_details.dart';
 import 'models/family_ingredient_details.dart';
 import 'models/family_meal_details.dart';
@@ -279,6 +280,18 @@ class FamilyRecordPage extends ConsumerWidget {
                         showFallbackOnEmpty: true,
                         builder: (data) => mealBody(analysis: data),
                       );
+              }
+              if (body != null) {
+                body = Column(
+                  children: [
+                    FamilyRecordedMealHistory(
+                      key: ValueKey((uid, owner, source, id)),
+                      mealId: id,
+                      rows: rows,
+                    ),
+                    Expanded(child: body),
+                  ],
+                );
               }
             } else if (kind == 'activityLogs') {
               final state = familyActivityLogDetails(rows, id);

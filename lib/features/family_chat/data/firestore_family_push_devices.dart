@@ -35,6 +35,32 @@ class FirestoreFamilyPushDevices {
         }
       });
 
+  /// Call only after a confirmed ownership transfer to this installation.
+  /// Slots are bounded and the account is checked again after reading.
+  Future<void> revokeOtherInstallations(
+    String uid,
+    String keepInstallationId,
+  ) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(keepInstallationId)) {
+      throw ArgumentError('Invalid installation ID');
+    }
+    await firestore.runTransaction((transaction) async {
+      if (currentUid() != uid || _signingOut.contains(uid)) {
+        throw StateError('Family account changed or is signing out');
+      }
+      final records = await _readSlots(transaction, uid);
+      if (currentUid() != uid || _signingOut.contains(uid)) {
+        throw StateError('Family account changed or is signing out');
+      }
+      for (final record in records) {
+        if (record.exists &&
+            record.data()?['installationId'] != keepInstallationId) {
+          transaction.delete(record.reference);
+        }
+      }
+    });
+  }
+
   Future<List<DocumentSnapshot<Map<String, dynamic>>>> _readSlots(
     Transaction transaction,
     String uid,
@@ -92,8 +118,7 @@ class FirestoreFamilyPushDevices {
         records.where((record) => !record.exists).firstOrNull ??
         records.where((record) {
           final binding = record.data();
-          return binding?['familyId'] != familyId ||
-              binding?['epoch'] != epoch;
+          return binding?['familyId'] != familyId || binding?['epoch'] != epoch;
         }).firstOrNull;
     if (slot == null) throw StateError('Family device limit reached');
     final previousTokenCounter = previous?['tokenCounter'] as int? ?? 0;
