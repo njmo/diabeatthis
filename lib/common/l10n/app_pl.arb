@@ -3800,7 +3800,7 @@
   "mealReasonCalculationMissing": "Historia nie zawiera pełnego wyliczenia liczby minut. Nie odtwarzamy go z dzisiejszych ustawień.",
   "mealRecordedCarbsTitle": "Porcja a wpisy kalkulatora",
   "mealRecordedCarbEntry": "Powiązany zapis węglowodanów: {value}",
-  "mealRecordedCarbsCaution": "Wpisy pochodzą z pokazanego okna czasu; mogą dotyczyć także korekty lub innego jedzenia. Wyliczona insulina nie potwierdza podania dawki. Mniejsza liczba gramów w kalkulatorze nie dowodzi zjedzenia mniejszej porcji.",
+  "mealRecordedCarbsCaution": "Wpisy pochodzą z pokazanego okna czasu; mogą dotyczyć także korekty lub innego jedzenia. Wpis w kalkulatorze nie potwierdza podania bolusa. Mniejsza liczba gramów w kalkulatorze nie dowodzi zjedzenia mniejszej porcji.",
   "@mealRecordedCarbEntry": {"placeholders": {"value": {"type": "String"}}},
   "mealApplicationContextTitle": "Działanie aplikacji",
   "mealRecordedActionsTitle": "Zapisany przebieg działań",

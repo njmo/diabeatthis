@@ -533,14 +533,18 @@ class MealCalculatorRequestController {
       }
     }
     request.shownInAaps = (
-      // Down, so a missing fraction stays a missing gram; only an entry below
-      // one gram is raised to it, so it still reads as seen.
-      carbs: switch (request.tracker.enteredCarbsTotal) {
-        final total when total > 0 && total < 1 => 1,
-        final total => total.floor(),
+      // Down, so a missing fraction stays a missing gram, within the tracker's
+      // tolerance. Without a known owner the card only asks whether anything
+      // was entered, so an entry below one gram is raised to it.
+      carbs: switch (_wholeGrams(request.tracker.enteredCarbsTotal)) {
+        0
+            when !request.tracker.carbsOwnershipKnown &&
+                request.tracker.enteredCarbsTotal > 0 =>
+          1,
+        final grams => grams,
       },
       extendedCarbs: extendedCarbsCounted
-          ? request.tracker.scheduledExtendedCarbsTotal.floor()
+          ? _wholeGrams(request.tracker.scheduledExtendedCarbsTotal)
           : 0,
       carbsOwnershipKnown: request.tracker.carbsOwnershipKnown,
     );
@@ -597,3 +601,6 @@ class MealCalculatorRequestController {
     }
   }
 }
+
+/// Whole grams of an entered total, read with the tracker's tolerance.
+int _wholeGrams(num total) => (total + 0.001).floor();

@@ -506,10 +506,13 @@ void _shownInAapsTests() {
     MealCalculatorRequestController controller({
       bool linkSucceeds = true,
       Set<int>? claimedWizards = const {},
+      bool claimReadFails = false,
     }) {
       final owner = MealCalculatorRequestController(
         store: store,
-        readClaimedWizards: claimedWizards == null
+        readClaimedWizards: claimReadFails
+            ? (_) async => throw StateError('unresolved link')
+            : claimedWizards == null
             ? null
             : (_) async => claimedWizards,
         publishWindow: (_, _) async {},
@@ -517,7 +520,9 @@ void _shownInAapsTests() {
         projectExtendedConfirmation: (_, _, _, _) async {},
         linkExtendedCarbs: (_, _, _, _, _, _) async => linkSucceeds,
         onEntriesChanged: () => refreshes++,
-        onError: (error, stack) => Error.throwWithStackTrace(error, stack),
+        onError: (error, stack) => claimReadFails && error is StateError
+            ? null
+            : Error.throwWithStackTrace(error, stack),
         now: () => opened.add(const Duration(minutes: 1)),
       );
       addTearDown(owner.dispose);
@@ -599,12 +604,36 @@ void _shownInAapsTests() {
       expect(amounts()[7]?.enteredCarbs, 29);
     });
 
-    test('a fraction of a gram already counts as seen', () async {
-      final owner = controller();
+    test('a fraction of a gram from an unknown owner counts as seen', () async {
+      final owner = controller(claimedWizards: null);
       await owner.register(event, openedAt: opened);
       await owner.observe(evidence(carbs: 0.5));
 
       expect(amounts()[7]?.enteredCarbs, 1);
+    });
+
+    test('a fraction of a gram for this meal is not a gram entered', () async {
+      final owner = controller();
+      await owner.register(event, openedAt: opened);
+      await owner.observe(evidence(carbs: 0.5));
+
+      expect(amounts()[7]?.enteredCarbs, 0);
+    });
+
+    test('a total a rounding step below the request is entered', () async {
+      final owner = controller();
+      await owner.register(event, openedAt: opened);
+      await owner.observe(evidence(carbs: 29.9995));
+
+      expect(amounts()[7]?.enteredCarbs, 30);
+    });
+
+    test('a failed ownership read leaves the carbs untrusted', () async {
+      final owner = controller(claimReadFails: true);
+      await owner.register(event, openedAt: opened);
+      await owner.observe(evidence(carbs: 20));
+
+      expect(amounts()[7]?.carbsOwnershipKnown, isFalse);
     });
 
     test(

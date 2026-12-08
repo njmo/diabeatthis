@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 
 import '../../../core/drift/database_impl.dart';
@@ -83,12 +84,39 @@ class MealCalculatorStateUseCase {
           'SELECT DISTINCT w.created_at AS at FROM meal_wizard_link l '
           'JOIN bolus_wizard w ON w.local_id = l.local_wizard_id '
           'OR (l.remote_wizard_id IS NOT NULL '
-          'AND w.nightscout_id = l.remote_wizard_id) '
+          'AND w.nightscout_id = l.remote_wizard_id '
+          'AND w.remote_source = l.remote_source) '
           'WHERE l.dismissed = 0 AND l.meal_id != ?',
           variables: [Variable.withInt(mealId)],
           readsFrom: {db.mealWizardLink, db.bolusWizard},
         )
         .get();
+    // A recent link whose entry is not in the local mirror yet may own an
+    // entry of this window: the owner is then unknown.
+    final unresolved = await db
+        .customSelect(
+          'SELECT 1 FROM meal_wizard_link l '
+          'WHERE l.dismissed = 0 AND l.meal_id != ? AND l.created_at >= ? '
+          'AND NOT EXISTS (SELECT 1 FROM bolus_wizard w '
+          'WHERE w.local_id = l.local_wizard_id '
+          'OR (l.remote_wizard_id IS NOT NULL '
+          'AND w.nightscout_id = l.remote_wizard_id '
+          'AND w.remote_source = l.remote_source)) LIMIT 1',
+          variables: [
+            Variable.withInt(mealId),
+            Variable.withInt(
+              clock
+                  .now()
+                  .subtract(_unresolvedLinkHorizon)
+                  .millisecondsSinceEpoch,
+            ),
+          ],
+          readsFrom: {db.mealWizardLink, db.bolusWizard},
+        )
+        .get();
+    if (unresolved.isNotEmpty) {
+      throw StateError('A calculator link of another meal is unresolved');
+    }
     return {for (final row in rows) row.read<int>('at')};
   }
 
@@ -256,3 +284,5 @@ class MealCalculatorStateUseCase {
     );
   }
 }
+
+const _unresolvedLinkHorizon = Duration(days: 1);

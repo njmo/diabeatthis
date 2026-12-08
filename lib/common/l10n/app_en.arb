@@ -3343,7 +3343,7 @@
   "mealReasonCalculationMissing": "History does not contain the full calculation of the minutes. We do not reconstruct it using current settings.",
   "mealRecordedCarbsTitle": "Portion and calculator entries",
   "mealRecordedCarbEntry": "Linked carbohydrate record: {value}",
-  "mealRecordedCarbsCaution": "Entries come from the shown time window and may concern corrections or other food. Calculated insulin does not confirm delivery. Fewer grams in the calculator do not prove a smaller portion was eaten.",
+  "mealRecordedCarbsCaution": "Entries come from the shown time window and may concern corrections or other food. A calculator entry does not confirm the bolus was given. Fewer grams in the calculator do not prove a smaller portion was eaten.",
   "@mealRecordedCarbEntry": {"placeholders": {"value": {"type": "String"}}},
   "mealApplicationContextTitle": "App context",
   "mealRecordedActionsTitle": "Recorded actions",
