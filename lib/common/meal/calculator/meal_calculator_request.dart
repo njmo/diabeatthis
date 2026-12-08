@@ -29,7 +29,7 @@ class MealCalculatorRequest {
   /// entries owned elsewhere or left unlinked already excluded. Rebuilding the
   /// tracker from [toJson] cannot repeat those exclusions, so the card reads
   /// this instead; null until the monitor has checked the request.
-  ({int carbs, int extendedCarbs})? shownInAaps;
+  ({int carbs, int extendedCarbs, bool carbsOwnershipKnown})? shownInAaps;
 
   bool get hasPendingScheduledExtendedCarbs =>
       event.extendedCarbs > 0 &&
@@ -75,6 +75,7 @@ class MealCalculatorRequest {
       'shownInAaps': {
         'carbs': shown.carbs,
         'extendedCarbs': shown.extendedCarbs,
+        'carbsOwnershipKnown': shown.carbsOwnershipKnown,
       },
   };
 
@@ -103,6 +104,7 @@ class MealCalculatorRequest {
       request.shownInAaps = (
         carbs: shown['carbs'] as int? ?? 0,
         extendedCarbs: shown['extendedCarbs'] as int? ?? 0,
+        carbsOwnershipKnown: shown['carbsOwnershipKnown'] as bool? ?? false,
       );
     }
     return request;

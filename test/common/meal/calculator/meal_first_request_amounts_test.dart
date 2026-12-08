@@ -12,7 +12,11 @@ void main() {
     int extendedCarbs = 15,
     ExtendedCarbsDeliveryMode? mode,
     DateTime? addOnRequestedAt,
-    ({int carbs, int extendedCarbs})? shown = (carbs: 0, extendedCarbs: 0),
+    ({int carbs, int extendedCarbs, bool carbsOwnershipKnown})? shown = (
+      carbs: 0,
+      extendedCarbs: 0,
+      carbsOwnershipKnown: true,
+    ),
   }) => MealCalculatorRequest(
     event: AapsBolusSuggestionNotificationEvent(
       mealId: 7,
@@ -28,13 +32,18 @@ void main() {
 
   test('reads the first request grams and the grams already in AAPS', () {
     expect(
-      mealFirstRequestAmounts([request(shown: (carbs: 40, extendedCarbs: 5))]),
+      mealFirstRequestAmounts([
+        request(
+          shown: (carbs: 40, extendedCarbs: 5, carbsOwnershipKnown: true),
+        ),
+      ]),
       {
         7: (
           carbs: 40,
           extendedCarbs: 15,
           enteredCarbs: 40,
           enteredExtendedCarbs: 5,
+          carbsOwnershipKnown: true,
         ),
       },
     );
@@ -42,10 +51,16 @@ void main() {
 
   test('the verdict survives saving the request', () {
     final saved = MealCalculatorRequest.fromJson(
-      request(shown: (carbs: 20, extendedCarbs: 0)).toJson(),
+      request(
+        shown: (carbs: 20, extendedCarbs: 0, carbsOwnershipKnown: false),
+      ).toJson(),
     );
 
-    expect(saved.shownInAaps, (carbs: 20, extendedCarbs: 0));
+    expect(saved.shownInAaps, (
+      carbs: 20,
+      extendedCarbs: 0,
+      carbsOwnershipKnown: false,
+    ));
   });
 
   test('a request the monitor has not checked shows no grams', () {

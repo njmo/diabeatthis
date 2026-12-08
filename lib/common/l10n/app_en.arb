@@ -2970,6 +2970,8 @@
   "mealFinishWithoutExtendedCarbsFailed": "Could not finish the meal without eCarbs. Refresh and try again.",
   "mealNextStepEnterCalculator": "Enter the meal in the AAPS calculator and check the bolus",
   "mealNextStepEnterInCalculator": "Enter in the AAPS calculator and check the bolus",
+  "mealNextStepEnterRemainingCarbs": "Enter {grams} g more in the AAPS calculator",
+  "@mealNextStepEnterRemainingCarbs": {"placeholders": {"grams": {"type": "int"}}},
   "mealNextStepEnterExtendedCarbs": "Enter the eCarbs in AAPS",
   "mealNextStepConfirmCalculatorEntry": "AAPS has an unlinked calculator entry",
   "mealNextStepConfirmCalculatorEntryDetail": "Choose it or confirm that the bolus was delivered.",

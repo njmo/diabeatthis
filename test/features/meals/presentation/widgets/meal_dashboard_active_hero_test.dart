@@ -302,12 +302,33 @@ void main() {
           extendedCarbs: 15,
           enteredCarbs: 0,
           enteredExtendedCarbs: 5,
+          carbsOwnershipKnown: true,
         ),
       );
 
       expect(toEnter(lang.mealNextStepCarbs(40)), findsOneWidget);
       expect(entered(lang.mealNextStepExtendedCarbs(5)), findsOneWidget);
       expect(toEnter(lang.mealNextStepExtendedCarbs(10)), findsOneWidget);
+    });
+
+    testWidgets('a partial calculator entry asks only for the rest', (
+      tester,
+    ) async {
+      await showMeals(
+        tester,
+        meals: [waitingMeal()],
+        firstRequest: (
+          carbs: 40,
+          extendedCarbs: 15,
+          enteredCarbs: 25,
+          enteredExtendedCarbs: 0,
+          carbsOwnershipKnown: true,
+        ),
+      );
+
+      expect(find.text(lang.mealNextStepEnterRemainingCarbs(15)), findsOne);
+      expect(entered(lang.mealNextStepCarbs(25)), findsOneWidget);
+      expect(toEnter(lang.mealNextStepCarbs(15)), findsOneWidget);
     });
 
     testWidgets('a bolus recorded in AAPS shows no insulin dose', (
@@ -401,6 +422,7 @@ void main() {
             extendedCarbs: 15,
             enteredCarbs: 40,
             enteredExtendedCarbs: 0,
+            carbsOwnershipKnown: true,
           ),
         );
 

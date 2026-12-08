@@ -3410,6 +3410,8 @@
   "mealFinishWithoutExtendedCarbsFailed": "Nie udało się zakończyć posiłku bez eCarbs. Odśwież i spróbuj ponownie.",
   "mealNextStepEnterCalculator": "Wpisz posiłek do kalkulatora AAPS i sprawdź bolus",
   "mealNextStepEnterInCalculator": "Wpisz w kalkulatorze AAPS i sprawdź bolus",
+  "mealNextStepEnterRemainingCarbs": "Wpisz jeszcze {grams} g w kalkulatorze AAPS",
+  "@mealNextStepEnterRemainingCarbs": {"placeholders": {"grams": {"type": "int"}}},
   "mealNextStepEnterExtendedCarbs": "Wpisz eCarbs w AAPS",
   "mealNextStepConfirmCalculatorEntry": "W AAPS jest wpis kalkulatora bez powiązania",
   "mealNextStepConfirmCalculatorEntryDetail": "Wskaż go albo potwierdź, że bolus jest podany.",

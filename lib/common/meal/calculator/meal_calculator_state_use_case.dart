@@ -75,6 +75,23 @@ class MealCalculatorStateUseCase {
     ];
   }
 
+  /// Creation times of calculator entries linked to another meal. Links
+  /// recorded by Nightscout ID resolve through the local mirror's rows.
+  Future<Set<int>> readClaimedWizardTimes(int mealId) async {
+    final rows = await db
+        .customSelect(
+          'SELECT DISTINCT w.created_at AS at FROM meal_wizard_link l '
+          'JOIN bolus_wizard w ON w.local_id = l.local_wizard_id '
+          'OR (l.remote_wizard_id IS NOT NULL '
+          'AND w.nightscout_id = l.remote_wizard_id) '
+          'WHERE l.dismissed = 0 AND l.meal_id != ?',
+          variables: [Variable.withInt(mealId)],
+          readsFrom: {db.mealWizardLink, db.bolusWizard},
+        )
+        .get();
+    return {for (final row in rows) row.read<int>('at')};
+  }
+
   /// Entries linked to another meal, or to another request of this meal.
   Future<Set<int>> readClaimedExtendedCarbs(
     int mealId,

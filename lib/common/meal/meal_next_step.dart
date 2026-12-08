@@ -8,6 +8,9 @@ typedef MealFirstRequestAmounts = ({
   int extendedCarbs,
   int enteredCarbs,
   int enteredExtendedCarbs,
+
+  /// Whether [enteredCarbs] excludes calculator entries of other meals.
+  bool carbsOwnershipKnown,
 });
 
 /// The one thing the child is asked to do next for an active meal.
@@ -72,6 +75,9 @@ class MealNextStep {
 
   /// The child may start eating without the first request's eCarbs.
   final bool canStartEatingWithoutExtendedCarbs;
+
+  /// Part of the carbs is in the calculator and only the rest is missing.
+  bool get carbsPartlyEntered => enteredCarbs != null && carbs != null;
 
   /// The step waits for an entry in AAPS rather than an action in this app.
   bool get waitsForAaps => switch (action) {
@@ -156,11 +162,14 @@ MealNextStep _requestStep({
   final waitingForBolus = status == 'waiting-for-bolus';
   // Only the first request has no saved amounts the seen entry could miss.
   if (request == null) {
-    // Calculator carbs are summed without knowing which meal owns the entry,
-    // so they are never shown as done here: once any are seen the step asks
-    // to confirm the entry instead, and the chip goes rather than invite a
-    // second entry. Done carbs show once the monitor accepts the bolus.
-    final carbs = (firstRequest?.enteredCarbs ?? 0) > 0
+    // Calculator carbs of other meals are excluded when the monitor could
+    // read the links; a partial entry then shows its part as done and asks
+    // only for the rest. Without that read the sum may hold another meal's
+    // entry, so seen carbs drop the chip rather than turn green or invite a
+    // second entry.
+    final carbs = firstRequest?.carbsOwnershipKnown == true
+        ? _split(firstRequest?.carbs, firstRequest?.enteredCarbs)
+        : (firstRequest?.enteredCarbs ?? 0) > 0
         ? (entered: null, missing: null)
         : (entered: null, missing: _positive(firstRequest?.carbs));
     // eCarbs counts exclude entries owned elsewhere or left unlinked; a
@@ -170,7 +179,11 @@ MealNextStep _requestStep({
       firstRequest?.enteredExtendedCarbs,
     );
     return MealNextStep(
-      calculatorEntrySeen
+      // An entry seen by counting another meal's carbs does not cover this
+      // one: while its own carbs fall short, the calculator stays the step.
+      calculatorEntrySeen &&
+              !(firstRequest?.carbsOwnershipKnown == true &&
+                  carbs.missing != null)
           ? MealNextAction.confirmCalculatorEntry
           : MealNextAction.enterCalculator,
       carbs: carbs.missing,

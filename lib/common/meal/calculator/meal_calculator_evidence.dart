@@ -89,6 +89,10 @@ class MealCalculatorEvidence {
     carbsEntered = false;
     enteredCarbsTotal = 0;
     scheduledExtendedCarbsTotal = 0;
+    final claimedWizards = (payload['claimedWizards'] as List?)
+        ?.whereType<int>()
+        .toSet();
+    carbsOwnershipKnown = claimedWizards != null;
     extendedCarbsConfirmed = event.extendedCarbs <= 0;
     extendedCarbsSurplus = false;
     if (event.carbs < 0) {
@@ -129,7 +133,11 @@ class MealCalculatorEvidence {
       0,
       (sum, row) => sum + (row['carbs'] as num),
     );
-    enteredCarbsTotal = enteredCarbs;
+    // Only for showing grams: entries owned by another meal never count, but
+    // the bolus decisions above keep their own rules.
+    enteredCarbsTotal = matching
+        .where((row) => claimedWizards?.contains(row['at']) != true)
+        .fold<num>(0, (sum, row) => sum + (row['carbs'] as num));
     final deliveredCarbs = matching
         .where((row) => row['complete'] == true)
         .fold<num>(0, (sum, row) => sum + (row['carbs'] as num));
@@ -200,6 +208,9 @@ class MealCalculatorEvidence {
   /// even when they fall short of the request.
   num enteredCarbsTotal = 0;
   num scheduledExtendedCarbsTotal = 0;
+
+  /// Whether [enteredCarbsTotal] already excludes entries of other meals.
+  bool carbsOwnershipKnown = false;
   bool extendedCarbsSurplus = false;
 
   /// The unambiguous eCarbs entries matching the schedule, even when they do

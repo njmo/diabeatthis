@@ -27,6 +27,7 @@ class MealCalculatorRequestController {
     this.readAcceptedWizards,
     this.readExtendedReceipts,
     this.remindExtendedCarbs,
+    this.readClaimedWizards,
     this.readClaimedExtendedCarbs,
     this.extendedCarbsSkipped,
     this.linkExtendedCarbs,
@@ -62,6 +63,10 @@ class MealCalculatorRequestController {
     DateTime? expectedStart,
   )?
   remindExtendedCarbs;
+
+  /// Creation times of calculator entries linked to another meal; they never
+  /// count toward the grams the card shows for this one.
+  final Future<Set<int>> Function(int mealId)? readClaimedWizards;
 
   /// Start times of eCarbs entries owned by another meal or another request
   /// of this meal. A null request is the meal's first calculator request.
@@ -477,6 +482,14 @@ class MealCalculatorRequestController {
         onError(error, stack);
       }
     }
+    if (id != null && readClaimedWizards != null) {
+      try {
+        evidence['claimedWizards'] = (await readClaimedWizards!(id)).toList();
+      } catch (error, stack) {
+        // Without it the card does not trust the calculator carbs.
+        onError(error, stack);
+      }
+    }
     var complete = request.tracker.update(evidence);
     var extendedCarbsCounted = true;
     if (id != null &&
@@ -520,11 +533,16 @@ class MealCalculatorRequestController {
       }
     }
     request.shownInAaps = (
-      // Up, so even a fraction of a gram reads as an entry already seen.
-      carbs: request.tracker.enteredCarbsTotal.ceil(),
+      // Down, so a missing fraction stays a missing gram; only an entry below
+      // one gram is raised to it, so it still reads as seen.
+      carbs: switch (request.tracker.enteredCarbsTotal) {
+        final total when total > 0 && total < 1 => 1,
+        final total => total.floor(),
+      },
       extendedCarbs: extendedCarbsCounted
           ? request.tracker.scheduledExtendedCarbsTotal.floor()
           : 0,
+      carbsOwnershipKnown: request.tracker.carbsOwnershipKnown,
     );
     if (id != null && request.tracker.extendedCarbsSurplus) {
       try {

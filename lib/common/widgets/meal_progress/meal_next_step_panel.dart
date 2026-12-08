@@ -6,6 +6,8 @@ import '../../meal/meal_next_step.dart';
 /// The title of a step that waits on AAPS or needs a check; the remaining
 /// steps are named by the card's main button.
 String? mealNextStepTitle(MealNextStep? step) => switch (step?.action) {
+  MealNextAction.enterCalculator when step!.carbsPartlyEntered =>
+    lang.mealNextStepEnterRemainingCarbs(step.carbs!),
   MealNextAction.enterCalculator => lang.mealNextStepEnterCalculator,
   MealNextAction.enterCarbs || MealNextAction.enterCarbsAndExtendedCarbs =>
     lang.mealNextStepEnterInCalculator,

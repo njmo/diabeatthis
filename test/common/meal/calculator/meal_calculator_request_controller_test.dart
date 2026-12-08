@@ -503,9 +503,15 @@ void _shownInAapsTests() {
     late MemoryMealCalculatorRequestStore store;
     late int refreshes;
 
-    MealCalculatorRequestController controller({bool linkSucceeds = true}) {
+    MealCalculatorRequestController controller({
+      bool linkSucceeds = true,
+      Set<int>? claimedWizards = const {},
+    }) {
       final owner = MealCalculatorRequestController(
         store: store,
+        readClaimedWizards: claimedWizards == null
+            ? null
+            : (_) async => claimedWizards,
         publishWindow: (_, _) async {},
         readContext: (_) async => null,
         projectExtendedConfirmation: (_, _, _, _) async {},
@@ -535,6 +541,7 @@ void _shownInAapsTests() {
         extendedCarbs: 15,
         enteredCarbs: 0,
         enteredExtendedCarbs: 0,
+        carbsOwnershipKnown: true,
       ));
     });
 
@@ -547,6 +554,49 @@ void _shownInAapsTests() {
       expect(amounts()[7]?.carbs, 30);
       // The meal still has no full entry, yet the card must refresh.
       expect(refreshes, greaterThan(0));
+    });
+
+    test('entries owned by another meal do not count for this one', () async {
+      final otherAt = wizardAt.add(const Duration(minutes: 2));
+      final owner = controller(
+        claimedWizards: {otherAt.millisecondsSinceEpoch},
+      );
+      await owner.register(event, openedAt: opened);
+      await owner.observe({
+        'submissions': [
+          {
+            'at': wizardAt.millisecondsSinceEpoch,
+            'carbs': 25,
+            'valid': true,
+            'complete': true,
+          },
+          {
+            'at': otherAt.millisecondsSinceEpoch,
+            'carbs': 30,
+            'valid': true,
+            'complete': true,
+          },
+        ],
+      });
+
+      expect(amounts()[7]?.enteredCarbs, 25);
+      expect(amounts()[7]?.carbsOwnershipKnown, isTrue);
+    });
+
+    test('without the ownership read the carbs are not trusted', () async {
+      final owner = controller(claimedWizards: null);
+      await owner.register(event, openedAt: opened);
+      await owner.observe(evidence(carbs: 20));
+
+      expect(amounts()[7]?.carbsOwnershipKnown, isFalse);
+    });
+
+    test('a fraction short of the request leaves a gram missing', () async {
+      final owner = controller();
+      await owner.register(event, openedAt: opened);
+      await owner.observe(evidence(carbs: 29.2));
+
+      expect(amounts()[7]?.enteredCarbs, 29);
     });
 
     test('a fraction of a gram already counts as seen', () async {

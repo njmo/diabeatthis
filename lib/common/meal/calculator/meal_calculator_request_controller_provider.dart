@@ -121,6 +121,13 @@ final mealCalculatorRequestControllerProvider =
             confirmed,
           );
         },
+        readClaimedWizards: (id) async {
+          final useCase = stateUseCase();
+          if (useCase == null) {
+            throw StateError('calculator links are unavailable');
+          }
+          return useCase.readClaimedWizardTimes(id);
+        },
         readClaimedExtendedCarbs: (id, requestAt) async {
           final useCase = stateUseCase();
           if (useCase == null) {

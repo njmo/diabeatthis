@@ -160,6 +160,7 @@ void main() {
       extendedCarbs: 15,
       enteredCarbs: 0,
       enteredExtendedCarbs: 0,
+      carbsOwnershipKnown: true,
     );
 
     test('the first request shows its grams while nothing is entered', () {
@@ -175,8 +176,61 @@ void main() {
       expect(step.enteredExtendedCarbs, isNull);
     });
 
-    test('seen calculator carbs drop the chip instead of turning green', () {
-      // The sum cannot tell which meal owns the entry.
+    test('owned partial carbs show what is in and what is still missing', () {
+      final step = mealNextStep(
+        status: 'waiting-for-bolus',
+        firstRequest: (
+          carbs: 40,
+          extendedCarbs: 15,
+          enteredCarbs: 25,
+          enteredExtendedCarbs: 0,
+          carbsOwnershipKnown: true,
+        ),
+      )!;
+
+      expect(step.action, MealNextAction.enterCalculator);
+      expect(step.enteredCarbs, 25);
+      expect(step.carbs, 15);
+      expect(step.carbsPartlyEntered, isTrue);
+    });
+
+    test('an entry seen only with other meals\' carbs still asks for more', () {
+      // The seen entry reaches the request only by counting another meal's.
+      final step = mealNextStep(
+        status: 'waiting-for-bolus',
+        calculatorEntrySeen: true,
+        firstRequest: (
+          carbs: 40,
+          extendedCarbs: 0,
+          enteredCarbs: 25,
+          enteredExtendedCarbs: 0,
+          carbsOwnershipKnown: true,
+        ),
+      )!;
+
+      expect(step.action, MealNextAction.enterCalculator);
+      expect(step.carbs, 15);
+    });
+
+    test('an entry seen only through another meal\'s carbs asks for all', () {
+      final step = mealNextStep(
+        status: 'waiting-for-bolus',
+        calculatorEntrySeen: true,
+        firstRequest: (
+          carbs: 40,
+          extendedCarbs: 0,
+          enteredCarbs: 0,
+          enteredExtendedCarbs: 0,
+          carbsOwnershipKnown: true,
+        ),
+      )!;
+
+      expect(step.action, MealNextAction.enterCalculator);
+      expect(step.carbs, 40);
+    });
+
+    test('seen calculator carbs of unknown owner drop the chip', () {
+      // Without the ownership read the sum may hold another meal's entry.
       for (final entered in [25, 40]) {
         final step = mealNextStep(
           status: 'waiting-for-bolus',
@@ -186,6 +240,7 @@ void main() {
             extendedCarbs: 15,
             enteredCarbs: entered,
             enteredExtendedCarbs: 5,
+            carbsOwnershipKnown: false,
           ),
         )!;
 
@@ -205,6 +260,7 @@ void main() {
           extendedCarbs: 15,
           enteredCarbs: 40,
           enteredExtendedCarbs: 20,
+          carbsOwnershipKnown: true,
         ),
       )!;
 

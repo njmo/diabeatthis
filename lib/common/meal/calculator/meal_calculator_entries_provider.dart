@@ -61,6 +61,7 @@ Map<int, MealFirstRequestAmounts> mealFirstRequestAmounts(
                 : request.event.extendedCarbs,
             enteredCarbs: shown.carbs,
             enteredExtendedCarbs: shown.extendedCarbs,
+            carbsOwnershipKnown: shown.carbsOwnershipKnown,
           ),
 };
 
