@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../common/l10n/language.dart';
+import '../../family_chat/application/use_cases/confirm_family_treatment.dart';
 import '../../family_chat/domain/family_treatment_carbs.dart';
 import '../../family_chat/presentation/family_treatment_text.dart';
 import '../../family_chat/presentation/models/family_chat_message_view_model.dart';
@@ -105,6 +106,13 @@ class _ConsumedQuantityEditorState extends State<_ConsumedQuantityEditor> {
     try {
       await confirm(amount);
       if (mounted) Navigator.pop(context, amount);
+    } on PatientTreatmentAuthorizationUnavailable {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = context.lang.familyChatTreatmentPatientSourceUnbound;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {

@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:diabeatthis/app/providers/app_event_router_provider.dart';
 import 'package:diabeatthis/core/data/provider/monitor_service_enabled_provider.dart';
 import 'package:diabeatthis/core/data/provider/shared_prefs_provider.dart';
+import 'package:diabeatthis/core/data_sources/config/data_source_config.dart';
+import 'package:diabeatthis/features/settings/application/sync_account_cloud_settings.dart';
 import 'package:diabeatthis/core/data_sources/nightscout/nightscout_storage_keys.dart';
 import 'package:diabeatthis/core/data_sources/nightscout/nightscout_token_validator.dart';
 import 'package:diabeatthis/features/settings/application/save_nightscout_settings_use_case.dart';
@@ -16,6 +20,7 @@ void main() {
   late SharedPreferences prefs;
   late UnavailableNightscoutTokenValidator validator;
   late ProviderContainer container;
+  late _SlowCloudSync cloud;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({
@@ -26,9 +31,11 @@ void main() {
     });
     prefs = await SharedPreferences.getInstance();
     validator = UnavailableNightscoutTokenValidator();
+    cloud = _SlowCloudSync();
     container = ProviderContainer(
       overrides: [
         sharedPrefsProvider.overrideWith((_) async => prefs),
+        syncAccountCloudSettingsProvider.overrideWithValue(cloud),
         nightscoutTokenValidatorProvider.overrideWithValue(validator),
         monitorServiceEnabledProvider.overrideWith((_) => false),
         appEventRouterProvider.overrideWithValue(
@@ -37,6 +44,9 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    addTearDown(() {
+      if (!cloud.result.isCompleted) cloud.result.complete();
+    });
   });
 
   Future<void> save({
@@ -60,6 +70,16 @@ void main() {
       expect(validator.calls, 0);
       expect(prefs.getString(childNameKey), 'After');
       expect(prefs.getBool(nightscoutTempTargetsEnabledKey), isTrue);
+    },
+  );
+
+  test(
+    'local save completes while optional cloud publication is pending',
+    () async {
+      await save(enabled: false).timeout(const Duration(seconds: 2));
+      expect(cloud.started.isCompleted, isTrue);
+      expect(cloud.result.isCompleted, isFalse);
+      expect(prefs.getBool(nightscoutTempTargetsEnabledKey), isFalse);
     },
   );
 
@@ -142,4 +162,20 @@ class UnavailableNightscoutTokenValidator extends NightscoutTokenValidator {
       NightscoutTokenIssue.unavailable,
     );
   }
+}
+
+class _SlowCloudSync implements SyncAccountCloudSettings {
+  final started = Completer<void>();
+  final result = Completer<void>();
+  @override
+  PersistAccountPreference? prepareSynchronization({
+    bool updateUrl = false,
+    String? url,
+    DataSourceConfig? config,
+  }) => (_) async {
+    if (!started.isCompleted) started.complete();
+    await result.future;
+  };
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

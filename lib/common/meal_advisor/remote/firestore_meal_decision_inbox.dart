@@ -5,6 +5,7 @@ import '../../../features/family_request/data/family_decision_sdk_gateway.dart';
 import '../../app_mode/application_device_mode.dart';
 import '../../auth/google_authentication_providers.dart';
 import '../../family/family_firestore_provider.dart';
+import '../../family_sync/active_child_device_guard.dart';
 
 abstract interface class MealDecisionInboxReader {
   Future<Map<String, dynamic>> read(String uid);
@@ -19,6 +20,7 @@ final familyDecisionSdkGatewayProvider = Provider<FamilyDecisionSdkGateway?>((
     firestore,
     () =>
         ref.mounted ? ref.read(googleAccountProvider).asData?.value?.uid : null,
+    deviceAdmission: ref.watch(familyDeviceAdmissionProvider),
   );
 });
 

@@ -6,34 +6,58 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('local demo project cannot send cloud callable requests', () async {
+    final transport = AuthenticatedCallableTransport(
+      client: MockClient(
+        (_) async => throw StateError('Unexpected network request'),
+      ),
+      projectId: 'demo-diabeatthis-family',
+      identity: () async => throw StateError('Unexpected token retrieval'),
+      currentUid: () => 'local-user',
+    );
+    await expectLater(
+      transport.call('createFamilyInviteV2', {}),
+      throwsA(
+        isA<CallableFailure>().having(
+          (error) => error.code,
+          'code',
+          'unavailable',
+        ),
+      ),
+    );
+  });
+
   for (final status in [403, 503]) {
-    test('pairing drops private details and normalizes client errors: $status', () async {
-      final transport = AuthenticatedCallableTransport(
-        client: MockClient(
-          (_) async => http.Response(
-            '{"error":{"status":"PERMISSION_DENIED","details":{"reason":"private-server-detail"}}}',
-            status,
+    test(
+      'pairing drops private details and normalizes client errors: $status',
+      () async {
+        final transport = AuthenticatedCallableTransport(
+          client: MockClient(
+            (_) async => http.Response(
+              '{"error":{"status":"PERMISSION_DENIED","details":{"reason":"private-server-detail"}}}',
+              status,
+            ),
           ),
-        ),
-        projectId: 'test',
-        identity: () async =>
-            const CallableIdentity('child', 'token', 'attestation'),
-        currentUid: () => 'child',
-      );
-      await expectLater(
-        transport.call('requestFamilyJoinV2', {}),
-        throwsA(
-          isA<CallableFailure>()
-              .having((error) => error.code, 'code', 'unavailable')
-              .having((error) => error.rejectionReason, 'reason', isNull)
-              .having(
-                (error) => error.rejectionCode,
-                'rejection code',
-                status == 403 ? 'permission-denied' : null,
-              ),
-        ),
-      );
-    });
+          projectId: 'test',
+          identity: () async =>
+              const CallableIdentity('child', 'token', 'attestation'),
+          currentUid: () => 'child',
+        );
+        await expectLater(
+          transport.call('requestFamilyJoinV2', {}),
+          throwsA(
+            isA<CallableFailure>()
+                .having((error) => error.code, 'code', 'unavailable')
+                .having((error) => error.rejectionReason, 'reason', isNull)
+                .having(
+                  (error) => error.rejectionCode,
+                  'rejection code',
+                  status == 403 ? 'permission-denied' : null,
+                ),
+          ),
+        );
+      },
+    );
   }
   test(
     'calls include Google ID token and App Check without accepting arbitrary function names',

@@ -32,6 +32,45 @@ void main() {
     mirrorToLocal: false,
   );
 
+  testWidgets('reopened setup pins already restored local account', (
+    tester,
+  ) async {
+    final auth = SetupGoogleAuthenticationTestRepository();
+    addTearDown(auth.dispose);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          readSetupLocalDataOwnerProvider.overrideWithValue(
+            () async => 'restored-owner',
+          ),
+          googleAuthenticationRepositoryProvider.overrideWithValue(auth),
+          sharedPrefsProvider.overrideWith((ref) async => prefs),
+          dataSourceConfigProvider.overrideWith((ref) async => local),
+          dataSourceOptionAvailabilityProvider.overrideWith(
+            (ref) async => const DataSourceOptionAvailability(
+              aapsInstalled: true,
+              xdripInstalled: false,
+            ),
+          ),
+        ],
+        child: localizedMaterialApp(home: const InitialConfigurationPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final wizard = tester.state<SetupWizardViewState>(find.byType(SetupWizard));
+    expect(wizard.controller.state.cloudRestoredChildUid, 'restored-owner');
+    await wizard.controller.continueWithoutGoogle();
+    expect(wizard.controller.state.currentStep, SetupStep.start);
+    auth.accounts.add(const GoogleAccount(uid: 'other', displayName: 'Other'));
+    await tester.pumpAndSettle();
+    expect(wizard.controller.canUseMode(SetupDeviceMode.caregiver), isFalse);
+    await wizard.next(tester.element(find.byType(SetupWizard)));
+    await tester.pumpAndSettle();
+    expect(wizard.controller.state.currentStep, SetupStep.start);
+  });
+
   testWidgets(
     'initial wizard preserves profile photo entry and delegates the patient draft to the existing save use case',
     (tester) async {
@@ -49,6 +88,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            readSetupLocalDataOwnerProvider.overrideWithValue(() async => null),
             googleAuthenticationRepositoryProvider.overrideWithValue(auth),
             sharedPrefsProvider.overrideWith((ref) async => prefs),
             dataSourceConfigProvider.overrideWith((ref) async => local),
@@ -115,6 +155,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            readSetupLocalDataOwnerProvider.overrideWithValue(() async => null),
             applyCaregiverConfigurationProvider.overrideWith(
               (ref) =>
                   ScriptedCaregiverConfigurationUseCase(ref, caregiverWrites),

@@ -31,6 +31,9 @@ class FamilyMirrorStatusBanner extends ConsumerWidget {
       FamilyMirrorStatus.waiting => context.lang.familyMirrorWaiting,
       FamilyMirrorStatus.failed => context.lang.familyMirrorRetry,
       FamilyMirrorStatus.blocked => context.lang.familyMirrorBlocked,
+      FamilyMirrorStatus.foreignSource =>
+        context.lang.familySyncForeignSourceTitle,
+      FamilyMirrorStatus.superseded => context.lang.familySyncSupersededTitle,
       _ => context.lang.familyMirrorSynchronized,
     };
     return Material(

@@ -34,7 +34,66 @@ class GuardedSyncTestPageState extends FamilySyncPageState {
   }
 }
 
+class PendingRestorePage extends GuardedSyncTestPage {
+  const PendingRestorePage({super.key});
+  @override
+  FamilySyncPageState createState() => PendingRestorePageState();
+}
+
+class PendingRestorePageState extends GuardedSyncTestPageState {
+  @override
+  void initState() {
+    transferPending = true;
+    conflictState = 'foreign_source';
+    typedTransport = true;
+    super.initState();
+  }
+}
+
 void main() {
+  testWidgets(
+    'pending installed transfer exposes only recovery, not reset or OFF',
+    (tester) async {
+      final db = DatabaseImpl(NativeDatabase.memory());
+      addTearDown(db.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            googleAccountProvider.overrideWith(
+              (_) => Stream.value(const GoogleAccount(uid: 'child')),
+            ),
+            applicationDeviceModeProvider.overrideWith(
+              (_) async => ApplicationDeviceMode.patient,
+            ),
+            secureFamilyStatusProvider.overrideWith(
+              (_, __) => Stream.value(const FamilyStatus()),
+            ),
+          ],
+          child: localizedMaterialApp(home: const PendingRestorePage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('family-sync-transfer-button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('family-sync-not-now-button')),
+        findsNothing,
+      );
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).onChanged,
+        isNull,
+      );
+      expect(
+        find.byType(OutlinedButton),
+        findsOneWidget,
+      ); // sync status, not reset
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'sync cannot be disabled on loading paired or failed family status; stale actions recheck',
     (tester) async {

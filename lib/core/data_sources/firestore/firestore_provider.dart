@@ -10,7 +10,7 @@ final firestoreProvider = Provider<FirebaseFirestore?>(
 
 bool usesTypedFamilyFirestore(FirebaseFirestore firestore) {
   final settings = firestore.settings;
-  return allowsTypedFamilyFirestore(
+  return allowsConfiguredFamilyFirestore(
     projectId: firestore.app.options.projectId,
     publisherEpoch: familyMirrorPublisherEpoch,
     cutoverProject: familyMirrorCutoverProject,

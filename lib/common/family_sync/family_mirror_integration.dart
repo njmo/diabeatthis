@@ -258,9 +258,82 @@ const familyMirrorIntegrations = <FamilyMirrorIntegration>[
     ],
   ),
   FamilyMirrorIntegration(
+    'mealWizardLinks',
+    'meal_wizard_link',
+    ['id'],
+    [
+      'id',
+      'dismissed',
+      'meal_id',
+      'remote_wizard_id',
+      'remote_source',
+      'relation_type',
+      'created_at',
+    ],
+  ),
+  FamilyMirrorIntegration(
+    'mealAdvisorResults',
+    'meal_advisor_result',
+    ['meal_id'],
+    [
+      'meal_id',
+      'result',
+      'initial_wait_time',
+      'final_wait_time',
+      'wait_time_ignored',
+      'extended_carbs_grams',
+      'extended_carbs_delivery_mode',
+      'extended_carbs_delay_minutes',
+      'extended_carbs_duration_minutes',
+      'decision_reason',
+      'advice_source',
+      'caregiver_uid',
+      'caregiver_request_id',
+      'version',
+      'created_at',
+      'updated_at',
+    ],
+  ),
+  FamilyMirrorIntegration(
+    'stressEvents',
+    'stress_event',
+    ['id'],
+    [
+      'id',
+      'source',
+      'external_id',
+      'notes',
+      'ended_at',
+      'stress_level',
+      'occurred_at',
+      'recorded_at',
+    ],
+  ),
+  FamilyMirrorIntegration(
     'workflowLocks',
     'family_workflow_lock',
     ['id'],
     ['id', 'kind', 'entity_id', 'phase', 'active', 'updated_at'],
   ),
 ];
+
+/// Historical records are available only under typed, scoped mirror rules.
+const familyMirrorTypedOnlyKinds = {
+  'mealWizardLinks',
+  'mealAdvisorResults',
+  'stressEvents',
+};
+
+Iterable<FamilyMirrorIntegration> get legacyFamilyMirrorIntegrations =>
+    familyMirrorIntegrations.where(
+      (entry) => !familyMirrorTypedOnlyKinds.contains(entry.kind),
+    );
+
+/// Only these projections expose the optimistic version token to the server.
+bool mirrorKindUsesChangeToken(String kind) => const {
+  'meals',
+  'activities',
+  'activitySchedules',
+  'activityOccurrences',
+  'activityOccurrenceReschedules',
+}.contains(kind);

@@ -68,7 +68,7 @@
     "local": ["owner_uid","payload","is_synced","is_deleted"]
   },
   "family_sync_identity": {
-    "local": ["singleton","source_id","owner_uid","enabled","enabled_revision","is_synced","is_deleted"]
+    "local": ["singleton","source_id","owner_uid","enabled","enabled_revision","device_lease","conflict_state","conflict_remote_source_id","is_synced","is_deleted"]
   },
   "family_sync_outbox": {
     "local": ["kind","entity_id","revision","acknowledged_revision","deleted","payload","is_synced","is_deleted"]
@@ -128,7 +128,7 @@
     "local": ["is_synced","is_deleted"]
   },
   "meal_advisor_result": {
-    "restore": ["meal_id","result","initial_wait_time","final_wait_time","wait_time_ignored","extended_carbs_grams","extended_carbs_delivery_mode","extended_carbs_delay_minutes","extended_carbs_duration_minutes","decision_reason","advice_source","caregiver_uid","caregiver_request_id","version","created_at","updated_at"],
+    "shared": ["meal_id","result","initial_wait_time","final_wait_time","wait_time_ignored","extended_carbs_grams","extended_carbs_delivery_mode","extended_carbs_delay_minutes","extended_carbs_duration_minutes","decision_reason","advice_source","caregiver_uid","caregiver_request_id","version","created_at","updated_at"],
     "local": ["is_synced","is_deleted"]
   },
   "meal_decision_edit_lock": {
@@ -159,7 +159,7 @@
     "local": ["is_synced","is_deleted"]
   },
   "meal_wizard_link": {
-    "restore": ["id","dismissed","meal_id","remote_wizard_id","remote_source","relation_type","created_at"],
+    "shared": ["id","dismissed","meal_id","remote_wizard_id","remote_source","relation_type","created_at"],
     "review": ["local_wizard_id"],
     "local": ["is_synced","is_deleted"]
   },
@@ -177,7 +177,7 @@
     "local": ["is_synced","is_deleted"]
   },
   "stress_event": {
-    "restore": ["id","source","external_id","notes","ended_at","stress_level","occurred_at","recorded_at"],
+    "shared": ["id","source","external_id","notes","ended_at","stress_level","occurred_at","recorded_at"],
     "local": ["is_synced","is_deleted"]
   },
   "temp_target_operation": {

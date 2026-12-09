@@ -18,11 +18,27 @@ Future<void> installFamilyMirrorSchema(
       is_deleted INTEGER NOT NULL DEFAULT 0
     )
     ''');
-  await db.customStatement(
-    '''CREATE TABLE IF NOT EXISTS family_sync_identity (
+  await db.customStatement('''CREATE TABLE IF NOT EXISTS family_sync_identity (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1), source_id TEXT NOT NULL,
-    owner_uid TEXT, enabled INTEGER NOT NULL DEFAULT 0, enabled_revision INTEGER NOT NULL DEFAULT 0)''',
-  );
+    owner_uid TEXT, enabled INTEGER NOT NULL DEFAULT 0, enabled_revision INTEGER NOT NULL DEFAULT 0,
+    device_lease TEXT, conflict_state TEXT, conflict_remote_source_id TEXT)''');
+  final identityColumns = await db
+      .customSelect('PRAGMA table_info(family_sync_identity)')
+      .get();
+  final identityColumnNames = identityColumns
+      .map((column) => column.read<String>('name'))
+      .toSet();
+  for (final column in [
+    'device_lease',
+    'conflict_state',
+    'conflict_remote_source_id',
+  ]) {
+    if (!identityColumnNames.contains(column)) {
+      await db.customStatement(
+        'ALTER TABLE family_sync_identity ADD COLUMN $column TEXT',
+      );
+    }
+  }
   await db.customStatement(
     "INSERT OR IGNORE INTO family_sync_identity(singleton, source_id) VALUES(1, lower(hex(randomblob(16))))",
   );
@@ -54,6 +70,20 @@ Future<void> installFamilyMirrorSchema(
       WHERE cancel_occurrence_id IS NOT NULL AND notification_cleared=0
       ''');
   }
+  // Remove any pre-release historical records from legacy queues even
+  // while a cutover build waits for its typed grant.
+  final legacyOutbox = await db
+      .customSelect(
+        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='family_sync_outbox'",
+      )
+      .getSingleOrNull();
+  if (legacyOutbox != null) {
+    for (final kind in familyMirrorTypedOnlyKinds) {
+      await db.customStatement('DELETE FROM family_sync_outbox WHERE kind=?', [
+        kind,
+      ]);
+    }
+  }
   if (await requiresTypedFamilyMirror(db)) {
     await retireLegacyMirrorCapture(db);
     if (await usesTypedFamilyMirror(db)) {
@@ -74,7 +104,18 @@ Future<void> installFamilyMirrorSchema(
             .get())
       row.read<String>('name'): row.read<String>('sql'),
   };
-  for (final integration in familyMirrorIntegrations) {
+  // Never send the new historical kinds through legacy, unscoped transport.
+  // Remove any pre-release captures left by earlier app builds.
+  for (final integration in familyMirrorIntegrations.where(
+    (entry) => familyMirrorTypedOnlyKinds.contains(entry.kind),
+  )) {
+    for (final event in ['insert', 'update', 'delete']) {
+      await db.customStatement(
+        'DROP TRIGGER IF EXISTS "family_sync_${integration.table}_$event"',
+      );
+    }
+  }
+  for (final integration in legacyFamilyMirrorIntegrations) {
     final table = integration.table;
     final mealTrigger = table == 'meal'
         ? oldTriggers['family_sync_meal_update']
@@ -91,7 +132,9 @@ Future<void> installFamilyMirrorSchema(
       final trigger = 'family_sync_${table}_${event.toLowerCase()}';
       final previous = oldTriggers[trigger];
       if (upgradeMealExport ||
-          previous != null && !previous.contains(legacyCapture)) {
+          previous != null &&
+              (!previous.contains(legacyCapture) ||
+                  previous.contains('mealAdvisorResults'))) {
         await db.customStatement('DROP TRIGGER IF EXISTS "$trigger"');
       }
       await db.customStatement('''CREATE TRIGGER IF NOT EXISTS "$trigger"

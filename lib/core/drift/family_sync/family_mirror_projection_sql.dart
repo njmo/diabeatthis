@@ -58,3 +58,27 @@ String familyMirrorMealAddOnProgress(String prefix) {
     END
     """;
 }
+
+/// Active decisions are workflow state, not historical restore records.
+const familyMirrorHistoricalMealStatuses = {
+  'eaten',
+  'eaten-extra',
+  'eaten-bolused',
+  'summarized',
+  'skipped',
+  'interrupted',
+};
+
+String familyMirrorHistoricalMealSql(String status) =>
+    "$status IN (${familyMirrorHistoricalMealStatuses.map((value) => "'$value'").join(', ')})";
+
+String familyMirrorEligibleSql(
+  FamilyMirrorIntegration integration, [
+  String prefix = '',
+]) => switch (integration.table) {
+  'meal_wizard_link' =>
+    "COALESCE(length(trim(${prefix}remote_source)),0) > 0 AND COALESCE(length(trim(${prefix}remote_wizard_id)),0) > 0",
+  'meal_advisor_result' =>
+    "EXISTS (SELECT 1 FROM meal WHERE meal.id=${prefix.isEmpty ? 'meal_advisor_result.' : prefix}meal_id AND ${familyMirrorHistoricalMealSql('meal.status')})",
+  _ => '1',
+};

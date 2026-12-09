@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/basal_schema_columns.dart';
 
+import '../../helpers/pre_history_projection_schema.dart';
+
 void main() {
   for (final oldVersion in [17, 18, 19, 20, 21, 22]) {
     test('version $oldVersion keeps existing advice and removes redundant fields', () async {
@@ -20,6 +22,7 @@ void main() {
         await db.customStatement(
           "INSERT INTO meal (name, planned_at) VALUES ('Existing meal', 1000)",
         );
+        await removeHistoricalMirrorCapture(db);
         await db.customStatement('DROP TABLE meal_advisor_result');
         await db.customStatement('''
         CREATE TABLE meal_advisor_result (

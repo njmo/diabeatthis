@@ -44,10 +44,12 @@ class ApplyInitialConfigurationUseCase {
     bool tempTargetsEnabled = false,
     bool lowTreatmentsEnabled = false,
     InitialConfigurationBinding? chatSetupBinding,
+    Future<void> Function()? ensureLocalOwner,
   }) async {
     if (isCaregiverOnlyPlatform) {
       throw UnsupportedError('Patient setup is unavailable on this platform.');
     }
+    await ensureLocalOwner?.call();
     final availability = await _ref.read(
       dataSourceOptionAvailabilityProvider.future,
     );
@@ -63,6 +65,7 @@ class ApplyInitialConfigurationUseCase {
       );
     }
 
+    await ensureLocalOwner?.call();
     final prefs = await _ref.read(sharedPrefsProvider.future);
     final dataSourceConfigStorer = DataSourceConfigStorer(prefs);
 
@@ -98,6 +101,7 @@ class ApplyInitialConfigurationUseCase {
     _ref.invalidate(sharedPrefsProvider);
 
     try {
+      await ensureLocalOwner?.call();
       await _startForegroundIfEnabled();
     } catch (error) {
       throw MonitoringStartupException(error);
@@ -105,6 +109,7 @@ class ApplyInitialConfigurationUseCase {
     if (!_ref.mounted) return;
     _sendStartupSync(config);
     await _beforeCompletion?.call();
+    await ensureLocalOwner?.call();
     await completeInitialConfiguration(prefs, binding: chatSetupBinding);
     _ref.invalidate(initialConfigurationDoneProvider);
     _ref.invalidate(sharedPrefsProvider);

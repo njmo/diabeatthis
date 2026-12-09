@@ -3,7 +3,8 @@ const {initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
 const {getAuth} = require('firebase-admin/auth');
 const {getMessaging} = require('firebase-admin/messaging');
-const {onDocumentCreated} = require('firebase-functions/v2/firestore');
+const {onDocumentCreated, onDocumentUpdated} = require('firebase-functions/v2/firestore');
+const {cleanupRetiredMirror} = require('./common/retired_mirror_cleanup.cjs');
 const {createFamilyNotificationDispatcher, notificationEventExpired, retainFailedNotificationEvent} = require('./common/family_notification_events.cjs');
 const {createDecisionNotifications} = require('./common/decision_notifications.cjs');
 const {defineSecret} = require('firebase-functions/params');
@@ -58,4 +59,14 @@ exports.dispatchFamilyNotification = onDocumentCreated({
     await retainFailedNotificationEvent(event.data);
     throw error;
   }
+});
+
+// Unlike active mirror operations, cleanup must enumerate retired payloads
+// without granting that visibility to a phone. Retry safely after interruption.
+exports.cleanupRetiredFamilyMirror = onDocumentUpdated({
+  document: 'families/{familyId}/mirror/source', region: 'europe-west1',
+  retry: true, maxInstances: 2, concurrency: 1, timeoutSeconds: 540,
+}, async event => {
+  await cleanupRetiredMirror({store: getFirestore(), familyId: event.params.familyId,
+    before: event.data?.before.data(), after: event.data?.after.data()});
 });

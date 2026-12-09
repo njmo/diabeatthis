@@ -5,6 +5,7 @@ import '../../../../common/auth/google_authentication_repository.dart';
 import '../../../../common/family/family_management_context.dart';
 import '../../../../common/family/family_pairing_repository.dart';
 import '../../../../common/l10n/language.dart';
+import '../../../../common/l10n/application_language.dart';
 import '../../../../common/l10n/resolve_application_locale.dart';
 import '../../../../common/setup/domain/setup_account_choice.dart';
 import '../../../../common/setup/domain/setup_feature.dart';
@@ -14,11 +15,15 @@ import '../../../../common/setup/domain/validate_setup_module_use_case.dart';
 import '../../../../common/widgets/form_step_header.dart';
 import '../../../../common/widgets/show_localized_dialog.dart';
 import '../../../../core/data_sources/config/data_source_option_availability.dart';
+import '../../../../core/logger/logger.dart';
+import '../../../../core/drift/family_sync/import_child_mirror_restore.dart';
 import '../../../family_chat/domain/family_chat_preferences.dart';
 import 'setup_labels.dart';
+import 'setup_cloud_restore.dart';
 import 'setup_wizard_controller.dart';
 import 'setup_wizard_state.dart';
 import 'steps/setup_access_step.dart';
+import 'steps/setup_cloud_restore_step.dart';
 import 'steps/setup_ai_module.dart';
 import 'steps/setup_data_module.dart';
 import 'steps/setup_family_module.dart';
@@ -48,6 +53,10 @@ class SetupWizard extends StatefulWidget {
     this.permissions,
     this.checkNightscoutConnection,
     this.loadFamilyChatPreferences,
+    this.inspectCloudRestore,
+    this.readLocalDataOwner,
+    this.restoreCloud,
+    this.resetCloud,
   });
   final SetupWizardState initialState;
   final DataSourceOptionAvailability availability;
@@ -62,6 +71,20 @@ class SetupWizard extends StatefulWidget {
   final SetupConnectionValidator? checkNightscoutConnection;
   final Future<FamilyChatPreferences?> Function(String uid)?
   loadFamilyChatPreferences;
+  final Future<SetupCloudRestoreOffer?> Function(String uid)?
+  inspectCloudRestore;
+  final Future<String?> Function()? readLocalDataOwner;
+  final Future<SetupCloudRestoreResult> Function(
+    String uid,
+    SetupCloudRestoreOffer offer,
+    bool allowReplaceLocalData,
+  )?
+  restoreCloud;
+  final Future<SetupCloudRestoreResult> Function(
+    String uid,
+    SetupCloudRestoreOffer offer,
+  )?
+  resetCloud;
 
   @override
   State<SetupWizard> createState() => SetupWizardViewState();
@@ -80,6 +103,13 @@ class SetupWizardViewState extends State<SetupWizard>
   );
   final _accessCardKeys = <SetupRequirement, GlobalKey>{};
   bool allowExit = false;
+  String? _cloudUid;
+  String? _cloudCheckedUid;
+  SetupCloudRestoreOffer? _cloudOffer;
+  bool _cloudVisible = false;
+  bool _cloudBusy = false;
+  bool _cloudFailed = false;
+  bool _cloudStepVisited = false;
   @override
   void initState() {
     super.initState();
@@ -95,6 +125,10 @@ class SetupWizardViewState extends State<SetupWizard>
   @override
   void didUpdateWidget(covariant SetupWizard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final restoredOwner = widget.initialState.cloudRestoredChildUid;
+    if (restoredOwner != null) {
+      controller.state.cloudRestoredChildUid = restoredOwner;
+    }
     if (!identical(oldWidget.familyRepository, widget.familyRepository)) {
       controller.updateFamilyRepository(widget.familyRepository);
     }
@@ -109,7 +143,241 @@ class SetupWizardViewState extends State<SetupWizard>
 
   void back() {
     FocusScope.of(context).unfocus();
+    if (_cloudVisible && _cloudUid == controller.state.googleAccount?.uid) {
+      setState(() => _cloudVisible = false);
+      return;
+    }
+    if (controller.state.cloudRestoredChildUid != null &&
+        controller.state.cloudRestoredChildUid ==
+            controller.state.googleAccount?.uid &&
+        controller.state.currentStep == SetupStep.role)
+      return;
     controller.back();
+  }
+
+  Future<void> checkCloud(String uid) async {
+    if (_cloudBusy || widget.inspectCloudRestore == null) return;
+    setState(() {
+      _cloudBusy = true;
+      _cloudUid = uid;
+      _cloudFailed = false;
+      _cloudOffer = null;
+    });
+    try {
+      final offer = await widget.inspectCloudRestore!(uid);
+      if (!mounted || controller.state.googleAccount?.uid != uid) return;
+      if (offer == null) {
+        _cloudCheckedUid = uid;
+        _cloudVisible = false;
+        await controller.validateAndNext();
+      } else {
+        setState(() {
+          _cloudOffer = offer;
+          _cloudVisible = true;
+          _cloudStepVisited = true;
+        });
+      }
+    } catch (_) {
+      if (mounted && controller.state.googleAccount?.uid == uid) {
+        setState(() {
+          _cloudVisible = true;
+          _cloudFailed = true;
+          _cloudStepVisited = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _cloudBusy = false);
+    }
+  }
+
+  Future<void> continueManual() async {
+    if (_cloudBusy) return;
+    if (_cloudOffer?.transferPending == true ||
+        _cloudOffer?.resetPending == true)
+      return;
+    controller.state.cloudManualSetup = true;
+    if (_cloudOffer?.sharingEnabled == false) {
+      controller.state.selectedByMode[SetupDeviceMode.patient]!.remove(
+        SetupFeatureId.familyChat,
+      );
+    }
+    _cloudCheckedUid = controller.state.googleAccount?.uid;
+    setState(() => _cloudVisible = false);
+    await controller.validateAndNext();
+  }
+
+  Future<void> resetFromCloud(BuildContext context) async {
+    final uid = _cloudUid;
+    final offer = _cloudOffer;
+    if (_cloudBusy ||
+        uid == null ||
+        offer?.remoteSourceId == null ||
+        widget.resetCloud == null ||
+        controller.state.googleAccount?.uid != uid ||
+        offer!.transferPending ||
+        offer.remoteTransferInProgress)
+      return;
+    if (!offer.resetPending) {
+      final confirmed = await showLocalizedDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(context.lang.setupCloudReset),
+          content: Text(context.lang.setupCloudResetConfirm),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.lang.setupBack),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.lang.setupCloudReset),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true ||
+          !mounted ||
+          controller.state.googleAccount?.uid != uid)
+        return;
+    }
+    setState(() => _cloudBusy = true);
+    try {
+      final result = await widget.resetCloud!(uid, offer);
+      if (!mounted || controller.state.googleAccount?.uid != uid) return;
+      controller.setMode(SetupDeviceMode.patient);
+      controller.state.cloudRestoredChildUid = uid;
+      controller.state.cloudManualSetup = true;
+      if (result.sharingEnabled == false) {
+        controller.state.selectedByMode[SetupDeviceMode.patient]!.remove(
+          SetupFeatureId.familyChat,
+        );
+      }
+      _cloudCheckedUid = uid;
+      setState(() => _cloudVisible = false);
+      await controller.validateAndNext();
+    } catch (_) {
+      if (mounted && controller.state.googleAccount?.uid == uid) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.lang.setupCloudResetFailed)),
+        );
+        setState(() => _cloudBusy = false);
+        await checkCloud(uid);
+      }
+    } finally {
+      if (mounted) setState(() => _cloudBusy = false);
+    }
+  }
+
+  Future<void> restoreFromCloud(BuildContext context) async {
+    final uid = _cloudUid;
+    final offer = _cloudOffer;
+    if (_cloudBusy ||
+        uid == null ||
+        offer == null ||
+        offer.blocksRestore ||
+        widget.restoreCloud == null ||
+        controller.state.googleAccount?.uid != uid)
+      return;
+    if ((offer.hasMirror &&
+            !offer.alreadyInstalled &&
+            (!offer.transferPending ||
+                (offer.intentPending && offer.localRecordCount > 0))) ||
+        (offer.soloHead != null && offer.localRecordCount > 0)) {
+      final confirmed = await showLocalizedDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(context.lang.setupCloudRestore),
+          content: Text(
+            (offer.remoteTransferInProgress
+                    ? '${context.lang.setupCloudRemoteTransferInProgress}\n\n'
+                    : '') +
+                (offer.soloHead != null
+                    ? context.lang.soloBackupReplaceLocalConfirmBody(
+                        offer.localRecordCount,
+                      )
+                    : offer.localRecordCount > 0
+                    ? '${context.lang.familySyncReplaceLocalConfirmBody(offer.localRecordCount)}\n\n${context.lang.setupCloudTransferConfirm}'
+                    : context.lang.setupCloudTransferConfirm),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.lang.setupBack),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.lang.setupCloudRestore),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true ||
+          !mounted ||
+          controller.state.googleAccount?.uid != uid)
+        return;
+    }
+    setState(() => _cloudBusy = true);
+    try {
+      final result = await widget.restoreCloud!(
+        uid,
+        offer,
+        offer.localRecordCount > 0 && !offer.alreadyInstalled,
+      );
+      if (!mounted) return;
+      if (result.restoredMirror || result.restoredSolo)
+        controller.state.cloudRestoredChildUid = uid;
+      if (controller.state.googleAccount?.uid != uid) return;
+      if (offer.settings != null)
+        controller.state.language = applicationLanguageByCode(
+          offer.settings!.language.name,
+        );
+      final synchronization = offer.synchronization;
+      if (synchronization != null) {
+        controller.applyCloudSynchronizationDraft(
+          uid,
+          widget.availability.visibleConfigFor(synchronization.config),
+          synchronization.nightscoutUrl,
+        );
+      }
+      if (result.restoredMirror || result.restoredSolo) {
+        controller.setMode(SetupDeviceMode.patient);
+        controller.state.cloudRestoredChildUid = uid;
+        if (result.sharingEnabled == false) {
+          controller.state.selectedByMode[SetupDeviceMode.patient]!.remove(
+            SetupFeatureId.familyChat,
+          );
+        }
+      }
+      _cloudCheckedUid = uid;
+      setState(() => _cloudVisible = false);
+      await controller.validateAndNext();
+    } catch (error) {
+      // Exception messages can contain identifiers or private record payloads.
+      Log.w('FamilyRestore', 'Restore failed (${error.runtimeType})');
+      try {
+        final owner = await widget.readLocalDataOwner?.call();
+        if (mounted && owner != null)
+          controller.state.cloudRestoredChildUid = owner;
+      } catch (_) {
+        // Final setup still rechecks the durable owner before saving.
+      }
+      if (mounted && controller.state.googleAccount?.uid == uid) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is PendingLocalRestoreOperations
+                  ? context.lang.setupCloudPendingOperations
+                  : context.lang.setupCloudRestoreFailed,
+            ),
+          ),
+        );
+        // Refresh both transfer state and the local-data confirmation count.
+        setState(() => _cloudBusy = false);
+        await checkCloud(uid);
+      }
+    } finally {
+      if (mounted) setState(() => _cloudBusy = false);
+    }
   }
 
   Future<void> exitPreview() async {
@@ -160,6 +428,22 @@ class SetupWizardViewState extends State<SetupWizard>
 
   Future<void> next(BuildContext context) async {
     FocusScope.of(context).unfocus();
+    final uid = controller.state.googleAccount?.uid;
+    if (controller.state.cloudRestoredChildUid != null &&
+        controller.state.cloudRestoredChildUid != uid) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.lang.setupChooseAccountFirst)),
+      );
+      return;
+    }
+    if (controller.state.currentStep == SetupStep.start &&
+        uid != null &&
+        _cloudCheckedUid != uid &&
+        widget.inspectCloudRestore != null &&
+        widget.restoreCloud != null) {
+      await checkCloud(uid);
+      return;
+    }
     if (!isCaregiverOnlyPlatform &&
         controller.state.currentStep == SetupStep.start &&
         controller.authentication != null &&
@@ -330,11 +614,15 @@ class SetupWizardViewState extends State<SetupWizard>
 
   Widget buildWizard(BuildContext context) {
     final state = controller.state;
+    final cloudVisible = _cloudVisible && _cloudUid == state.googleAccount?.uid;
+    final cloudStep =
+        _cloudStepVisited && _cloudUid == state.googleAccount?.uid;
     final inModule =
         state.currentStep == SetupStep.configuration &&
         controller.module != null;
     final busy =
         widget.saving ||
+        _cloudBusy ||
         controller.isValidating ||
         state.signingIn ||
         (!state.familyChatPreferencesReady && !state.familyChatLoadFailed);
@@ -347,7 +635,7 @@ class SetupWizardViewState extends State<SetupWizard>
           )
         : context.lang.setupTitle;
     return PopScope(
-      canPop: allowExit || (state.step == 0 && !busy),
+      canPop: allowExit || (state.step == 0 && !cloudVisible && !busy),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !busy) back();
       },
@@ -363,7 +651,11 @@ class SetupWizardViewState extends State<SetupWizard>
               ),
           ],
           title: Text(header),
-          leading: state.step > 0
+          leading:
+              (state.step > 0 || cloudVisible) &&
+                  !(state.cloudRestoredChildUid != null &&
+                      state.cloudRestoredChildUid == state.googleAccount?.uid &&
+                      state.currentStep == SetupStep.role)
               ? IconButton(
                   tooltip: context.lang.setupBack,
                   onPressed: busy ? null : back,
@@ -379,6 +671,7 @@ class SetupWizardViewState extends State<SetupWizard>
                 child: FormStepHeader(
                   labels: [
                     context.lang.setupStepStart,
+                    if (cloudStep) context.lang.setupCloudStep,
                     context.lang.setupStepRole,
                     context.lang.setupStepFeatures,
                     context.lang.setupStepAccess,
@@ -387,17 +680,34 @@ class SetupWizardViewState extends State<SetupWizard>
                         : context.lang.setupConfigurationStepLabel,
                     context.lang.setupStepDone,
                   ],
-                  currentStep: state.step,
+                  currentStep: cloudVisible
+                      ? 1
+                      : state.step + (cloudStep && state.step > 0 ? 1 : 0),
                 ),
               ),
               Expanded(
                 child: SingleChildScrollView(
-                  key: ValueKey((state.step, state.moduleIndex)),
+                  key: ValueKey((state.step, state.moduleIndex, cloudVisible)),
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      contentForStep(context),
+                      if (cloudVisible)
+                        SetupCloudRestoreStep(
+                          offer: _cloudOffer,
+                          failed: _cloudFailed,
+                          busy: _cloudBusy,
+                          onRestore: () => restoreFromCloud(context),
+                          onManual: continueManual,
+                          onRetry: () => checkCloud(_cloudUid!),
+                          onReset:
+                              widget.resetCloud == null ||
+                                  _cloudOffer?.remoteSourceId == null
+                              ? null
+                              : () => resetFromCloud(context),
+                        )
+                      else
+                        contentForStep(context),
                       if (widget.saveError != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
@@ -415,36 +725,40 @@ class SetupWizardViewState extends State<SetupWizard>
             ],
           ),
         ),
-        bottomNavigationBar: SetupWizardActions(
-          saving: busy,
-          onNext:
-              (isCaregiverOnlyPlatform &&
-                      state.currentStep == SetupStep.start &&
-                      controller.authentication != null &&
-                      !state.signedIn) ||
-                  (inModule &&
-                      controller.module == SetupModule.ai &&
-                      !controller.aiSubmission.isReady)
-              ? null
-              : () => next(context),
-          onPreviousFeature: inModule && state.moduleIndex > 0 ? back : null,
-          onSkip: inModule && controller.canSkipCurrentModule
-              ? () => skip(context)
-              : null,
-          label:
-              !isCaregiverOnlyPlatform &&
-                  state.currentStep == SetupStep.start &&
-                  controller.authentication != null &&
-                  !state.signedIn
-              ? context.lang.setupContinueWithoutGoogle
-              : state.currentStep == SetupStep.summary
-              ? (savePatient
-                    ? context.lang.setupPatientSave
-                    : widget.onSaveCaregiver != null
-                    ? context.lang.setupCaregiverSave
-                    : context.lang.setupFinishPreview)
-              : context.lang.setupNext,
-        ),
+        bottomNavigationBar: cloudVisible
+            ? null
+            : SetupWizardActions(
+                saving: busy,
+                onNext:
+                    (isCaregiverOnlyPlatform &&
+                            state.currentStep == SetupStep.start &&
+                            controller.authentication != null &&
+                            !state.signedIn) ||
+                        (inModule &&
+                            controller.module == SetupModule.ai &&
+                            !controller.aiSubmission.isReady)
+                    ? null
+                    : () => next(context),
+                onPreviousFeature: inModule && state.moduleIndex > 0
+                    ? back
+                    : null,
+                onSkip: inModule && controller.canSkipCurrentModule
+                    ? () => skip(context)
+                    : null,
+                label:
+                    !isCaregiverOnlyPlatform &&
+                        state.currentStep == SetupStep.start &&
+                        controller.authentication != null &&
+                        !state.signedIn
+                    ? context.lang.setupContinueWithoutGoogle
+                    : state.currentStep == SetupStep.summary
+                    ? (savePatient
+                          ? context.lang.setupPatientSave
+                          : widget.onSaveCaregiver != null
+                          ? context.lang.setupCaregiverSave
+                          : context.lang.setupFinishPreview)
+                    : context.lang.setupNext,
+              ),
       ),
     );
   }

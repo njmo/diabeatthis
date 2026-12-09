@@ -20,6 +20,7 @@ class ScriptedInitialConfigurationUseCase
     bool tempTargetsEnabled = false,
     bool lowTreatmentsEnabled = false,
     InitialConfigurationBinding? chatSetupBinding,
+    Future<void> Function()? ensureLocalOwner,
   }) => writes([
     config,
     nightscoutUrl,

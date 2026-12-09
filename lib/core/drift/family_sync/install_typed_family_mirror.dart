@@ -176,6 +176,24 @@ Future<void> installTypedFamilyMirror(
     UPDATE meal SET is_synced=0 WHERE id=$row.meal_id AND $condition
       AND is_synced<>0 AND EXISTS (SELECT 1 FROM typed_family_mirror_generation);
   ''';
+  final advisor = familyMirrorIntegrations.singleWhere(
+    (entry) => entry.kind == 'mealAdvisorResults',
+  );
+  final historyMigration = await db
+      .customSelect(
+        "SELECT 1 FROM typed_family_mirror_export_migrations WHERE name='history-projections-v1'",
+      )
+      .getSingleOrNull();
+  final historicalCaptureV2 = await db
+      .customSelect(
+        "SELECT 1 FROM typed_family_mirror_export_migrations WHERE name='history-projection-capture-v2'",
+      )
+      .getSingleOrNull();
+  String hasLiveHistoryChange(
+    FamilyMirrorIntegration integration,
+    String key,
+  ) =>
+      "EXISTS (SELECT 1 FROM typed_family_mirror_changes WHERE kind='${integration.kind}' AND entity_id=$key AND is_deleted=0)";
   for (final integration in familyMirrorIntegrations) {
     final table = integration.table;
     final oldKey = familyMirrorKeySql(integration, 'OLD.');
@@ -190,15 +208,26 @@ Future<void> installTypedFamilyMirror(
       final changed = updating ? 'WHEN ${differences.join(' OR ')}' : '';
       final trigger = 'typed_family_mirror_${table}_${event.toLowerCase()}';
       final affectsMealVersion = table == 'meal_ingredients';
+      final historyEligibility = familyMirrorEligibleSql(integration, 'NEW.');
+      final conditionalHistory = historyEligibility != '1';
       if (hasOrderedCapture == null ||
-          affectsMealVersion && hasMealIngredientVersion == null) {
+          affectsMealVersion && hasMealIngredientVersion == null ||
+          table == 'meal' && historyMigration == null ||
+          historicalCaptureV2 == null &&
+              (table == 'meal' || conditionalHistory)) {
         await db.customStatement('DROP TRIGGER IF EXISTS "$trigger"');
       }
       await db.customStatement('''
             CREATE TRIGGER IF NOT EXISTS "$trigger"
             AFTER $event ON "$table" $changed BEGIN
-              ${upsertTypedFamilyMirrorChanges(integration, deleting ? oldKey : newKey, deleted: deleting)};
-              ${updating ? '${upsertTypedFamilyMirrorChanges(integration, oldKey, deleted: true, where: '$oldKey IS NOT $newKey')};' : ''}
+              ${upsertTypedFamilyMirrorChanges(integration, deleting ? oldKey : newKey, deleted: deleting, where: deleting ? (conditionalHistory ? hasLiveHistoryChange(integration, oldKey) : '1') : historyEligibility)};
+              ${!deleting && historyEligibility != '1' ? '${upsertTypedFamilyMirrorChanges(integration, newKey, deleted: true, where: 'NOT ($historyEligibility) AND ${hasLiveHistoryChange(integration, newKey)}')};' : ''}
+              ${table == 'meal' && updating ? '''
+                ${upsertTypedFamilyMirrorChanges(advisor, 'CAST(meal_id AS TEXT)', from: 'FROM meal_advisor_result', where: 'meal_id=NEW.id AND (${familyMirrorHistoricalMealSql('OLD.status')}) IS NOT (${familyMirrorHistoricalMealSql('NEW.status')}) AND ${familyMirrorHistoricalMealSql('NEW.status')}')};
+                ${upsertTypedFamilyMirrorChanges(advisor, 'CAST(meal_id AS TEXT)', deleted: true, from: 'FROM meal_advisor_result', where: 'meal_id=NEW.id AND (${familyMirrorHistoricalMealSql('OLD.status')}) IS NOT (${familyMirrorHistoricalMealSql('NEW.status')}) AND NOT (${familyMirrorHistoricalMealSql('NEW.status')}) AND ${hasLiveHistoryChange(advisor, 'CAST(meal_advisor_result.meal_id AS TEXT)')}')};
+                UPDATE meal_advisor_result SET is_synced=0 WHERE meal_id=NEW.id AND (${familyMirrorHistoricalMealSql('OLD.status')}) IS NOT (${familyMirrorHistoricalMealSql('NEW.status')}) AND EXISTS (SELECT 1 FROM typed_family_mirror_generation);
+              ''' : ''}
+              ${updating ? '${upsertTypedFamilyMirrorChanges(integration, oldKey, deleted: true, where: '$oldKey IS NOT $newKey${conditionalHistory ? ' AND ${hasLiveHistoryChange(integration, oldKey)}' : ''}')};' : ''}
               ${affectsMealVersion ? invalidateMeal(deleting ? 'OLD' : 'NEW') : ''}
               ${affectsMealVersion && updating ? invalidateMeal('OLD', condition: 'OLD.meal_id IS NOT NEW.meal_id') : ''}
               ${deleting ? '' : '''
@@ -210,6 +239,39 @@ Future<void> installTypedFamilyMirror(
             END
           ''');
     }
+  }
+  await db.customStatement(
+    "INSERT OR IGNORE INTO typed_family_mirror_export_migrations(name) VALUES('history-projection-capture-v2')",
+  );
+  final historicalBackfill = await db
+      .customSelect(
+        "SELECT 1 FROM typed_family_mirror_export_migrations WHERE name='history-projections-v1'",
+      )
+      .getSingleOrNull();
+  if (historicalBackfill == null) {
+    for (final integration in familyMirrorIntegrations.where(
+      (entry) => const {
+        'mealWizardLinks',
+        'mealAdvisorResults',
+        'stressEvents',
+      }.contains(entry.kind),
+    )) {
+      final eligible = familyMirrorEligibleSql(integration);
+      await db.customStatement(
+        upsertTypedFamilyMirrorChanges(
+          integration,
+          familyMirrorKeySql(integration),
+          from: 'FROM "${integration.table}"',
+          where: eligible,
+        ),
+      );
+      await db.customStatement(
+        'UPDATE "${integration.table}" SET is_synced=0 WHERE $eligible',
+      );
+    }
+    await db.customStatement(
+      "INSERT INTO typed_family_mirror_export_migrations(name) VALUES('history-projections-v1')",
+    );
   }
   await db.customStatement(
     "INSERT OR IGNORE INTO typed_family_mirror_export_migrations(name) VALUES('ordered-capture')",

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,6 +18,7 @@ import '../../../../core/data_sources/config/data_source_option_availability.dar
 import '../../../../core/data_sources/config/helpers/data_source_config_storer.dart';
 import '../../../../core/data_sources/receiver/providers/data_receiver_activation_controller_provider.dart';
 import '../../../../core/logger/logger.dart';
+import '../../application/sync_account_cloud_settings.dart';
 import 'data_source_config_controls.dart';
 import 'settings_section_card.dart';
 
@@ -47,6 +50,9 @@ class DataSourceSettingsSection extends ConsumerWidget with Logging {
               availability: availability,
               onChanged: (next) async {
                 if (next == config) return;
+                final syncCloud = ref
+                    .read(syncAccountCloudSettingsProvider)
+                    .prepareSynchronization(config: next);
 
                 try {
                   final availability = await ref.read(
@@ -83,6 +89,8 @@ class DataSourceSettingsSection extends ConsumerWidget with Logging {
                   ExecuteCommandEvent.syncSettings(data: next.toSyncPayload()),
                 );
                 onChanged?.call(next);
+                if (syncCloud != null)
+                  unawaited(syncCloud(prefs).catchError((Object _) {}));
               },
             ),
           ),

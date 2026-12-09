@@ -36,11 +36,32 @@ class FirestoreTypedFamilyMirrorTransport {
     TypedFamilyMirrorScope scope,
     TypedFamilyMirrorChange change, {
     Future<bool> Function()? permitted,
+  }) => _publishGroup(scope, [change], permitted: permitted);
+
+  Future<void> publishBatch(
+    TypedFamilyMirrorScope scope,
+    List<TypedFamilyMirrorChange> changes, {
+    required Future<bool> Function() permitted,
+  }) {
+    if (changes.isEmpty ||
+        changes.length > TypedFamilyMirrorPublisher.batchSize ||
+        changes.any((change) => change.deleted)) {
+      throw ArgumentError('Only bounded upsert batches are supported');
+    }
+    return _publishGroup(scope, changes, permitted: permitted);
+  }
+
+  Future<void> _publishGroup(
+    TypedFamilyMirrorScope scope,
+    List<TypedFamilyMirrorChange> changes, {
+    Future<bool> Function()? permitted,
   }) async {
-    final Map<String, Object?> record;
+    final List<Map<String, Object?>> records;
     try {
-      record = _encode(scope, change);
+      records = [for (final change in changes) _encode(scope, change)];
     } on ArgumentError catch (_, stack) {
+      Error.throwWithStackTrace(const TypedMirrorRecordRejected(), stack);
+    } on FormatException catch (_, stack) {
       Error.throwWithStackTrace(const TypedMirrorRecordRejected(), stack);
     }
     Future<void> checkLocalScope() async {
@@ -72,12 +93,22 @@ class FirestoreTypedFamilyMirrorTransport {
           scope.sourceId,
         );
         final grant = (await transaction.get(control)).data();
-        final destination = familyEntries(
+        DocumentReference<Map<String, dynamic>> destination(
+          TypedFamilyMirrorChange change,
+        ) => familyEntries(
           firestore,
           familyId,
           change.kind,
         ).doc(change.mirrorId ?? change.id);
+        if (scope.deviceLease != null && grant?['deviceLease'] == null) {
+          throw StateError('Device lease adoption is not confirmed');
+        }
+        if (grant?['deviceLease'] is String &&
+            grant?['deviceLease'] != scope.deviceLease) {
+          throw const TypedMirrorSourceSupersededException();
+        }
         if (grant?['enabled'] != true ||
+            grant?['phase'] == 'transferring' ||
             grant?['consentRevision'] != scope.consentRevision ||
             grant?['publisherEpoch'] != publisherEpoch) {
           throw StateError('Typed mirror publisher grant changed');
@@ -88,32 +119,50 @@ class FirestoreTypedFamilyMirrorTransport {
         }
         // Check a pre-cutover tombstone in the transaction so a concurrent
         // create cannot turn an already-absent document into a missed delete.
-        if (change.deleted && !(await transaction.get(destination)).exists) {
+        // Reset generations deliberately leave retired documents inaccessible
+        // to client reads. The scoped delete proof authorizes the atomic
+        // deletion without first reading a retired payload.
+        final resetGeneration = grant?['previousSourceId'] is String;
+        final first = changes.first;
+        if (first.deleted &&
+            !resetGeneration &&
+            !(await transaction.get(destination(first))).exists) {
           await checkLocalScope();
           return;
         }
         await checkLocalScope();
         if (assignment != null && assignment > activeAssignment) {
-          transaction.update(control, {'executorAssignment': assignment});
+          transaction.update(control, {
+            'executorAssignment': assignment,
+            if (grant?['deviceLease'] is String)
+              'leaseCounter': (grant!['leaseCounter'] as int) + 1,
+          });
         }
-        if (change.deleted) {
+        final includeLease =
+            grant?['deviceLease'] != null && scope.deviceLease != null;
+        if (first.deleted) {
+          final target = destination(first);
           final proof = firestore.doc(
             'families/$familyId/typedMirrorDeleteProofs/${scope.sourceId}',
           );
           transaction.set(proof, {
-            'recordId': destination.id,
-            'kind': change.kind,
+            'recordId': target.id,
+            'kind': first.kind,
             'consentRevision': scope.consentRevision,
             'publisherEpoch': publisherEpoch,
             if (assignment != null) 'executorAssignment': assignment,
+            if (includeLease) 'deviceLease': scope.deviceLease,
             'committedAt': FieldValue.serverTimestamp(),
           });
-          transaction.delete(destination);
+          transaction.delete(target);
         } else {
-          transaction.set(destination, {
-            ...record,
-            if (assignment != null) 'executorAssignment': assignment,
-          });
+          for (var i = 0; i < changes.length; i++) {
+            transaction.set(destination(changes[i]), {
+              ...records[i],
+              if (assignment != null) 'executorAssignment': assignment,
+              if (includeLease) 'deviceLease': scope.deviceLease,
+            });
+          }
         }
       });
     } on FirebaseException catch (error, stack) {
@@ -149,14 +198,7 @@ class FirestoreTypedFamilyMirrorTransport {
       'consentRevision': scope.consentRevision,
       'publisherEpoch': publisherEpoch,
       'deleted': change.deleted,
-      if (payload != null &&
-          const {
-            'meals',
-            'activities',
-            'activitySchedules',
-            'activityOccurrences',
-            'activityOccurrenceReschedules',
-          }.contains(change.kind))
+      if (payload != null && mirrorKindUsesChangeToken(change.kind))
         'changeToken': change.token,
       if (change.kind == 'meals' && payload != null)
         'sortKey': familyMealHistorySortKey(change.id, payload),
@@ -224,4 +266,8 @@ class FirestoreTypedFamilyMirrorTransport {
       throw ArgumentError('Invalid add-on progress');
     }
   }
+}
+
+class TypedMirrorSourceSupersededException implements Exception {
+  const TypedMirrorSourceSupersededException();
 }

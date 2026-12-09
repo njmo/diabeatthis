@@ -23,11 +23,15 @@ final enableInitialFamilySharingProvider = Provider<Future<void> Function()>(
     try {
       final authentication = ref.read(googleAuthenticationRepositoryProvider);
       final prefs = await ref.read(sharedPrefsProvider.future);
+      Future<String?> resolveUid() async =>
+          (await authentication.watchAccount().first.timeout(
+            const Duration(seconds: 10),
+          ))?.uid;
+      // Enabling family sharing is not consent to replace local data or
+      // transfer a previously registered device. Restore is an explicit action.
       await EnableInitialFamilySharing(
         ref.read(databaseProvider),
-        () async => (await authentication.watchAccount().first.timeout(
-          const Duration(seconds: 10),
-        ))?.uid,
+        resolveUid,
         beforeEnable: (uid, revision, source) async {
           if (!await prefs.setString(
             initialFamilySharingPendingKey,
@@ -126,7 +130,11 @@ class EnableInitialFamilySharing {
       throw StateError('Google sign-in is required for family sharing.');
     }
     await db.transaction(() async {
+      if (await TypedFamilyMirrorStore(db).hasPendingCloudTransfer(uid)) {
+        throw StateError('Complete cloud transfer before enabling sharing.');
+      }
       final source = await FamilyMirrorIdentityStore(db).bindOwner(uid);
+      await TypedFamilyMirrorStore(db).ensureDeviceLease();
       final row = await db
           .customSelect(
             'SELECT enabled,enabled_revision FROM family_sync_identity WHERE singleton=1',

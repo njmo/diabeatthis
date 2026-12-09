@@ -28,9 +28,6 @@ class FirestoreCaregiverDomainWrites {
     'activityLogs',
   ];
 
-  Iterable<Stream<void>> watchPendingKinds(TypedFamilyMirrorScope scope) =>
-      typedDraftKinds.map((kind) => watchPending(scope, kind));
-
   String newOperationId() =>
       'draft_${firestore.collection('families').doc().id}';
 
@@ -80,7 +77,16 @@ class FirestoreCaregiverDomainWrites {
         .distinct();
   }
 
-  Stream<void> watchPending(TypedFamilyMirrorScope scope, String kind) async* {
+  Stream<void> watchPending(TypedFamilyMirrorScope scope, String kind) =>
+      watchPendingOperations(scope, kind).map((_) {});
+
+  /// Server snapshots of all operations still waiting for a child ID. Each
+  /// snapshot is the complete current set, so a new subscription (including
+  /// one after a reconnect) also delivers everything that arrived meanwhile.
+  /// There is no limit: with one, a new operation beyond a page of operations
+  /// that stay pending would never change the snapshot.
+  Stream<({List<QueryDocumentSnapshot<Map<String, dynamic>>> documents})>
+  watchPendingOperations(TypedFamilyMirrorScope scope, String kind) async* {
     yield* (await _documents(
           scope.ownerUid,
           kind: kind,
@@ -89,14 +95,13 @@ class FirestoreCaregiverDomainWrites {
         .where('sourceId', isEqualTo: scope.sourceId)
         .where('consentRevision', isEqualTo: scope.consentRevision)
         .where('id', isNull: true)
-        .limit(50)
         .snapshots(includeMetadataChanges: true)
         .where(
           (snapshot) =>
               !snapshot.metadata.isFromCache &&
               !snapshot.metadata.hasPendingWrites,
         )
-        .map((_) {});
+        .map((snapshot) => (documents: snapshot.docs));
   }
 
   Stream<QueryDocumentSnapshot<Map<String, dynamic>>> pending({
@@ -239,6 +244,7 @@ class FirestoreCaregiverDomainWrites {
     required int localId,
     String kind = 'ingredients',
     String? expectedFamilyId,
+    String? deviceLease,
   }) async {
     if (localId < 1) throw ArgumentError.value(localId, 'localId');
     final document = (await _documents(
@@ -246,19 +252,33 @@ class FirestoreCaregiverDomainWrites {
       kind: kind,
       expectedFamilyId: expectedFamilyId,
     )).doc(operationId);
+    final familyId = document.parent.parent!.parent.parent!.id;
     await firestore.runTransaction((transaction) async {
       _requireAccount(childUid);
       final current = (await transaction.get(document)).data();
+      final grant = (await transaction.get(
+        familyPublicationGrant(firestore, familyId, sourceId),
+      )).data();
       _requireAccount(childUid);
       if (current == null ||
           current['sourceId'] != sourceId ||
           current['consentRevision'] != consentRevision) {
         throw StateError('Caregiver operation scope changed');
       }
+      final grantLease = grant?['deviceLease'];
+      if (grant?['phase'] == 'transferring') {
+        throw StateError('Family mirror transfer in progress');
+      }
+      if (grantLease != deviceLease) {
+        throw StateError('Typed mirror publisher lease changed');
+      }
       final id = current['id'];
       if (id == localId || id == '$localId') return;
       if (id != null) throw StateError('Caregiver operation already bound');
-      transaction.update(document, {'id': localId});
+      transaction.update(document, {
+        'id': localId,
+        if (grantLease is String) 'deviceLease': deviceLease,
+      });
     });
     _requireAccount(childUid);
   }
@@ -276,9 +296,13 @@ class FirestoreCaregiverDomainWrites {
       kind: kind,
       expectedFamilyId: scope.familyId,
     )).doc(operation.operationId);
+    final familyId = document.parent.parent!.parent.parent!.id;
     await firestore.runTransaction((transaction) async {
       _requireAccount(childUid);
       final data = (await transaction.get(document)).data();
+      final grant = (await transaction.get(
+        familyPublicationGrant(firestore, familyId, scope.sourceId),
+      )).data();
       _requireAccount(childUid);
       if (data == null ||
           data['sourceId'] != scope.sourceId ||
@@ -286,10 +310,18 @@ class FirestoreCaregiverDomainWrites {
           data['authorUid'] != operation.authorUid) {
         throw StateError('Caregiver operation scope changed');
       }
+      final grantLease = grant?['deviceLease'];
+      if (grant?['phase'] == 'transferring') {
+        throw StateError('Family mirror transfer in progress');
+      }
+      if (grantLease != scope.deviceLease) {
+        throw StateError('Typed mirror publisher lease changed');
+      }
       if (!data.containsKey('id') || data['id'] != null) return;
       transaction.update(document, {
         'id': FieldValue.delete(),
         'rejected': true,
+        if (grantLease is String) 'deviceLease': scope.deviceLease,
       });
     });
   }
@@ -322,6 +354,37 @@ class FirestoreCaregiverDomainWrites {
   void _requireAccount(String expectedUid) {
     if (currentUid() != expectedUid) throw StateError('Family account changed');
   }
+
+  Future<bool> isActiveChildScope(TypedFamilyMirrorScope scope) async {
+    _requireAccount(scope.ownerUid);
+    final familyId = await readFamilyEntryScope(firestore, scope.ownerUid);
+    if (scope.familyId != familyId) {
+      throw StateError('Caregiver operation family changed');
+    }
+    final source = await familyMirrorSource(
+      firestore,
+      familyId,
+    ).get(const GetOptions(source: Source.server));
+    _requireAccount(scope.ownerUid);
+    if (source.metadata.isFromCache ||
+        source.metadata.hasPendingWrites ||
+        source.data()?['ownerUid'] != scope.ownerUid ||
+        source.data()?['sourceId'] != scope.sourceId)
+      return false;
+    final snapshot = await familyPublicationGrant(
+      firestore,
+      familyId,
+      scope.sourceId,
+    ).get(const GetOptions(source: Source.server));
+    _requireAccount(scope.ownerUid);
+    final grant = snapshot.data();
+    return !snapshot.metadata.isFromCache &&
+        !snapshot.metadata.hasPendingWrites &&
+        grant?['enabled'] == true &&
+        grant?['phase'] != 'transferring' &&
+        grant?['consentRevision'] == scope.consentRevision &&
+        grant?['deviceLease'] == scope.deviceLease;
+  }
 }
 
 /// Child-side inbox over [FirestoreCaregiverDomainWrites].
@@ -335,6 +398,7 @@ final class FirestoreCaregiverOperationInbox
   Stream<CaregiverDomainOperation> pending(
     TypedFamilyMirrorScope scope,
   ) async* {
+    if (!await writes.isActiveChildScope(scope)) return;
     for (final kind in FirestoreCaregiverDomainWrites.typedDraftKinds) {
       await for (final document in writes.pending(
         childUid: scope.ownerUid,
@@ -357,6 +421,7 @@ final class FirestoreCaregiverOperationInbox
     TypedFamilyMirrorScope scope,
     CaregiverDomainOperation operation,
   ) async {
+    if (!await writes.isActiveChildScope(scope)) return null;
     final data = await writes.readForChild(
       childUid: scope.ownerUid,
       sourceId: scope.sourceId,
@@ -364,7 +429,7 @@ final class FirestoreCaregiverOperationInbox
       kind: operation.kind == 'ingredient' ? 'ingredients' : operation.kind,
       expectedFamilyId: scope.familyId,
     );
-    return data == null
+    return data == null || !await writes.isActiveChildScope(scope)
         ? null
         : caregiverDomainOperationFromData(operation.operationId, data);
   }
@@ -389,8 +454,81 @@ final class FirestoreCaregiverOperationInbox
       consentRevision: scope.consentRevision,
       localId: id,
       expectedFamilyId: scope.familyId,
+      deviceLease: scope.deviceLease,
     );
   }
+}
+
+/// Child-side inbox fed by the server snapshots of the pending-operation
+/// watches, so listing does not poll Firestore. Authorization, binding and
+/// rejection still reread or write each operation on the server.
+final class WatchedCaregiverOperationInbox
+    implements CaregiverDomainOperationInbox {
+  WatchedCaregiverOperationInbox(this.writes)
+    : _remote = FirestoreCaregiverOperationInbox(writes);
+
+  final FirestoreCaregiverDomainWrites writes;
+  final FirestoreCaregiverOperationInbox _remote;
+  TypedFamilyMirrorScope? _scope;
+  final _pages = <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
+
+  /// One stream per kind. Each server snapshot replaces the remembered page
+  /// and then emits, so the listener can wake the receiver.
+  Iterable<Stream<void>> watch(TypedFamilyMirrorScope scope) {
+    _scope = scope;
+    _pages.clear();
+    return [
+      for (final kind in FirestoreCaregiverDomainWrites.typedDraftKinds)
+        writes.watchPendingOperations(scope, kind).map((page) {
+          if (identical(_scope, scope)) _pages[kind] = page.documents;
+        }),
+    ];
+  }
+
+  @override
+  Stream<CaregiverDomainOperation> pending(
+    TypedFamilyMirrorScope scope,
+  ) async* {
+    final watched = _scope;
+    if (watched == null || !_sameScope(watched, scope)) return;
+    for (final kind in FirestoreCaregiverDomainWrites.typedDraftKinds) {
+      final page = _pages[kind];
+      if (page == null) continue;
+      for (final document in List.of(page)) {
+        final operation = caregiverDomainOperationFromData(
+          document.id,
+          document.data(),
+        );
+        if (operation != null) yield operation;
+      }
+    }
+  }
+
+  static bool _sameScope(TypedFamilyMirrorScope a, TypedFamilyMirrorScope b) =>
+      a.ownerUid == b.ownerUid &&
+      a.sourceId == b.sourceId &&
+      a.consentRevision == b.consentRevision &&
+      a.familyId == b.familyId &&
+      a.deviceLease == b.deviceLease;
+
+  @override
+  Future<CaregiverDomainOperation?> authorize(
+    TypedFamilyMirrorScope scope,
+    CaregiverDomainOperation operation,
+  ) => _remote.authorize(scope, operation);
+
+  @override
+  Future<void> reject(
+    TypedFamilyMirrorScope scope,
+    CaregiverDomainOperation operation,
+  ) => _remote.reject(scope, operation);
+
+  @override
+  Future<void> bind(
+    TypedFamilyMirrorScope scope,
+    CaregiverDomainOperation operation,
+    int id,
+  ) => _remote.bind(scope, operation, id);
 }
 
 /// Malformed documents return null and are never applied.

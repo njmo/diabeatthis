@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/app_mode/application_device_mode.dart';
+import '../../../common/family_sync/active_child_device_guard.dart';
 import '../../../core/data/provider/initial_configuration_provider.dart';
 import '../../../core/data/provider/shared_prefs_provider.dart';
 import '../../../core/domain/model/low_treatment_context.dart';
@@ -113,12 +114,17 @@ ConfirmFamilyTreatment createFamilyTreatmentExecutor(
       }
       final identity = await medical
           .customSelect(
-            'SELECT owner_uid FROM family_sync_identity WHERE singleton=1',
+            'SELECT owner_uid, conflict_state FROM family_sync_identity WHERE singleton=1',
           )
           .getSingleOrNull();
       return currentUid() == uid &&
           admitted?.call() != false &&
-          identity?.readNullable<String>('owner_uid') == uid;
+          identity?.readNullable<String>('owner_uid') == uid &&
+          identity?.readNullable<String>('conflict_state') == null &&
+          await ref.read(familyDeviceAdmissionProvider)(uid) &&
+          ref.mounted &&
+          currentUid() == uid &&
+          admitted?.call() != false;
     },
     save: (snapshot, confirmedAt) async {
       if (confirmedAt == null) {

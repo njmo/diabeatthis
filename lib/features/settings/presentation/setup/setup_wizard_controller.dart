@@ -112,6 +112,23 @@ class SetupWizardController extends ChangeNotifier {
   String? nameBeforeGoogle;
   bool restorePatientFamilyAfterSignIn = false;
 
+  String? _cloudSynchronizationUid;
+  ({DataSourceConfig config, String url})? _beforeCloudSynchronization;
+  void applyCloudSynchronizationDraft(
+    String uid,
+    DataSourceConfig config,
+    String? url,
+  ) {
+    if (state.googleAccount?.uid != uid || disposed) return;
+    _beforeCloudSynchronization ??= (
+      config: state.config,
+      url: state.nightscoutUrl,
+    );
+    _cloudSynchronizationUid = uid;
+    setConfig(config);
+    setNightscout(url ?? '', ''); // Always re-enter the token.
+  }
+
   void applyGoogleAccount(GoogleAccount? account) {
     if (disposed) return;
     if (state.googleAccount?.uid == account?.uid &&
@@ -122,6 +139,16 @@ class SetupWizardController extends ChangeNotifier {
         changed();
       }
       return;
+    }
+    if (_cloudSynchronizationUid != null &&
+        _cloudSynchronizationUid != account?.uid) {
+      final previous = _beforeCloudSynchronization;
+      _cloudSynchronizationUid = null;
+      _beforeCloudSynchronization = null;
+      if (previous != null) {
+        setConfig(previous.config);
+        setNightscout(previous.url, '');
+      }
     }
     unawaited(_loadChatPreferences(account?.uid));
     pairingSession++;
@@ -148,6 +175,11 @@ class SetupWizardController extends ChangeNotifier {
     }
     state.googleAccount = account;
     state.signedIn = account != null;
+    if (state.cloudRestoredChildUid != null &&
+        state.cloudRestoredChildUid != account?.uid) {
+      state.mode = SetupDeviceMode.patient;
+      state.step = SetupStep.start.index;
+    }
     if (account == null &&
         !isCaregiverOnlyPlatform &&
         authentication != null &&
@@ -198,7 +230,10 @@ class SetupWizardController extends ChangeNotifier {
   }
 
   Future<void> continueWithoutGoogle() async {
-    if (isCaregiverOnlyPlatform || familyCareLocked) return;
+    if (isCaregiverOnlyPlatform ||
+        familyCareLocked ||
+        state.cloudRestoredChildUid != null)
+      return;
     if (disposed ||
         state.signingIn ||
         (state.mode != SetupDeviceMode.patient &&
@@ -237,7 +272,10 @@ class SetupWizardController extends ChangeNotifier {
   }
 
   Future<void> signOutGoogle() async {
-    if (familyCareLocked) return;
+    if (familyCareLocked ||
+        (state.cloudRestoredChildUid != null &&
+            state.googleAccount?.uid == state.cloudRestoredChildUid))
+      return;
     if (disposed || authentication == null || state.signingIn) return;
     state.signingIn = true;
     state.signInFailed = false;
@@ -589,7 +627,8 @@ class SetupWizardController extends ChangeNotifier {
 
   bool canUseMode(SetupDeviceMode mode) => mode == SetupDeviceMode.patient
       ? !isCaregiverOnlyPlatform
-      : authentication == null || state.signedIn;
+      : state.cloudRestoredChildUid == null &&
+            (authentication == null || state.signedIn);
   bool canEnableFeature(SetupFeatureId id) =>
       authentication == null ||
       state.signedIn ||

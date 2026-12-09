@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../common/auth/google_authentication_providers.dart';
+import '../../../common/family_sync/active_child_device_guard.dart';
 import '../../../common/platform/network_connection_provider.dart';
 import '../../../core/data/provider/initial_configuration_provider.dart';
 import '../../../core/data/provider/shared_prefs_provider.dart';
@@ -29,12 +30,20 @@ export '../data/family_chat_local_store_provider.dart';
 
 /// Shared lifecycle barrier: an old UID must finish purging before reuse.
 class FamilyChatRuntime extends ChangeNotifier with WidgetsBindingObserver {
-  FamilyChatRuntime(this.db, {this.notificationPresenter, this.chatReader}) {
+  FamilyChatRuntime(
+    this.db, {
+    this.notificationPresenter,
+    this.chatReader,
+    this.deviceAdmission,
+    this.localDeviceAdmission,
+  }) {
     WidgetsBinding.instance.addObserver(this);
   }
   final FamilyChatDatabase db;
   final FamilyChatPushPresenter? notificationPresenter;
   final FirestoreFamilyChatReads? chatReader;
+  final FamilyDeviceAdmission? deviceAdmission;
+  final FamilyDeviceAdmission? localDeviceAdmission;
   FamilyChatSession? _session;
   bool _identityKnown = true;
   bool _chatVisible = false;
@@ -118,6 +127,8 @@ class FamilyChatRuntime extends ChangeNotifier with WidgetsBindingObserver {
         db: db,
         expectedScope: scope,
         chatReader: chatReader,
+        deviceAdmission: deviceAdmission,
+        localDeviceAdmission: localDeviceAdmission,
         notificationPresenter: notificationPresenter,
         isChatVisible: () => conversationVisible,
         loadHistoryWhenHidden: false,
@@ -231,6 +242,12 @@ final familyChatRuntimeProvider = Provider<FamilyChatRuntime>((ref) {
     notificationPresenter: supportsFamilyChat
         ? ref.watch(familyChatUiPresenterProvider)
         : null,
+    deviceAdmission: Firebase.apps.isEmpty
+        ? null
+        : ref.watch(familyDeviceAdmissionProvider),
+    localDeviceAdmission: Firebase.apps.isEmpty
+        ? null
+        : ref.watch(familyLocalDeviceAdmissionProvider),
   );
   ref.onDispose(runtime.dispose);
   if (Firebase.apps.isEmpty) return runtime;

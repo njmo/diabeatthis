@@ -531,6 +531,34 @@ void main() {
   group('A1: SDK write admission is rechecked before staging', () {
     final scope = jsonEncode(['child', 'f', 'e']);
 
+    // The composer returns after local queue admission; remote admission and
+    // SDK handoff are intentionally asynchronous. Wait for a staged write or
+    // a terminal local rejection in both positive and negative assertions.
+    Future<void> awaitHandoff(
+      _AdmissionFirestore firestore,
+      FamilyChatSession session,
+    ) async {
+      for (
+        var attempt = 0;
+        attempt < 1000 &&
+            firestore.batchCount == 0 &&
+            session
+                .messages('mom')
+                .any((message) => message['delivery'] == 'pending');
+        attempt++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(
+        firestore.batchCount != 0 ||
+            !session
+                .messages('mom')
+                .any((message) => message['delivery'] == 'pending'),
+        isTrue,
+        reason: 'SDK handoff did not settle',
+      );
+    }
+
     // Pauses the real SDK write at the durable history admission boundary,
     // then changes local authority before the final guard recheck.
     Future<_AdmissionFirestore> heldSend(
@@ -567,6 +595,7 @@ void main() {
         await whileHeld(db, session);
         release.complete();
         await send;
+        await awaitHandoff(firestore, session);
       } finally {
         if (!release.isCompleted) {
           release.complete();
@@ -580,6 +609,51 @@ void main() {
       final firestore = await heldSend((_, _) async {});
       expect(firestore.batchCount, 1);
       expect(firestore.writeCount, 1);
+    });
+
+    test('OFF then ON during fresh remote admission stages no write', () async {
+      final db = _GatedHistoryDb();
+      addTearDown(db.close);
+      final firestore = _AdmissionFirestore();
+      final reads = _ScopeReads('child', firestore)
+        ..familyId = 'f'
+        ..epoch = 'e';
+      Completer<void>? entered, release;
+      final session = FamilyChatSession(
+        uid: 'child',
+        db: db,
+        chatReader: reads,
+        expectedScope: scope,
+        isCurrentAccount: () => true,
+        deviceAdmission: (_) async {
+          if (release != null) {
+            entered!.complete();
+            await release.future;
+          }
+          return true;
+        },
+      );
+      addTearDown(session.dispose);
+      await session.start();
+      entered = Completer<void>();
+      release = Completer<void>();
+      try {
+        await session.send('mom', 'Hello mom');
+        await entered.future.timeout(const Duration(seconds: 5));
+        final token = await db.fence.revokeAccount('child');
+        await db.fence.clearAccountRevocation('child', token);
+        final version = (await db.fence.read())['version'] as String;
+        expect(
+          await db.fence.activate(version, 'child', scope, 'other'),
+          isTrue,
+        );
+        release.complete();
+        await awaitHandoff(firestore, session);
+        expect(firestore.batchCount, 0);
+        expect(firestore.writeCount, 0);
+      } finally {
+        if (!release.isCompleted) release.complete();
+      }
     });
 
     test('local OFF during admission stages no Firestore write', () async {

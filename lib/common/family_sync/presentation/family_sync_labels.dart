@@ -4,6 +4,9 @@ import '../../l10n/language.dart';
 
 String familySyncIntegrationLabel(BuildContext context, String kind) =>
     switch (kind) {
+      'mealWizardLinks' => context.lang.familyHistoryLinks,
+      'mealAdvisorResults' => context.lang.familyHistoryDecisions,
+      'stressEvents' => context.lang.familyStressShareTitle,
       'workflowLocks' => context.lang.familyPlanMonitoring,
       'ingredients' => context.lang.familySyncIngredients,
       'ingredientHistory' => context.lang.familySyncIngredientHistory,

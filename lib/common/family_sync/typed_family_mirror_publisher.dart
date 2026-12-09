@@ -6,10 +6,14 @@ final class TypedMirrorRecordRejected implements Exception {
   const TypedMirrorRecordRejected();
 }
 
-/// Publishes records sequentially. The transport completes only after the
-/// server commits the change and must enforce the scope on every write.
+/// Publishes bounded groups of upserts; deletion proofs remain individually
+/// serialized. Every ACK follows a confirmed server commit.
 class TypedFamilyMirrorPublisher implements TypedFamilyMirrorUiPublisher {
-  TypedFamilyMirrorPublisher({required this.store, required this.publish});
+  TypedFamilyMirrorPublisher({
+    required this.store,
+    required this.publish,
+    this.publishBatch,
+  });
 
   final TypedFamilyMirrorStore store;
   final Future<void> Function(
@@ -18,6 +22,13 @@ class TypedFamilyMirrorPublisher implements TypedFamilyMirrorUiPublisher {
     required Future<bool> Function() permitted,
   })
   publish;
+  final Future<void> Function(
+    TypedFamilyMirrorScope scope,
+    List<TypedFamilyMirrorChange> changes, {
+    required Future<bool> Function() permitted,
+  })?
+  publishBatch;
+  static const batchSize = 25;
 
   Future<void> _tail = Future.value();
   int _run = 0;
@@ -40,20 +51,38 @@ class TypedFamilyMirrorPublisher implements TypedFamilyMirrorUiPublisher {
 
       (TypedMirrorRecordRejected, StackTrace)? rejection;
       while (await canDispatch()) {
-        final batch = await store.pending(scope, limit: 1);
+        final batch = await store.pending(
+          scope,
+          limit: publishBatch == null ? 1 : batchSize,
+        );
         if (batch.isEmpty || !await canDispatch()) break;
-        final change = batch.single;
-        try {
-          await publish(scope, change, permitted: canDispatch);
-        } on TypedMirrorRecordRejected catch (error, stack) {
-          if (!await canDispatch()) return;
-          await store.reject(scope, change);
-          rejection ??= (error, stack);
-          continue;
+        final group = batch.first.deleted || publishBatch == null
+            ? <TypedFamilyMirrorChange>[batch.first]
+            : batch.takeWhile((change) => !change.deleted).toList();
+        if (group.length > 1) {
+          try {
+            await publishBatch!(scope, group, permitted: canDispatch);
+            if (!await canDispatch()) return;
+            await store.acknowledgeBatch(scope, group);
+            continue;
+          } on TypedMirrorRecordRejected {
+            // The entire group failed atomically. Isolate only invalid rows;
+            // permission, transport and scope errors must propagate unchanged.
+          }
         }
-        // A paused run must leave its durable work for the next generation.
-        if (!await canDispatch()) return;
-        await store.acknowledge(scope, change);
+        for (final change in group) {
+          if (!await canDispatch()) return;
+          try {
+            await publish(scope, change, permitted: canDispatch);
+          } on TypedMirrorRecordRejected catch (error, stack) {
+            if (!await canDispatch()) return;
+            await store.reject(scope, change);
+            rejection ??= (error, stack);
+            continue;
+          }
+          if (!await canDispatch()) return;
+          await store.acknowledge(scope, change);
+        }
       }
       if (rejection case (final error, final stack)) {
         Error.throwWithStackTrace(error, stack);
