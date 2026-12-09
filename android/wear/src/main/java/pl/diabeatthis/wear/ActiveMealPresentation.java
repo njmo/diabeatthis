@@ -69,7 +69,7 @@ record ActiveMealPresentation(String title, String status, JSONObject progress, 
         }
         int entered = enteredPart(key);
         if (entered > 0) {
-            return new Amount(labels.getString(R.string.active_meal_grams_done, entered),
+            return new Amount(labels.getString(R.string.active_meal_amount_done, labels.getString(label), entered),
                 labels.getString(R.string.active_meal_grams_more, grams - entered), true, false);
         }
         return new Amount(labels.getString(label), labels.getString(R.string.active_meal_grams, grams), false, false);
@@ -77,10 +77,29 @@ record ActiveMealPresentation(String title, String status, JSONObject progress, 
 
     /** The title above the amounts: only the missing carbs once some are in AAPS. */
     String aapsTitle(Context labels) {
+        if (carbsUnlinked()) return labels.getString(R.string.active_meal_aaps_check);
         int entered = enteredPart("carbs");
-        return entered > 0
+        boolean extendedCarbsPending = progress.has("extendedCarbs")
+            && !progress.optBoolean("extendedCarbsConfirmed");
+        return entered > 0 && !extendedCarbsPending
             ? labels.getString(R.string.active_meal_aaps_more, progress.optInt("carbs") - entered)
             : labels.getString(R.string.active_meal_aaps);
+    }
+
+    /**
+     * AAPS shows carbs that may belong to another meal: like the phone, the
+     * watch asks to check the entry instead of showing grams to enter again.
+     */
+    boolean showsCarbsAmount() {
+        return !carbsUnlinked();
+    }
+
+    boolean showsAmountColumns() {
+        return showsCarbsAmount() || progress.has("extendedCarbs");
+    }
+
+    private boolean carbsUnlinked() {
+        return progress.optBoolean("carbsInAapsUnlinked") && !progress.optBoolean("carbsEntered");
     }
 
     private int enteredPart(String key) {

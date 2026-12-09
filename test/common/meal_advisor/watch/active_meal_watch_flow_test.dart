@@ -303,6 +303,26 @@ void main() {
       }
     });
 
+    test('carbs of an unknown owner ask to check, not to enter more', () {
+      final unlinked = watchMealProgress(
+        'waiting-for-bolus',
+        decision: waitFirst,
+        carbs: 25,
+        carbsInAapsUnlinked: true,
+      );
+      expect(unlinked['carbsInAapsUnlinked'], isTrue);
+      expect(unlinked.containsKey('carbsInAaps'), isFalse);
+
+      final entered = watchMealProgress(
+        'waiting-for-bolus',
+        decision: waitFirst,
+        carbs: 25,
+        carbsEntered: true,
+        carbsInAapsUnlinked: true,
+      );
+      expect(entered.containsKey('carbsInAapsUnlinked'), isFalse);
+    });
+
     test('an add-on keeps its own amounts', () {
       final progress = watchMealProgress(
         'eating-extra',

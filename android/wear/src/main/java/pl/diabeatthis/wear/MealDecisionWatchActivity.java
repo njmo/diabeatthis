@@ -618,14 +618,18 @@ public class MealDecisionWatchActivity extends Activity
                     ActiveMealPresentation.AMOUNTS_TITLE_SIZE)
                     .setPadding(0, dp(2), 0, 0);
             }
-            var amounts = card();
-            var columns = new LinearLayout(this);
-            amounts.addView(columns);
-            Context labels = localizedContext == null ? this : localizedContext;
-            metric(columns, active.amount(labels, R.string.carbs_label, "carbs", "carbsEntered"));
-            if (progress.has("extendedCarbs")) {
-                metric(columns, active.amount(labels, R.string.active_meal_ecarbs,
-                    "extendedCarbs", "extendedCarbsConfirmed"));
+            if (active.showsAmountColumns()) {
+                var amounts = card();
+                var columns = new LinearLayout(this);
+                amounts.addView(columns);
+                Context labels = localizedContext == null ? this : localizedContext;
+                if (active.showsCarbsAmount()) {
+                    metric(columns, active.amount(labels, R.string.carbs_label, "carbs", "carbsEntered"));
+                }
+                if (progress.has("extendedCarbs")) {
+                    metric(columns, active.amount(labels, R.string.active_meal_ecarbs,
+                        "extendedCarbs", "extendedCarbsConfirmed"));
+                }
             }
         }
         int count = active.count();

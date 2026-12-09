@@ -288,7 +288,9 @@ public final class MealWatchTileService extends TileService {
                     meal.addContent(gap(2))
                         .addContent(text(activeMeal.aapsTitle(labels), ActiveMealPresentation.AMOUNTS_TITLE_SIZE, MUTED, 1));
                 }
-                meal.addContent(gap(2)).addContent(bolusAmounts(labels, activeMeal));
+                if (activeMeal.showsAmountColumns()) {
+                    meal.addContent(gap(2)).addContent(bolusAmounts(labels, activeMeal));
+                }
             }
             if (state != null && !state.isEmpty()) meal.addContent(text(state, ActiveMealPresentation.STATUS_SIZE, MUTED, 2));
             ModifiersBuilders.Clickable click = invitationId == null ? null : openWatch(
@@ -400,7 +402,9 @@ public final class MealWatchTileService extends TileService {
                     .setCorner(new ModifiersBuilders.Corner.Builder()
                         .setRadius(DimensionBuilders.dp(displayScale.dp(7))).build())
                     .build()).build());
-        row.addContent(bolusAmount(active.amount(labels, R.string.carbs_label, "carbs", "carbsEntered")));
+        if (active.showsCarbsAmount()) {
+            row.addContent(bolusAmount(active.amount(labels, R.string.carbs_label, "carbs", "carbsEntered")));
+        }
         if (progress.has("extendedCarbs")) {
             row.addContent(bolusAmount(active.amount(labels, R.string.active_meal_ecarbs,
                 "extendedCarbs", "extendedCarbsConfirmed")));

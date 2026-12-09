@@ -40,6 +40,7 @@ import '../../../family/family_providers.dart';
 import '../../../family_sync/family_access_scope.dart';
 import '../../../family_sync/family_planning_session_provider.dart';
 import '../../../family_sync/presentation/models/family_meal_details.dart';
+import '../../../../features/meal_advisor/domain/utils/extended_carbs_schedule_settings.dart';
 import '../../../history/nightscout_history_repositories.dart';
 import '../../../l10n/language.dart';
 import '../../../meal/calculator/meal_calculator_entries_provider.dart';
@@ -636,7 +637,11 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
                 addOn: addOn,
                 waitDeadline: wait?.deadline,
                 carbs: shownCarbs,
-                extendedCarbs: addOn == null
+                // eCarbs given as an extra bolus are never typed in as eCarbs.
+                extendedCarbs:
+                    addOn == null &&
+                        handoff?.event.extendedCarbsDeliveryMode !=
+                            ExtendedCarbsDeliveryMode.extraBolus
                     ? handoff?.event.extendedCarbs
                     : null,
                 carbsEntered:
@@ -659,6 +664,12 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
                 carbsInAaps: firstRequest?.carbsOwnershipKnown == true
                     ? firstRequest?.enteredCarbs
                     : null,
+                // Seen carbs of an unknown owner may be another meal's: like
+                // the phone, the watch then asks to check, not to enter more.
+                carbsInAapsUnlinked:
+                    firstRequest != null &&
+                    !firstRequest.carbsOwnershipKnown &&
+                    firstRequest.enteredCarbs > 0,
                 extendedCarbsInAaps: (firstRequest?.extendedCarbs ?? 0) > 0
                     ? firstRequest?.enteredExtendedCarbs
                     : null,

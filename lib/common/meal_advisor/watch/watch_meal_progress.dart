@@ -19,6 +19,7 @@ Map<String, Object?> watchMealProgress(
   bool waitingForExtendedCarbs = false,
   int? carbsInAaps,
   int? extendedCarbsInAaps,
+  bool carbsInAapsUnlinked = false,
 }) {
   final progress = mealProgressPlanForStatus(
     status,
@@ -52,7 +53,9 @@ Map<String, Object?> watchMealProgress(
         (stage == MealProgressStage.waiting && waitingForExtendedCarbs)) ...{
       if (waitingForExtendedCarbs) 'waitingForExtendedCarbs': true,
       if (carbs ?? addOn?.requestedCarbs case final int value) 'carbs': value,
-      if (extendedCarbs ?? addOn?.requestedExtendedCarbs case final int value)
+      // Like the phone, a meal without eCarbs shows no eCarbs to enter.
+      if (extendedCarbs ?? addOn?.requestedExtendedCarbs case final int value
+          when value > 0)
         'extendedCarbs': value,
       if (addOn == null
           ? carbsEntered
@@ -64,6 +67,8 @@ Map<String, Object?> watchMealProgress(
       // asks only for the rest, like the phone's next-step panel.
       if (addOn == null && !carbsEntered)
         if (_partly(carbsInAaps, carbs) case final value?) 'carbsInAaps': value,
+      if (addOn == null && !carbsEntered && carbsInAapsUnlinked)
+        'carbsInAapsUnlinked': true,
       if (addOn == null && !extendedCarbsConfirmed)
         if (_partly(extendedCarbsInAaps, extendedCarbs) case final value?)
           'extendedCarbsInAaps': value,

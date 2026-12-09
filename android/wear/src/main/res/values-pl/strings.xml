@@ -122,8 +122,9 @@
     <string name="active_meal_treatment_surplus">Podano więcej niż oczekiwano</string>
     <string name="active_meal_grams">%1$d g</string>
     <string name="active_meal_aaps_more">Podaj jeszcze %1$d g w AAPS</string>
-    <string name="active_meal_grams_done">✓ %1$d g</string>
     <string name="active_meal_grams_more">+%1$d g</string>
+    <string name="active_meal_aaps_check">Sprawdź wpis na telefonie</string>
+    <string name="active_meal_amount_done">%1$s ✓%2$d g</string>
     <string name="context_meal">Węglowodany</string>
     <string name="context_glucose_stale">Odczyt glikemii sprzed ponad 5 min</string>
     <string name="context_change">Zmień</string>
