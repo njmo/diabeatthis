@@ -42,6 +42,7 @@ import '../../../family_sync/family_planning_session_provider.dart';
 import '../../../family_sync/presentation/models/family_meal_details.dart';
 import '../../../history/nightscout_history_repositories.dart';
 import '../../../l10n/language.dart';
+import '../../../meal/calculator/meal_calculator_entries_provider.dart';
 import '../../../meal/calculator/meal_calculator_request.dart';
 import '../../../meal/calculator/meal_calculator_request_store.dart';
 import '../../../meal/manual_meal_decision.dart';
@@ -621,6 +622,11 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
             .fold(0.0, (sum, wizard) => sum + wizard.toDomain().carbs);
         if (acceptedCarbs > 0) shownCarbs = acceptedCarbs.ceilMacro();
       }
+      // The phone's own split of the first request: other meals' calculator
+      // carbs excluded only when the monitor could read their links.
+      final firstRequest = addOn == null && handoff != null
+          ? mealFirstRequestAmounts([handoff])[mealId]
+          : null;
       return _watchSession() == session
           ? {
               ...watchMealProgress(
@@ -650,6 +656,12 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
                         : handoff?.tracker.bolusConfirmed == true &&
                               handoff?.hasPendingScheduledExtendedCarbs ==
                                   true),
+                carbsInAaps: firstRequest?.carbsOwnershipKnown == true
+                    ? firstRequest?.enteredCarbs
+                    : null,
+                extendedCarbsInAaps: (firstRequest?.extendedCarbs ?? 0) > 0
+                    ? firstRequest?.enteredExtendedCarbs
+                    : null,
               ),
               if (meal!.treatmentSurplus) 'treatmentSurplus': true,
             }

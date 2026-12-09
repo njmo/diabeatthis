@@ -614,17 +614,18 @@ public class MealDecisionWatchActivity extends Activity
         if (deadline > 0) renderActiveWaitClock(deadline);
         if (showBolusAmounts) {
             if (!active.waitsForExtendedCarbs()) {
-                childBandLabel(content, string(R.string.active_meal_aaps), MUTED, ActiveMealPresentation.AMOUNTS_TITLE_SIZE)
+                childBandLabel(content, active.aapsTitle(localizedContext == null ? this : localizedContext), MUTED,
+                    ActiveMealPresentation.AMOUNTS_TITLE_SIZE)
                     .setPadding(0, dp(2), 0, 0);
             }
             var amounts = card();
             var columns = new LinearLayout(this);
             amounts.addView(columns);
-            metric(columns, string(R.string.carbs_label), string(R.string.active_meal_grams,
-                progress.optInt("carbs")), progress.optBoolean("carbsEntered"));
+            Context labels = localizedContext == null ? this : localizedContext;
+            metric(columns, active.amount(labels, R.string.carbs_label, "carbs", "carbsEntered"));
             if (progress.has("extendedCarbs")) {
-                metric(columns, string(R.string.active_meal_ecarbs), string(R.string.active_meal_grams,
-                    progress.optInt("extendedCarbs")), progress.optBoolean("extendedCarbsConfirmed"));
+                metric(columns, active.amount(labels, R.string.active_meal_ecarbs,
+                    "extendedCarbs", "extendedCarbsConfirmed"));
             }
         }
         int count = active.count();
@@ -2330,18 +2331,18 @@ public class MealDecisionWatchActivity extends Activity
     }
 
     private void metric(LinearLayout row, String label, String value) {
-        metric(row, label, value, false);
+        metric(row, new ActiveMealPresentation.Amount(label, value, false, false));
     }
 
-    private void metric(LinearLayout row, String label, String value, boolean confirmed) {
+    private void metric(LinearLayout row, ActiveMealPresentation.Amount amount) {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         row.addView(column, new LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        childBandLabel(column, confirmed ? "✓ " + label : label,
-            confirmed ? ACCENT : MUTED, ActiveMealPresentation.AMOUNTS_LABEL_SIZE);
-        childBandLabel(column, value, confirmed ? ACCENT : ON_SURFACE, ActiveMealPresentation.AMOUNTS_VALUE_SIZE)
-            .setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        childBandLabel(column, amount.label(), amount.labelDone() ? ACCENT : MUTED,
+            ActiveMealPresentation.AMOUNTS_LABEL_SIZE);
+        childBandLabel(column, amount.value(), amount.valueDone() ? ACCENT : ON_SURFACE,
+            ActiveMealPresentation.AMOUNTS_VALUE_SIZE).setTypeface(Typeface.DEFAULT, Typeface.BOLD);
     }
 
     private EditText field() {

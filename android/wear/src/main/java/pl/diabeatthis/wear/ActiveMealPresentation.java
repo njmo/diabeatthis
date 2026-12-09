@@ -58,6 +58,36 @@ record ActiveMealPresentation(String title, String status, JSONObject progress, 
         return progress != null && progress.optBoolean("waitingForExtendedCarbs");
     }
 
+    /** One bolus amount column: a partial entry shows its done part and the rest. */
+    record Amount(String label, String value, boolean labelDone, boolean valueDone) {}
+
+    Amount amount(Context labels, int label, String key, String doneKey) {
+        int grams = progress.optInt(key);
+        if (progress.optBoolean(doneKey)) {
+            return new Amount("✓ " + labels.getString(label),
+                labels.getString(R.string.active_meal_grams, grams), true, true);
+        }
+        int entered = enteredPart(key);
+        if (entered > 0) {
+            return new Amount(labels.getString(R.string.active_meal_grams_done, entered),
+                labels.getString(R.string.active_meal_grams_more, grams - entered), true, false);
+        }
+        return new Amount(labels.getString(label), labels.getString(R.string.active_meal_grams, grams), false, false);
+    }
+
+    /** The title above the amounts: only the missing carbs once some are in AAPS. */
+    String aapsTitle(Context labels) {
+        int entered = enteredPart("carbs");
+        return entered > 0
+            ? labels.getString(R.string.active_meal_aaps_more, progress.optInt("carbs") - entered)
+            : labels.getString(R.string.active_meal_aaps);
+    }
+
+    private int enteredPart(String key) {
+        int entered = progress.optInt(key + "InAaps");
+        return entered > 0 && entered < progress.optInt(key) ? entered : 0;
+    }
+
     int logoSize() {
         return waitUntil() > 0 ? 13 : showsBolusAmounts() ? 16 : 20;
     }

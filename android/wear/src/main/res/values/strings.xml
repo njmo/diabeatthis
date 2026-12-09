@@ -122,6 +122,9 @@
     <string name="active_meal_waiting_ecarbs">Waiting for eCarbs</string>
     <string name="active_meal_treatment_surplus">More entered than expected</string>
     <string name="active_meal_grams">%1$d g</string>
+    <string name="active_meal_aaps_more">Enter %1$d g more in AAPS</string>
+    <string name="active_meal_grams_done">✓ %1$d g</string>
+    <string name="active_meal_grams_more">+%1$d g</string>
     <string name="context_meal">Carbohydrates</string>
     <string name="context_glucose_stale">Glucose reading is over 5 min old</string>
     <string name="context_change">Change</string>

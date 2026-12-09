@@ -286,9 +286,9 @@ public final class MealWatchTileService extends TileService {
             if (showBolusAmounts) {
                 if (!activeMeal.waitsForExtendedCarbs()) {
                     meal.addContent(gap(2))
-                        .addContent(text(labels.getString(R.string.active_meal_aaps), ActiveMealPresentation.AMOUNTS_TITLE_SIZE, MUTED, 1));
+                        .addContent(text(activeMeal.aapsTitle(labels), ActiveMealPresentation.AMOUNTS_TITLE_SIZE, MUTED, 1));
                 }
-                meal.addContent(gap(2)).addContent(bolusAmounts(labels, progress));
+                meal.addContent(gap(2)).addContent(bolusAmounts(labels, activeMeal));
             }
             if (state != null && !state.isEmpty()) meal.addContent(text(state, ActiveMealPresentation.STATUS_SIZE, MUTED, 2));
             ModifiersBuilders.Clickable click = invitationId == null ? null : openWatch(
@@ -391,7 +391,8 @@ public final class MealWatchTileService extends TileService {
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER);
     }
 
-    private LayoutElementBuilders.Row bolusAmounts(Context labels, JSONObject progress) {
+    private LayoutElementBuilders.Row bolusAmounts(Context labels, ActiveMealPresentation active) {
+        JSONObject progress = active.progress();
         var row = new LayoutElementBuilders.Row.Builder()
             .setModifiers(new ModifiersBuilders.Modifiers.Builder().setBackground(
                 new ModifiersBuilders.Background.Builder()
@@ -399,23 +400,22 @@ public final class MealWatchTileService extends TileService {
                     .setCorner(new ModifiersBuilders.Corner.Builder()
                         .setRadius(DimensionBuilders.dp(displayScale.dp(7))).build())
                     .build()).build());
-        row.addContent(bolusAmount(labels, R.string.carbs_label, progress.optInt("carbs"),
-            progress.optBoolean("carbsEntered")));
+        row.addContent(bolusAmount(active.amount(labels, R.string.carbs_label, "carbs", "carbsEntered")));
         if (progress.has("extendedCarbs")) {
-            row.addContent(bolusAmount(labels, R.string.active_meal_ecarbs,
-                progress.optInt("extendedCarbs"), progress.optBoolean("extendedCarbsConfirmed")));
+            row.addContent(bolusAmount(active.amount(labels, R.string.active_meal_ecarbs,
+                "extendedCarbs", "extendedCarbsConfirmed")));
         }
         return row.build();
     }
 
-    private LayoutElementBuilders.Column bolusAmount(Context labels, int label, int grams, boolean confirmed) {
+    private LayoutElementBuilders.Column bolusAmount(ActiveMealPresentation.Amount amount) {
         return centeredColumn()
             .setWidth(DimensionBuilders.dp(displayScale.dp(67)))
             .addContent(gap(2))
-            .addContent(text((confirmed ? "✓ " : "") + labels.getString(label),
-                ActiveMealPresentation.AMOUNTS_LABEL_SIZE, confirmed ? ACCENT : MUTED, 1))
-            .addContent(text(labels.getString(R.string.active_meal_grams, grams),
-                ActiveMealPresentation.AMOUNTS_VALUE_SIZE, confirmed ? ACCENT : ON_SURFACE, 1))
+            .addContent(text(amount.label(), ActiveMealPresentation.AMOUNTS_LABEL_SIZE,
+                amount.labelDone() ? ACCENT : MUTED, 1))
+            .addContent(text(amount.value(), ActiveMealPresentation.AMOUNTS_VALUE_SIZE,
+                amount.valueDone() ? ACCENT : ON_SURFACE, 1))
             .addContent(gap(2))
             .build();
     }

@@ -258,4 +258,60 @@ void main() {
     expect(extra['count'], 4);
     expect(extra['canFinishEating'], isTrue);
   });
+
+  group('partial first calculator entry', () {
+    Map<String, Object?> bolus({
+      int? carbsInAaps,
+      int? extendedCarbsInAaps,
+      bool carbsEntered = false,
+      bool extendedCarbsConfirmed = false,
+    }) => watchMealProgress(
+      'waiting-for-bolus',
+      decision: waitFirst,
+      carbs: 25,
+      extendedCarbs: 12,
+      carbsEntered: carbsEntered,
+      extendedCarbsConfirmed: extendedCarbsConfirmed,
+      carbsInAaps: carbsInAaps,
+      extendedCarbsInAaps: extendedCarbsInAaps,
+    );
+
+    test('sends the grams already in AAPS so the watch asks for the rest', () {
+      final progress = bolus(carbsInAaps: 10, extendedCarbsInAaps: 5);
+      expect(progress['stage'], 'bolus');
+      expect(progress['carbs'], 25);
+      expect(progress['carbsInAaps'], 10);
+      expect(progress['extendedCarbs'], 12);
+      expect(progress['extendedCarbsInAaps'], 5);
+    });
+
+    test('leaves out nothing, everything or a confirmed entry', () {
+      for (final progress in [
+        bolus(),
+        bolus(carbsInAaps: 0, extendedCarbsInAaps: 0),
+        bolus(carbsInAaps: 25, extendedCarbsInAaps: 12),
+        bolus(carbsInAaps: 30, extendedCarbsInAaps: 20),
+        bolus(
+          carbsInAaps: 10,
+          extendedCarbsInAaps: 5,
+          carbsEntered: true,
+          extendedCarbsConfirmed: true,
+        ),
+      ]) {
+        expect(progress.containsKey('carbsInAaps'), isFalse);
+        expect(progress.containsKey('extendedCarbsInAaps'), isFalse);
+      }
+    });
+
+    test('an add-on keeps its own amounts', () {
+      final progress = watchMealProgress(
+        'eating-extra',
+        decision: waitFirst,
+        addOn: addOn('waited-eating', remaining: 10),
+        carbsInAaps: 4,
+      );
+      expect(progress['carbs'], 10);
+      expect(progress.containsKey('carbsInAaps'), isFalse);
+    });
+  });
 }
