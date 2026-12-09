@@ -10,8 +10,11 @@ class ScriptedFinalizeMealSummaryUseCase extends Fake
   ScriptedFinalizeMealSummaryUseCase(this.writes);
 
   @override
-  Future<void> call(
+  Future<bool> call(
     MealSummaryDraft draft, {
     MealSummarySaveMode mode = MealSummarySaveMode.finishMeal,
-  }) => writes([draft, mode]);
+  }) async {
+    await writes([draft, mode]);
+    return false;
+  }
 }

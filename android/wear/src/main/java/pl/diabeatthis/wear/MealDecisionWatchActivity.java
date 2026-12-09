@@ -614,17 +614,22 @@ public class MealDecisionWatchActivity extends Activity
         if (deadline > 0) renderActiveWaitClock(deadline);
         if (showBolusAmounts) {
             if (!active.waitsForExtendedCarbs()) {
-                childBandLabel(content, string(R.string.active_meal_aaps), MUTED, ActiveMealPresentation.AMOUNTS_TITLE_SIZE)
+                childBandLabel(content, active.aapsTitle(localizedContext == null ? this : localizedContext), MUTED,
+                    ActiveMealPresentation.AMOUNTS_TITLE_SIZE)
                     .setPadding(0, dp(2), 0, 0);
             }
-            var amounts = card();
-            var columns = new LinearLayout(this);
-            amounts.addView(columns);
-            metric(columns, string(R.string.carbs_label), string(R.string.active_meal_grams,
-                progress.optInt("carbs")), progress.optBoolean("carbsEntered"));
-            if (progress.has("extendedCarbs")) {
-                metric(columns, string(R.string.active_meal_ecarbs), string(R.string.active_meal_grams,
-                    progress.optInt("extendedCarbs")), progress.optBoolean("extendedCarbsConfirmed"));
+            if (active.showsAmountColumns()) {
+                var amounts = card();
+                var columns = new LinearLayout(this);
+                amounts.addView(columns);
+                Context labels = localizedContext == null ? this : localizedContext;
+                if (active.showsCarbsAmount()) {
+                    metric(columns, active.amount(labels, R.string.carbs_label, "carbs", "carbsEntered"));
+                }
+                if (progress.has("extendedCarbs")) {
+                    metric(columns, active.amount(labels, R.string.active_meal_ecarbs,
+                        "extendedCarbs", "extendedCarbsConfirmed"));
+                }
             }
         }
         int count = active.count();
@@ -634,13 +639,19 @@ public class MealDecisionWatchActivity extends Activity
             childBandLabel(content, active.status(), MUTED, ActiveMealPresentation.STATUS_SIZE);
         }
         boolean startAfterWait = active.canStartEating();
+        // Starting before the countdown ends skips the suggested wait: say so
+        // and ask first. The phone records the skipped wait either way.
+        boolean skipsWait = startAfterWait && deadline > System.currentTimeMillis();
         if (child && (active.canFinishEating() || active.readyToStart() || startAfterWait)) {
             footer.setVisibility(View.VISIBLE);
             var eaten = compactButton(footer,
-                string(active.readyToStart() || startAfterWait ? R.string.start_eating : R.string.meal_eaten), true,
+                string(skipsWait ? R.string.skip_wait
+                    : active.readyToStart() || startAfterWait ? R.string.start_eating : R.string.meal_eaten), true,
                 view -> {
                     if (active.readyToStart()) {
                         sendChildMealAction(phone, meal.optLong("mealId"), "startAcceptedMeal");
+                    } else if (skipsWait && deadline > System.currentTimeMillis()) {
+                        confirmSkipWait(phone, meal, deadline);
                     } else if (startAfterWait) {
                         sendChildMealAction(phone, meal.optLong("mealId"), "startEatingAfterWait");
                     } else {
@@ -903,6 +914,18 @@ public class MealDecisionWatchActivity extends Activity
         swipeLeft = cancel;
         childActions(R.string.child_cancel_skip, cancel, R.string.child_skip_meal, true,
             () -> sendChildMealAction(phone, meal.optLong("mealId"), "skipMeal"));
+    }
+
+    private void confirmSkipWait(String phone, JSONObject meal, long deadline) {
+        ++requestGeneration;
+        clearScreen();
+        long left = Math.max(0, deadline - System.currentTimeMillis());
+        int minutes = (int) Math.max(1, (left + 59_999) / 60_000);
+        title(string(R.string.skip_wait_confirm, minutes));
+        Runnable cancel = this::refresh;
+        swipeLeft = cancel;
+        childActions(R.string.skip_wait_keep, cancel, R.string.skip_wait_start, true,
+            () -> sendChildMealAction(phone, meal.optLong("mealId"), "startEatingAfterWait"));
     }
 
     private void childActions(int first, Runnable firstAction, int second,
@@ -1228,6 +1251,23 @@ public class MealDecisionWatchActivity extends Activity
     }
 
     private void renderChildSummary(String phone, JSONObject meal, boolean quickAvailable) {
+        renderChildSummary(phone, meal, quickAvailable, "");
+    }
+
+    /** Older phones send no reason; the generic message then stays. */
+    static int phoneRequiredMessage(String reason) {
+        return switch (reason) {
+            case "endTimeNeeded" -> R.string.meal_summary_reason_end_time;
+            case "noStart" -> R.string.meal_summary_reason_no_start;
+            case "startInFuture" -> R.string.meal_summary_reason_start_in_future;
+            case "invalidAmounts" -> R.string.meal_summary_reason_amounts;
+            case "review" -> R.string.meal_summary_reason_review;
+            case "amountsChanged" -> R.string.meal_summary_reason_amounts_changed;
+            default -> R.string.meal_summary_phone_required;
+        };
+    }
+
+    private void renderChildSummary(String phone, JSONObject meal, boolean quickAvailable, String reason) {
         ++requestGeneration;
         handler.removeCallbacksAndMessages(null);
         inboxHandler.removeCallbacks(refreshInbox);
@@ -1265,7 +1305,7 @@ public class MealDecisionWatchActivity extends Activity
                     () -> renderChildAddOn(phone, meal));
             }
         } else {
-            text(string(R.string.meal_summary_phone_required));
+            text(string(phoneRequiredMessage(reason)));
         }
         addSummaryAction(R.string.meal_summary_on_phone, !quickAvailable, 108,
             () -> sendChildSummary(phone, meal, true));
@@ -1320,6 +1360,7 @@ public class MealDecisionWatchActivity extends Activity
                 try {
                     JSONObject result = new JSONObject(new String(reply, StandardCharsets.UTF_8));
                     String status = result.optString("status");
+                    String reason = result.optString("reason");
                     if (result.optInt("version") == 1 && "child".equals(result.optString("mode"))) {
                         if ("ok".equals(status)) {
                             if (portions != null) {
@@ -1335,7 +1376,15 @@ public class MealDecisionWatchActivity extends Activity
                             return;
                         }
                         if ("phoneRequired".equals(status)) {
-                            renderChildSummary(phone, meal, false);
+                            renderChildSummary(phone, meal, false, reason);
+                            return;
+                        }
+                        if ("unavailable".equals(status) && "statusChanged".equals(reason)) {
+                            refresh();
+                            return;
+                        }
+                        if ("unavailable".equals(status) && "addOnBolusPending".equals(reason)) {
+                            showMessage(generation, R.string.meal_summary_add_on_bolus_pending);
                             return;
                         }
                     }
@@ -2286,18 +2335,18 @@ public class MealDecisionWatchActivity extends Activity
     }
 
     private void metric(LinearLayout row, String label, String value) {
-        metric(row, label, value, false);
+        metric(row, new ActiveMealPresentation.Amount(label, value, false, false));
     }
 
-    private void metric(LinearLayout row, String label, String value, boolean confirmed) {
+    private void metric(LinearLayout row, ActiveMealPresentation.Amount amount) {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         row.addView(column, new LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        childBandLabel(column, confirmed ? "✓ " + label : label,
-            confirmed ? ACCENT : MUTED, ActiveMealPresentation.AMOUNTS_LABEL_SIZE);
-        childBandLabel(column, value, confirmed ? ACCENT : ON_SURFACE, ActiveMealPresentation.AMOUNTS_VALUE_SIZE)
-            .setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        childBandLabel(column, amount.label(), amount.labelDone() ? ACCENT : MUTED,
+            ActiveMealPresentation.AMOUNTS_LABEL_SIZE);
+        childBandLabel(column, amount.value(), amount.valueDone() ? ACCENT : ON_SURFACE,
+            ActiveMealPresentation.AMOUNTS_VALUE_SIZE).setTypeface(Typeface.DEFAULT, Typeface.BOLD);
     }
 
     private EditText field() {

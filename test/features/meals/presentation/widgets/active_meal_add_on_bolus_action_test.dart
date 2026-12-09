@@ -6,6 +6,7 @@ import 'package:diabeatthis/core/notifications/domain/events/aaps_bolus_suggesti
 import 'package:diabeatthis/core/notifications/providers/notifications_controller_provider.dart';
 import 'package:diabeatthis/features/meal_advisor/data/providers/extended_carbs_schedule_settings_provider.dart';
 import 'package:diabeatthis/features/meal_advisor/domain/utils/extended_carbs_schedule_settings.dart';
+import 'package:diabeatthis/features/meal_summary/presentation/utils/open_meal_request_in_aaps.dart';
 import 'package:diabeatthis/features/meals/presentation/widgets/meal_progress/active_meal_add_on_bolus_action.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -100,6 +101,8 @@ void main() {
       expect(event.carbs, 5);
       expect(event.extendedCarbs, 11);
       expect(event.extendedCarbsAreAdditional, isTrue);
+      // A late calculator command can then be matched to this request only.
+      expect(event.openMealRequestAt, DateTime(2026, 11, 2, 12, 15));
       final meal = (await db.mealDao.getMealById(mealId))!;
       expect(meal.status, 'eating-extra');
       expect(
@@ -132,6 +135,78 @@ void main() {
     await open(tester);
     expect(find.text('Otwórz kalkulator'), findsNothing);
     expect(notifications.shownEvents, isEmpty);
+  });
+
+  Future<void> openSaved(
+    WidgetTester tester,
+    MealAddOnBolusContext request,
+  ) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: localizedMaterialApp(
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) => TextButton(
+                onPressed: () => openMealRequestInAaps(
+                  context: context,
+                  ref: ref,
+                  mealId: mealId,
+                  request: request,
+                ),
+                child: const Text('Open saved'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open saved'));
+    await tester.pumpAndSettle();
+  }
+
+  MealAddOnBolusContext saved() => MealAddOnBolusContext(
+    originalStatus: 'bolused-eating',
+    eatingStartedAt: DateTime(2026, 11, 2, 12),
+    requestedAt: DateTime(2026, 11, 2, 12, 15),
+    coveredCarbs: 30,
+    statusCoveredCarbs: 30,
+    reportedExtendedCarbs: 11,
+    requestedCarbs: 0,
+    requestedExtendedCarbs: 11,
+    awaitingBolus: false,
+    bolusConfirmed: true,
+  );
+
+  testWidgets('a saved request that ended meanwhile does not open AAPS', (
+    tester,
+  ) async {
+    await openSaved(tester, saved());
+    expect(notifications.shownEvents, isEmpty);
+    expect(launcher.opens, 0);
+  });
+
+  testWidgets('a saved request changed meanwhile opens AAPS for its current '
+      'state', (tester) async {
+    await saveContext(carbs: 0, extendedCarbs: 11);
+    // Built before the monitor reduced what the request still waits for.
+    final stale = MealAddOnBolusContext(
+      originalStatus: 'bolused-eating',
+      eatingStartedAt: DateTime(2026, 11, 2, 12),
+      requestedAt: DateTime(2026, 11, 2, 12, 15),
+      coveredCarbs: 30,
+      statusCoveredCarbs: 30,
+      reportedExtendedCarbs: 11,
+      requestedCarbs: 0,
+      requestedExtendedCarbs: 20,
+      awaitingBolus: false,
+      bolusConfirmed: true,
+    );
+    await openSaved(tester, stale);
+    final event =
+        notifications.shownEvents.single
+            as AapsBolusSuggestionNotificationEvent;
+    expect(event.extendedCarbs, 11);
   });
 }
 

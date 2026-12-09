@@ -1,4 +1,5 @@
 import 'package:clock/clock.dart';
+import 'package:diabeatthis/common/meal/calculator/meal_calculator_state_use_case.dart';
 import 'package:diabeatthis/common/meal/meal_activation_guard.dart';
 import 'package:diabeatthis/common/meal/meal_add_on_bolus_context.dart';
 import 'package:diabeatthis/common/meal/meal_add_on_bolus_progress.dart';
@@ -119,24 +120,25 @@ void main() {
   );
 
   test(
-    'legacy food-first recovery retains its previous eCarbs baseline through add-on and completion',
+    'legacy food-first recovery asks for all eCarbs at completion',
     () async {
       await db.customStatement(
         'UPDATE meal SET add_on_bolus_context=NULL WHERE id=1',
       );
       final recovered = (await reconcileMealAddOnBolusProgress(db, 1))!;
-      expect(recovered.reportedExtendedCarbs, 19);
+      // Nothing proves earlier eCarbs reporting, so completion asks for them.
+      expect(recovered.reportedExtendedCarbs, 0);
       await db.mealDao.updateMealStatus(1, 'eating-then-bolus');
       expect(
         (await readMealAddOnBolusContext(db, 1))!.reportedExtendedCarbs,
-        19,
+        0,
       );
 
       final added = await add();
       expect(added.aapsCarbs.extendedCarbs, 0);
       expect(
         (await readMealAddOnBolusContext(db, 1))!.reportedExtendedCarbs,
-        19,
+        0,
       );
       await acceptDeliveredMealAddOnBolus(
         db,
@@ -148,11 +150,12 @@ void main() {
         requestedAt: now,
       );
       final result = await finish();
-      expect(result.requiresBolus, isFalse);
+      // Covered carbs leave only eCarbs: the meal waits until they are entered.
+      expect(result.requiresBolus, isTrue);
       expect(result.consumedExtendedCarbs, 36);
       expect(result.aapsCarbs!.carbs, 0);
-      expect(result.aapsCarbs!.extendedCarbs, 17);
-      expect((await db.mealDao.getMealById(1))!.status, 'summarized');
+      expect(result.aapsCarbs!.extendedCarbs, 36);
+      expect((await db.mealDao.getMealById(1))!.status, 'waiting-for-bolus');
     },
   );
 
@@ -186,6 +189,73 @@ void main() {
       },
     );
   }
+
+  test(
+    'a second add-on keeps the eCarbs of an earlier add-on not yet entered',
+    () async {
+      await seedWithStatus('bolused-eating');
+      final first = await add();
+      expect(first.aapsCarbs.extendedCarbs, 17);
+      final second = await add(
+        meat: 300,
+        at: now.add(const Duration(minutes: 1)),
+      );
+      final context = (await readMealAddOnBolusContext(db, 1))!;
+      // Both servings are owed: the first one's 17 g plus the new meatballs.
+      expect(second.aapsCarbs.extendedCarbs, 17 + 17);
+      expect(context.requestedExtendedCarbs, 17 + 17);
+      expect(context.extendedCarbsConfirmed, isFalse);
+    },
+  );
+
+  test(
+    'a second add-on asks only for what the earlier one still misses',
+    () async {
+      await seedWithStatus('bolused-eating');
+      await add();
+      // 10 of the first add-on's 17 g were entered and linked.
+      await db.customStatement(
+        'INSERT INTO meal_extended_carb_link (meal_id,entry_created_at,request_at,grams,duration_minutes) VALUES (1,?,?,10,120)',
+        [
+          now.add(const Duration(seconds: 30)).millisecondsSinceEpoch,
+          now.millisecondsSinceEpoch,
+        ],
+      );
+      final second = await add(
+        meat: 300,
+        at: now.add(const Duration(minutes: 1)),
+      );
+      expect(second.aapsCarbs.extendedCarbs, 7 + 17);
+    },
+  );
+
+  test(
+    'completion asks only for what a partly entered add-on still misses',
+    () async {
+      await seedWithStatus('bolused-eating');
+      await add();
+      await db.customStatement(
+        'INSERT INTO meal_extended_carb_link (meal_id,entry_created_at,request_at,grams,duration_minutes) VALUES (1,?,?,10,120)',
+        [
+          now.add(const Duration(seconds: 30)).millisecondsSinceEpoch,
+          now.millisecondsSinceEpoch,
+        ],
+      );
+      final result = await finish();
+      expect(result.aapsCarbs!.extendedCarbs, 7);
+      final context = (await readMealAddOnBolusContext(db, 1))!;
+      expect(context.requestedExtendedCarbs, 7);
+      // The 10 g entry stays with the earlier request and cannot count again
+      // towards the remaining 7 g.
+      expect(context.requestedAt, isNot(now));
+      expect(
+        await MealCalculatorStateUseCase(
+          db,
+        ).readClaimedExtendedCarbs(1, context.requestedAt),
+        contains(now.add(const Duration(seconds: 30)).millisecondsSinceEpoch),
+      );
+    },
+  );
 
   test(
     'linked initial calculator amount takes priority over planned quantity',
@@ -395,7 +465,7 @@ void main() {
   );
 
   test(
-    'default completion releases actual eCarbs including the add-on without repeating its bolus',
+    'default completion requests actual eCarbs including the add-on without repeating its bolus',
     () async {
       await add();
       await acceptDeliveredMealAddOnBolus(
@@ -408,12 +478,13 @@ void main() {
         requestedAt: now,
       );
       final result = await finish();
-      expect(result.requiresBolus, isFalse);
+      // Covered carbs leave only eCarbs: the meal waits until they are entered.
+      expect(result.requiresBolus, isTrue);
       expect(result.consumedCarbs, 44);
       expect(result.consumedExtendedCarbs, 36);
       expect(result.aapsCarbs!.carbs, 0);
       expect(result.aapsCarbs!.extendedCarbs, 36);
-      expect((await db.mealDao.getMealById(1))!.status, 'summarized');
+      expect((await db.mealDao.getMealById(1))!.status, 'waiting-for-bolus');
       expect((await db.select(db.mealSnapshot).get()).single.totalGrams, 400);
     },
   );

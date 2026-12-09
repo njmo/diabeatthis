@@ -1,6 +1,8 @@
+import 'package:diabeatthis/common/meal/meal_add_on_bolus_context.dart';
 import 'package:diabeatthis/common/meal/open_meal_add_on.dart';
 import 'package:diabeatthis/common/platform/aaps_launcher.dart';
 import 'package:diabeatthis/core/domain/model/meal.dart';
+import 'package:diabeatthis/core/drift/database_impl.dart' hide Meal;
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/core/notifications/domain/events/aaps_bolus_suggestion_notification.dart';
 import 'package:diabeatthis/core/notifications/providers/notifications_controller_provider.dart';
@@ -11,6 +13,8 @@ import 'package:diabeatthis/features/meal_summary/presentation/screens/meal_add_
 import 'package:diabeatthis/features/meal_summary/presentation/screens/meal_completion_view.dart';
 import 'package:diabeatthis/features/meal_summary/presentation/utils/meal_summary_carbs_delta.dart';
 import 'package:diabeatthis/features/meal_summary/presentation/widgets/meal_completion_ingredient_row.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,13 +36,24 @@ void main() {
   });
 
   Future<void> open(WidgetTester tester, {int pendingCarbs = 0}) async {
+    // Holds only the request the recording use case would have saved.
+    final db = DatabaseImpl(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db
+        .into(db.meal)
+        .insert(
+          MealCompanion.insert(
+            id: const Value(1),
+            name: 'Lunch',
+            plannedAt: const Value(1),
+            status: const Value('eating-extra'),
+            addOnBolusContext: Value(addOnRequest(pendingCarbs).encode()),
+          ),
+        );
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          databaseProvider.overrideWith(
-            (ref) =>
-                throw StateError('The recording use case owns persistence'),
-          ),
+          databaseProvider.overrideWithValue(db),
           mealSummaryControllerProvider.overrideWith2(
             (_) => AddOnEditorTestController(),
           ),
@@ -131,6 +146,7 @@ void main() {
           notifications.shownEvents.single
               as AapsBolusSuggestionNotificationEvent;
       expect(event.carbs, 17);
+      expect(event.openMealRequestAt, DateTime(2026, 12, 7, 12, 20));
       expect(launcher.opens, 1);
       expect(find.byType(MealCompletionView), findsNothing);
       expect(find.text('Open extra food'), findsOneWidget);
@@ -184,6 +200,20 @@ class AddOnEditorTestController extends MealSummaryControllerNotifier {
   Future<MealSummaryDraft> build(int mealId) async => addOnDraft();
 }
 
+MealAddOnBolusContext addOnRequest(int pendingCarbs) => MealAddOnBolusContext(
+  additionalServing: true,
+  originalStatus: 'eating',
+  eatingStartedAt: DateTime(2026, 12, 7, 12),
+  requestedAt: DateTime(2026, 12, 7, 12, 20),
+  coveredCarbs: 40,
+  statusCoveredCarbs: 40,
+  reportedExtendedCarbs: 0,
+  requestedCarbs: pendingCarbs,
+  requestedExtendedCarbs: 0,
+  awaitingBolus: pendingCarbs > 0,
+  bolusConfirmed: true,
+);
+
 class RecordingAddOnUseCase extends RecordMealAddOnUseCase {
   RecordingAddOnUseCase({
     required super.ref,
@@ -203,6 +233,7 @@ class RecordingAddOnUseCase extends RecordMealAddOnUseCase {
     return MealAddOnResult(
       meal: const Meal(id: 1, name: 'Lunch', status: 'eating-extra'),
       aapsCarbs: MealSummaryAapsCarbs(carbs: pendingCarbs, extendedCarbs: 0),
+      request: addOnRequest(pendingCarbs),
     );
   }
 }

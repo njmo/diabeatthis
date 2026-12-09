@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/router/providers/app_router_provider.dart';
+import '../../../../core/logger/logger.dart';
 import '../../../../core/data/provider/initial_configuration_provider.dart';
 import '../../../../core/data/provider/shared_prefs_provider.dart';
 import '../../../../core/data_sources/local_mirror/mappers/bolus_wizard_drift_mapper.dart';
@@ -39,8 +40,10 @@ import '../../../family/family_providers.dart';
 import '../../../family_sync/family_access_scope.dart';
 import '../../../family_sync/family_planning_session_provider.dart';
 import '../../../family_sync/presentation/models/family_meal_details.dart';
+import '../../../../features/meal_advisor/domain/utils/extended_carbs_schedule_settings.dart';
 import '../../../history/nightscout_history_repositories.dart';
 import '../../../l10n/language.dart';
+import '../../../meal/calculator/meal_calculator_entries_provider.dart';
 import '../../../meal/calculator/meal_calculator_request.dart';
 import '../../../meal/calculator/meal_calculator_request_store.dart';
 import '../../../meal/manual_meal_decision.dart';
@@ -620,6 +623,11 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
             .fold(0.0, (sum, wizard) => sum + wizard.toDomain().carbs);
         if (acceptedCarbs > 0) shownCarbs = acceptedCarbs.ceilMacro();
       }
+      // The phone's own split of the first request: other meals' calculator
+      // carbs excluded only when the monitor could read their links.
+      final firstRequest = addOn == null && handoff != null
+          ? mealFirstRequestAmounts([handoff])[mealId]
+          : null;
       return _watchSession() == session
           ? {
               ...watchMealProgress(
@@ -629,7 +637,11 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
                 addOn: addOn,
                 waitDeadline: wait?.deadline,
                 carbs: shownCarbs,
-                extendedCarbs: addOn == null
+                // eCarbs given as an extra bolus are never typed in as eCarbs.
+                extendedCarbs:
+                    addOn == null &&
+                        handoff?.event.extendedCarbsDeliveryMode !=
+                            ExtendedCarbsDeliveryMode.extraBolus
                     ? handoff?.event.extendedCarbs
                     : null,
                 carbsEntered:
@@ -649,6 +661,18 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
                         : handoff?.tracker.bolusConfirmed == true &&
                               handoff?.hasPendingScheduledExtendedCarbs ==
                                   true),
+                carbsInAaps: firstRequest?.carbsOwnershipKnown == true
+                    ? firstRequest?.enteredCarbs
+                    : null,
+                // Seen carbs of an unknown owner may be another meal's: like
+                // the phone, the watch then asks to check, not to enter more.
+                carbsInAapsUnlinked:
+                    firstRequest != null &&
+                    !firstRequest.carbsOwnershipKnown &&
+                    firstRequest.enteredCarbs > 0,
+                extendedCarbsInAaps: (firstRequest?.extendedCarbs ?? 0) > 0
+                    ? firstRequest?.enteredExtendedCarbs
+                    : null,
               ),
               if (meal!.treatmentSurplus) 'treatmentSurplus': true,
             }
@@ -690,62 +714,81 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
     };
   }
 
-  Future<String> _startChildWatchMealAddOn(
+  Future<MealDecisionWatchCommandResult> _startChildWatchMealAddOn(
     MealDecisionWatchSession session,
     int mealId,
     double totalPortions,
   ) async {
+    const unavailable = (status: 'unavailable', reason: null);
     if (_watchSession() != session || !_watchMealCompletions.add(mealId)) {
-      return 'unavailable';
+      return unavailable;
     }
     try {
       final base = await ref.refresh(
         mealSummaryControllerProvider(mealId).future,
       );
-      if (_watchSession() != session ||
-          !mealStatusesStartingEating.contains(base.mealStatus)) {
-        return 'unavailable';
+      if (_watchSession() != session) return unavailable;
+      if (!mealStatusesStartingEating.contains(base.mealStatus)) {
+        return (status: 'unavailable', reason: 'statusChanged');
       }
       final draft = prepareMealAddOnDraft(base, totalMultiplier: totalPortions);
-      if (!mealAddOnAmountsValid(draft)) return 'phoneRequired';
+      if (!mealAddOnAmountsValid(draft)) {
+        return (status: 'phoneRequired', reason: 'invalidAmounts');
+      }
       await ref
           .read(recordMealAddOnUseCaseProvider)
           .call(draft, onlyFirstServing: true);
-      return 'ok';
+      return (status: 'ok', reason: null);
     } catch (_) {
-      return 'unavailable';
+      return unavailable;
     } finally {
       _watchMealCompletions.remove(mealId);
     }
   }
 
-  Future<String> _completeChildWatchMeal(
+  Future<MealDecisionWatchCommandResult> _completeChildWatchMeal(
     MealDecisionWatchSession session,
     int mealId,
   ) async {
-    if (_watchSession() != session || !_watchMealCompletions.add(mealId)) {
-      return 'unavailable';
+    // Fixed reason codes explain why the watch could not finish the meal;
+    // the protocol passes only the known ones on to the watch.
+    MealDecisionWatchCommandResult declined(String status, String reason) {
+      Log.i('MealDecisionRuntime', 'watch meal completion $status: $reason');
+      return (status: status, reason: reason);
+    }
+
+    if (_watchSession() != session) return declined('unavailable', 'session');
+    if (!_watchMealCompletions.add(mealId)) {
+      return declined('unavailable', 'inProgress');
     }
     try {
       final controller = ref.read(mealCompletionControllerProvider);
       final details = await controller.refresh(mealId);
-      if (_watchSession() != session ||
-          !_canSummarizeOnWatch(details.meal.status)) {
-        return 'unavailable';
+      if (_watchSession() != session) return declined('unavailable', 'session');
+      if (!_canSummarizeOnWatch(details.meal.status)) {
+        return declined('unavailable', 'status');
       }
       if (details.meal.status == 'eating-extra' && details.requiresBolus) {
-        return 'unavailable';
+        return declined('unavailable', 'addOnBolusPending');
       }
       final endedAt = clock.now();
       if (!details.timing.canAssumeEndedNow(endedAt)) {
-        return 'phoneRequired';
+        final startedAt = details.timing.startedAt;
+        return declined(
+          'phoneRequired',
+          startedAt == null
+              ? 'noStart'
+              : startedAt.isAfter(endedAt)
+              ? 'startInFuture'
+              : 'endTimeNeeded',
+        );
       }
       final base = await ref.refresh(
         mealSummaryControllerProvider(mealId).future,
       );
-      if (_watchSession() != session ||
-          base.mealStatus != details.meal.status) {
-        return 'unavailable';
+      if (_watchSession() != session) return declined('unavailable', 'session');
+      if (base.mealStatus != details.meal.status) {
+        return declined('unavailable', 'statusChanged');
       }
       final draft = base.copyWith(
         extraItems: const [],
@@ -758,13 +801,16 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
       );
       final changes = calculateMealCompletionAapsCarbs(draft);
       if (!mealCompletionAmountsValid(
-            draft,
-            inferMealCompletionChoice(draft),
-          ) ||
-          controller.needsReview(draft, details) ||
-          changes.carbs != 0 ||
-          changes.extendedCarbs != 0) {
-        return 'phoneRequired';
+        draft,
+        inferMealCompletionChoice(draft),
+      )) {
+        return declined('phoneRequired', 'invalidAmounts');
+      }
+      if (controller.needsReview(draft, details)) {
+        return declined('phoneRequired', 'review');
+      }
+      if (changes.carbs != 0 || changes.extendedCarbs != 0) {
+        return declined('phoneRequired', 'amountsChanged');
       }
       final result = await controller.complete(
         draft: draft,
@@ -773,9 +819,12 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
         endedAt: endedAt,
         finishingRefill: details.meal.status == 'eating-extra',
       );
-      return result.requiresBolus ? 'bolusPending' : 'ok';
-    } catch (_) {
-      return 'unavailable';
+      return (
+        status: result.requiresBolus ? 'bolusPending' : 'ok',
+        reason: null,
+      );
+    } catch (error) {
+      return declined('unavailable', 'error ${error.runtimeType}');
     } finally {
       _watchMealCompletions.remove(mealId);
     }

@@ -314,6 +314,9 @@ class MealRecordData {
   final bool isSynced;
   final MealCompletionDecision? completionDecision;
 
+  /// eCarbs grams the user explicitly chose not to enter when finishing.
+  final int? skippedExtendedCarbs;
+
   const MealRecordData({
     this.category,
     required this.id,
@@ -330,6 +333,7 @@ class MealRecordData {
     required this.updatedAt,
     required this.isSynced,
     this.completionDecision,
+    this.skippedExtendedCarbs,
   });
 
   DateTime get eatenOrPlannedAt => summarizedAt ?? plannedAt ?? createdAt;

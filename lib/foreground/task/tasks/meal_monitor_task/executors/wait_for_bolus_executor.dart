@@ -78,6 +78,15 @@ class WaitForBolusExecutor extends MealMonitorStateExecutor with Logging {
       if (db.hasOpened) {
         final current = await db.mealDao.getMealById(meal.id);
         mealMonitorContext.throwIfStopped(runtimeContext);
+        // The meal may have been finished meanwhile, e.g. without eCarbs; the
+        // stale monitor context must not start waiting for its bolus again.
+        if (const {
+          'summarized',
+          'skipped',
+          'interrupted',
+        }.contains(current?.status)) {
+          return NewMealCheckExecutor();
+        }
         if (const {
           'eaten-bolused',
           'bolused-eating',
@@ -104,26 +113,60 @@ class WaitForBolusExecutor extends MealMonitorStateExecutor with Logging {
       remindImmediately: remindImmediately,
     );
     mealMonitorContext.throwIfStopped(runtimeContext);
+    if (runtimeContext.container.read(databaseProvider.exists)) {
+      // The meal may have been finished (for example without eCarbs) or
+      // reopened for an add-on while waiting: this stale wait must neither
+      // mark it skipped nor finish it.
+      final current = await runtimeContext.container
+          .read(databaseProvider)
+          .mealDao
+          .getMealById(meal.id);
+      mealMonitorContext.throwIfStopped(runtimeContext);
+      if (current != null &&
+          (persisted == null
+              ? const {
+                  'summarized',
+                  'skipped',
+                  'interrupted',
+                  'eating-extra',
+                }.contains(current.status)
+              : current.status != 'waiting-for-bolus')) {
+        return NewMealCheckExecutor();
+      }
+    }
     if (persisted != null) {
       if (!persisted) {
-        await runtimeContext.container.read(
-          updateMealProvider(meal, 'skipped').future,
+        final db = runtimeContext.container.read(databaseProvider);
+        // Same transaction as the status check: a meal finished or reopened
+        // meanwhile keeps its new state and its notifications.
+        final skipped = await db.transaction(
+          () async =>
+              (await db.mealDao.getMealById(meal.id))?.status ==
+                  'waiting-for-bolus' &&
+              await db.mealDao.tryUpdateMealStatus(meal.id, 'skipped'),
         );
-        await runtimeContext.container
-            .read(notificationsControllerForegroundProvider)
-            .cancelMealNotifications(meal.id, includeTargetConsent: true);
+        if (skipped) {
+          await runtimeContext.container
+              .read(notificationsControllerForegroundProvider)
+              .cancelMealNotifications(meal.id, includeTargetConsent: true);
+        }
         return NewMealCheckExecutor();
       }
       // A later add-on can confirm this status again. Record this occurrence
       // explicitly instead of reusing the earlier status or a cached write.
-      final recorded = await runtimeContext.container
-          .read(databaseProvider)
-          .mealDao
-          .tryUpdateMealStatus(
-            meal.id,
-            'eaten-bolused',
-            occurredAt: clock.now(),
-          );
+      final db = runtimeContext.container.read(databaseProvider);
+      // Checked in the same transaction, so a meal reopened meanwhile is not
+      // finished by this wait.
+      final recorded = await db.transaction(
+        () async =>
+            (await db.mealDao.getMealById(meal.id))?.status ==
+                'waiting-for-bolus' &&
+            await db.mealDao.tryUpdateMealStatus(
+              meal.id,
+              'eaten-bolused',
+              occurredAt: clock.now(),
+            ),
+      );
       mealMonitorContext.throwIfStopped(runtimeContext);
       if (!recorded) return NewMealCheckExecutor();
       return FinalizeMealExecutor();

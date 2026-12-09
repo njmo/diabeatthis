@@ -17,6 +17,9 @@ Map<String, Object?> watchMealProgress(
   bool carbsEntered = false,
   bool extendedCarbsConfirmed = false,
   bool waitingForExtendedCarbs = false,
+  int? carbsInAaps,
+  int? extendedCarbsInAaps,
+  bool carbsInAapsUnlinked = false,
 }) {
   final progress = mealProgressPlanForStatus(
     status,
@@ -50,7 +53,9 @@ Map<String, Object?> watchMealProgress(
         (stage == MealProgressStage.waiting && waitingForExtendedCarbs)) ...{
       if (waitingForExtendedCarbs) 'waitingForExtendedCarbs': true,
       if (carbs ?? addOn?.requestedCarbs case final int value) 'carbs': value,
-      if (extendedCarbs ?? addOn?.requestedExtendedCarbs case final int value)
+      // Like the phone, a meal without eCarbs shows no eCarbs to enter.
+      if (extendedCarbs ?? addOn?.requestedExtendedCarbs case final int value
+          when value > 0)
         'extendedCarbs': value,
       if (addOn == null
           ? carbsEntered
@@ -58,6 +63,20 @@ Map<String, Object?> watchMealProgress(
         'carbsEntered': true,
       if (extendedCarbsConfirmed || addOn?.extendedCarbsConfirmed == true)
         'extendedCarbsConfirmed': true,
+      // A partial calculator entry: the watch shows its part as done and
+      // asks only for the rest, like the phone's next-step panel.
+      if (addOn == null && !carbsEntered)
+        if (_partly(carbsInAaps, carbs) case final value?) 'carbsInAaps': value,
+      if (addOn == null && !carbsEntered && carbsInAapsUnlinked)
+        'carbsInAapsUnlinked': true,
+      if (addOn == null && !extendedCarbsConfirmed)
+        if (_partly(extendedCarbsInAaps, extendedCarbs) case final value?)
+          'extendedCarbsInAaps': value,
     },
   };
 }
+
+int? _partly(int? entered, int? requested) =>
+    entered != null && requested != null && entered > 0 && entered < requested
+    ? entered
+    : null;

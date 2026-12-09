@@ -48,8 +48,17 @@ void main() {
       expect((await db.mealDao.getMealById(1))?.status, 'bolused-waiting');
       await withClock(Clock.fixed(acceptedAt), () async {
         final confirm = container.read(completeBolusWaitUseCaseProvider);
-        await confirm.call(meal);
-        await confirm.call(meal);
+        var decisions = 0;
+        expect(
+          await confirm.call(meal, whenStarted: () async => decisions++),
+          isTrue,
+        );
+        // The meal object is stale now: eating already started.
+        expect(
+          await confirm.call(meal, whenStarted: () async => decisions++),
+          isFalse,
+        );
+        expect(decisions, 1, reason: 'only the start records its decision');
       });
 
       expect((await db.mealDao.getMealById(1))?.status, 'bolused-eating');

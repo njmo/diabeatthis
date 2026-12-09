@@ -1,0 +1,5 @@
+{
+  "platforms": ["android"],
+  "pl-PL": "Posiłek nie kończy się, dopóki eCarbs nie zostaną wpisane w AAPS albo świadomie pominięte. Karta posiłku pokazuje następny krok: ile gramów jeszcze wpisać w kalkulatorze AAPS, a ile już tam jest. Możesz też powiązać posiłek z wpisem, który już masz w AAPS.",
+  "en-US": "A meal stays open until its eCarbs are entered in AAPS or knowingly skipped. The meal card shows the next step: how many grams are still to enter in the AAPS calculator and how many are already there. You can also link the meal to an entry you already have in AAPS."
+}

@@ -58,6 +58,55 @@ record ActiveMealPresentation(String title, String status, JSONObject progress, 
         return progress != null && progress.optBoolean("waitingForExtendedCarbs");
     }
 
+    /** One bolus amount column: a partial entry shows its done part and the rest. */
+    record Amount(String label, String value, boolean labelDone, boolean valueDone) {}
+
+    Amount amount(Context labels, int label, String key, String doneKey) {
+        int grams = progress.optInt(key);
+        if (progress.optBoolean(doneKey)) {
+            return new Amount("✓ " + labels.getString(label),
+                labels.getString(R.string.active_meal_grams, grams), true, true);
+        }
+        int entered = enteredPart(key);
+        if (entered > 0) {
+            return new Amount(labels.getString(R.string.active_meal_amount_done, labels.getString(label), entered),
+                labels.getString(R.string.active_meal_grams_more, grams - entered), true, false);
+        }
+        return new Amount(labels.getString(label), labels.getString(R.string.active_meal_grams, grams), false, false);
+    }
+
+    /** The title above the amounts: only the missing carbs once some are in AAPS. */
+    String aapsTitle(Context labels) {
+        if (carbsUnlinked()) return labels.getString(R.string.active_meal_aaps_check);
+        int entered = enteredPart("carbs");
+        boolean extendedCarbsPending = progress.has("extendedCarbs")
+            && !progress.optBoolean("extendedCarbsConfirmed");
+        return entered > 0 && !extendedCarbsPending
+            ? labels.getString(R.string.active_meal_aaps_more, progress.optInt("carbs") - entered)
+            : labels.getString(R.string.active_meal_aaps);
+    }
+
+    /**
+     * AAPS shows carbs that may belong to another meal: like the phone, the
+     * watch asks to check the entry instead of showing grams to enter again.
+     */
+    boolean showsCarbsAmount() {
+        return !carbsUnlinked();
+    }
+
+    boolean showsAmountColumns() {
+        return showsCarbsAmount() || progress.has("extendedCarbs");
+    }
+
+    private boolean carbsUnlinked() {
+        return progress.optBoolean("carbsInAapsUnlinked") && !progress.optBoolean("carbsEntered");
+    }
+
+    private int enteredPart(String key) {
+        int entered = progress.optInt(key + "InAaps");
+        return entered > 0 && entered < progress.optInt(key) ? entered : 0;
+    }
+
     int logoSize() {
         return waitUntil() > 0 ? 13 : showsBolusAmounts() ? 16 : 20;
     }

@@ -139,7 +139,7 @@ class DatabaseImpl extends _$DatabaseImpl implements Database, MealWriter {
       );
 
   @override
-  int get schemaVersion => 55;
+  int get schemaVersion => 58;
 
   final DatabaseOpenTracker _openTracker;
   final bool _includeStandardPortions;
@@ -461,6 +461,32 @@ class DatabaseImpl extends _$DatabaseImpl implements Database, MealWriter {
         });
       } else if (from < 53 && !hasTreatmentSurplus) {
         await m.addColumn(meal, meal.treatmentSurplus);
+      }
+      if (from < 56) {
+        final columns = await customSelect('PRAGMA table_info(meal)').get();
+        if (!columns.any(
+          (row) => row.read<String>('name') == 'skipped_extended_carbs',
+        )) {
+          await m.addColumn(meal, meal.skippedExtendedCarbs);
+        }
+      }
+      if (from < 57) {
+        final existing = await customSelect(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meal_extended_carb_link'",
+        ).getSingleOrNull();
+        if (existing == null) {
+          await m.createTable(mealExtendedCarbLink);
+          await m.createIndex(idxMealExtendedCarbLinkMeal);
+        }
+      }
+      if (from < 58) {
+        final columns = await customSelect('PRAGMA table_info(meal)').get();
+        if (!columns.any(
+          (row) =>
+              row.read<String>('name') == 'skipped_extended_carbs_request_at',
+        )) {
+          await m.addColumn(meal, meal.skippedExtendedCarbsRequestAt);
+        }
       }
       if (from < 54) {
         // Some installations already have the column from a fresh schema.

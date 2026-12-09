@@ -2,16 +2,17 @@ import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 
 import '../../../../../common/meal/calculator/meal_calculator_request_controller_provider.dart';
+import '../../../../../common/meal/calculator/meal_calculator_state_use_case.dart';
 import '../../../../../common/meal/meal_add_on_bolus_context.dart';
 import '../../../../../common/meal/meal_add_on_bolus_progress.dart';
 import '../../../../../common/meal/meal_bolus_coverage.dart';
+import '../../../../../common/meal/meal_completion_request_event.dart';
 import '../../../../../common/notifications/meal_notification_cancellation.dart';
 import '../../../../../common/notifications/scoped_notification_cancellation.dart';
 import '../../../../../core/data_sources/local_mirror/mappers/bolus_wizard_drift_mapper.dart';
 import '../../../../../core/domain/model/bolus_wizard.dart';
 import '../../../../../core/drift/providers/database_provider.dart';
 import '../../../../../core/logger/logger.dart';
-import '../../../../../core/notifications/domain/events/aaps_bolus_suggestion_notification.dart';
 import '../../../../../core/notifications/domain/models/notification_event_type.dart';
 import '../../../../../core/notifications/domain/models/notification_key.dart';
 import '../../../../../core/notifications/providers/notifications_controller_provider.dart';
@@ -65,9 +66,30 @@ class MealAddOnBolusWaiter {
         consumeBolusWizard(runtime.container, cached);
       }
       if (!context.awaitingBolus) {
-        if (context.requestedExtendedCarbs <= 0 ||
-            context.extendedCarbsConfirmed) {
-          return true;
+        if (context.requestedExtendedCarbs <= 0) return true;
+        if (context.extendedCarbsConfirmed) {
+          // A persisted confirmation is trusted only after the calculator has
+          // reconciled it with the durable eCarbs links; it may withdraw it.
+          final confirmed = context;
+          // Without links covering it (e.g. the request was lost after a
+          // restore), the confirmation is withdrawn and the wait resumes.
+          final withdrawn = await MealCalculatorStateUseCase(db)
+              .withdrawUnlinkedExtendedConfirmation(
+                mealId,
+                confirmed.requestedAt,
+                confirmed.requestedExtendedCarbs,
+              );
+          mealContext.throwIfStopped(runtime);
+          if (withdrawn) continue;
+          final pending = await mealHasPendingExtendedCarbs(runtime, mealId);
+          mealContext.throwIfStopped(runtime);
+          final current = await readMealAddOnBolusContext(db, mealId);
+          if (current?.encode() != confirmed.encode()) continue;
+          if (!pending) return true;
+          // The calculator still misses the eCarbs although withdrawing the
+          // persisted confirmation failed; keep waiting and retry later.
+          await runtime.waitForDuration(mealRequirementRefreshInterval);
+          continue;
         }
         final pending = context;
         await refreshInstruction(runtime, mealContext, pending);
@@ -178,6 +200,7 @@ class MealAddOnBolusWaiter {
         carbs: request.requestedCarbs,
         extendedCarbs: pendingExtendedCarbs,
         extendedCarbsAreAdditional: true,
+        openMealRequestAt: request.requestedAt,
         extendedCarbsDeliveryMode: schedule.deliveryMode,
         extendedCarbsDelayMinutes: schedule.delayMinutes,
         extendedCarbsDurationMinutes: schedule.durationMinutes,
@@ -211,34 +234,19 @@ class MealAddOnBolusWaiter {
       final notifications = runtime.container.read(
         notificationsControllerForegroundProvider,
       );
-      if (notify) {
-        await notifications.cancelNotification(
-          NotificationKey(
-            type: NotificationEventType.aapsBolusSuggestion,
-            entityId: mealId,
-          ),
-        );
-      }
-      mealContext.throwIfStopped(runtime);
+      final key = NotificationKey(
+        type: NotificationEventType.aapsBolusSuggestion,
+        entityId: mealId,
+      );
       if (request.requestedCarbs == 0 && pendingExtendedCarbs == 0) {
+        if (notify) await notifications.cancelNotification(key);
         return;
       }
-      var schedule = const ExtendedCarbsScheduleSettings.defaults();
-      if (pendingExtendedCarbs > 0) {
-        schedule = MealAdvisor(
-          config: MealAdvisorConfig(
-            extendedCarbsScheduleSettings: await runtime.container.read(
+      final configuredSchedule = pendingExtendedCarbs > 0
+          ? await runtime.container.read(
               extendedCarbsScheduleSettingsProvider.future,
-            ),
-          ),
-        ).getPostMealExtendedCarbsScheduleSettings();
-      }
-      mealContext.throwIfStopped(runtime);
-      final activityDoseSuggestion = notify && request.requestedCarbs > 0
-          ? await runtime.container.read(getMealActivityAdviceUseCaseProvider)(
-              mealId: mealId,
             )
-          : null;
+          : const ExtendedCarbsScheduleSettings.defaults();
       mealContext.throwIfStopped(runtime);
       final current = await readMealAddOnBolusContext(
         runtime.container.read(databaseProvider),
@@ -246,23 +254,47 @@ class MealAddOnBolusWaiter {
       );
       if (current?.encode() != request.encode()) return;
       mealContext.throwIfStopped(runtime);
-      final instruction = AapsBolusSuggestionNotificationEvent(
+      final instruction = mealCompletionRequestEvent(
         mealId: mealId,
-        activityDoseSuggestion: activityDoseSuggestion,
-        carbs: request.requestedCarbs,
-        extendedCarbs: pendingExtendedCarbs,
-        extendedCarbsAreAdditional: true,
-        extendedCarbsDeliveryMode: schedule.deliveryMode,
-        extendedCarbsDelayMinutes: schedule.delayMinutes,
-        extendedCarbsDurationMinutes: schedule.durationMinutes,
+        request: request,
+        configuredSchedule: configuredSchedule,
       );
-      if (notify) {
-        await notifications.show(instruction);
-      } else {
-        await runtime.container
-            .read(mealCalculatorRequestControllerProvider)
-            .register(instruction);
-      }
+      if (instruction == null) return;
+      // Registered before any notification work: the monitor must match
+      // entries even if the notification layer fails. The meal may have moved
+      // on meanwhile: the controller checks the request in its queue, so a
+      // stale instruction cannot replace a newer one or reopen a finished one.
+      await runtime.container
+          .read(mealCalculatorRequestControllerProvider)
+          .register(
+            instruction,
+            matchContext: true,
+            expectedRequestAt: request.requestedAt,
+          );
+      if (!notify) return;
+      mealContext.throwIfStopped(runtime);
+      await notifications.cancelNotification(key);
+      mealContext.throwIfStopped(runtime);
+      final activityDoseSuggestion = request.requestedCarbs > 0
+          ? await runtime.container.read(getMealActivityAdviceUseCaseProvider)(
+              mealId: mealId,
+            )
+          : null;
+      mealContext.throwIfStopped(runtime);
+      final shown = await readMealAddOnBolusContext(
+        runtime.container.read(databaseProvider),
+        mealId,
+      );
+      if (shown?.encode() != request.encode()) return;
+      mealContext.throwIfStopped(runtime);
+      await notifications.show(
+        mealCompletionRequestEvent(
+          mealId: mealId,
+          request: request,
+          configuredSchedule: configuredSchedule,
+          activityDoseSuggestion: activityDoseSuggestion,
+        )!,
+      );
     } catch (error, stackTrace) {
       mealContext.throwIfStopped(runtime);
       Log.e(

@@ -13,6 +13,13 @@
     <string name="meal_summary_portions_two">2 portions</string>
     <string name="meal_summary_on_phone">On phone</string>
     <string name="meal_summary_phone_required">Continue this summary on your phone.</string>
+    <string name="meal_summary_reason_end_time">At least an hour has passed since you started eating. Enter on your phone when you finished.</string>
+    <string name="meal_summary_reason_start_in_future">The start of eating is later than now. Check it on your phone.</string>
+    <string name="meal_summary_reason_no_start">The start of eating is missing. Finish on your phone.</string>
+    <string name="meal_summary_reason_amounts">Check the amounts on your phone.</string>
+    <string name="meal_summary_reason_review">The meal needs a check on your phone.</string>
+    <string name="meal_summary_reason_amounts_changed">The amounts to enter in AAPS changed. Check them on your phone.</string>
+    <string name="meal_summary_add_on_bolus_pending">Enter the add-on bolus in AAPS first.</string>
     <string name="meal_summary_wait">Completing meal summary…</string>
     <string name="meal_summary_phone_ready">Check your phone</string>
     <string name="meal_summary_saved">Meal saved</string>
@@ -115,6 +122,10 @@
     <string name="active_meal_waiting_ecarbs">Waiting for eCarbs</string>
     <string name="active_meal_treatment_surplus">More entered than expected</string>
     <string name="active_meal_grams">%1$d g</string>
+    <string name="active_meal_aaps_more">Enter %1$d g more in AAPS</string>
+    <string name="active_meal_grams_more">+%1$d g</string>
+    <string name="active_meal_aaps_check">Check the entry on your phone</string>
+    <string name="active_meal_amount_done">%1$s ✓%2$d g</string>
     <string name="context_meal">Carbohydrates</string>
     <string name="context_glucose_stale">Glucose reading is over 5 min old</string>
     <string name="context_change">Change</string>
@@ -126,6 +137,10 @@
     <string name="context_page_label">%1$s ›</string>
     <string name="context_close">Close</string>
     <string name="start_eating">Start eating</string>
+    <string name="skip_wait">Skip the wait</string>
+    <string name="skip_wait_confirm">%1$d min left.\nStart eating now?</string>
+    <string name="skip_wait_keep">Wait</string>
+    <string name="skip_wait_start">Eat now</string>
     <string name="scheduled_bolus_at">Bolus step at %1$s</string>
     <string name="meal_ready_heading">Ready to start</string>
     <string name="child_answer_notification_body">Open the reply to review the meal decision.</string>

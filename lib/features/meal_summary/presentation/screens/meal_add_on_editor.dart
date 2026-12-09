@@ -13,7 +13,7 @@ import '../controllers/meal_summary_controller.dart';
 import '../models/meal_completion_portion_choice.dart';
 import '../models/meal_summary_draft.dart';
 import '../utils/meal_add_on_draft.dart';
-import '../utils/open_meal_summary_aaps_suggestion.dart';
+import '../utils/open_meal_request_in_aaps.dart';
 import '../widgets/meal_completion_quantity_section.dart';
 
 class MealAddOnEditor extends ConsumerStatefulWidget {
@@ -147,12 +147,14 @@ class MealAddOnEditorState extends ConsumerState<MealAddOnEditor> {
     }
     if (!mounted) return;
     try {
-      await openMealAapsCarbsSuggestion(
+      // The add-on saved its request with the meal; AAPS opens for exactly
+      // that request, as the meal monitor registers it.
+      await openMealRequestInAaps(
         context: context,
         ref: ref,
         mealId: result.meal.id,
         mealName: result.meal.name,
-        aapsCarbs: result.aapsCarbs,
+        request: result.request,
       );
     } catch (failure, stackTrace) {
       Log.e(

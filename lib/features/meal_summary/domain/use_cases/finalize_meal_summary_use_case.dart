@@ -55,7 +55,8 @@ class FinalizeMealSummaryUseCase with Logging {
   final Ref ref;
   FinalizeMealSummaryUseCase({required this.ref});
 
-  Future<void> call(
+  /// Returns whether the meal now waits for a saved calculator request.
+  Future<bool> call(
     MealSummaryDraft draft, {
     MealSummarySaveMode mode = MealSummarySaveMode.finishMeal,
   }) async {
@@ -131,8 +132,20 @@ class FinalizeMealSummaryUseCase with Logging {
               ),
             )
             .ceilMacro();
+        final totalExtendedCarbs = mealExtendedCarbsFromMacros(totals);
+        final extendedCarbsDelta = mealCompletionPendingExtendedCarbs(
+          previousContext: addOn,
+          totalExtendedCarbs: totalExtendedCarbs,
+          baselineExtendedCarbs: mealExtendedCarbsFromMacros(before),
+          linkedExtendedCarbs: await readLinkedExtendedCarbs(
+            db,
+            meal.id,
+            addOn,
+          ),
+        );
         requiresBolus = mealCompletionRequiresDelivery(
           remainingCarbs: remainingCarbs,
+          pendingExtendedCarbs: extendedCarbsDelta,
           hasRecordedBolus: coverage.hasRecordedBolus,
           awaitingBolus:
               coverage.hasAcceptedCalculator || (addOn?.awaitingBolus ?? false),
@@ -150,7 +163,6 @@ class FinalizeMealSummaryUseCase with Logging {
             ),
             currentStatus: meal.status,
           );
-          final totalExtendedCarbs = mealExtendedCarbsFromMacros(totals);
           late final bool saved;
           try {
             saved = await persistMealCompletionBolusRequest(
@@ -163,12 +175,7 @@ class FinalizeMealSummaryUseCase with Logging {
               previousContext: addOn,
               remainingCarbs: remainingCarbs,
               totalExtendedCarbs: totalExtendedCarbs,
-              extendedCarbsDelta: math.max(
-                0,
-                totalExtendedCarbs -
-                    (addOn?.reportedExtendedCarbs ??
-                        mealExtendedCarbsFromMacros(before)),
-              ),
+              extendedCarbsDelta: extendedCarbsDelta,
             );
           } on MealActivationException catch (error) {
             throw MealSummaryCannotFinishException(error.userMessage);
@@ -191,7 +198,7 @@ class FinalizeMealSummaryUseCase with Logging {
       await ref
           .read(mealCompletionNotificationCleanupProvider)
           .call(draft.mealId, requiresBolus: true);
-      return;
+      return true;
     }
     // A committed summary must not be retried because notification cleanup failed.
     for (var attempt = 0; attempt < 2; attempt++) {
@@ -210,5 +217,6 @@ class FinalizeMealSummaryUseCase with Logging {
         );
       }
     }
+    return false;
   }
 }

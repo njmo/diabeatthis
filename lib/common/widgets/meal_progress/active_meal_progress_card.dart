@@ -29,7 +29,7 @@ class ActiveMealProgressCard extends StatelessWidget {
     this.permissions,
     this.bolusWarnings = const [],
     this.bolusRecordLabels = const [],
-    this.waitingForBolus = false,
+    this.nextStep,
   });
 
   final String name;
@@ -53,7 +53,9 @@ class ActiveMealProgressCard extends StatelessWidget {
   final ApplicationPermissions? permissions;
   final List<String> bolusWarnings;
   final List<String> bolusRecordLabels;
-  final bool waitingForBolus;
+
+  /// What the child does next, when the main button does not say it.
+  final Widget? nextStep;
 
   @override
   Widget build(BuildContext context) {
@@ -238,20 +240,17 @@ class ActiveMealProgressCard extends StatelessWidget {
               const SizedBox(height: 10),
               // Paski kroków (steps)
               steps,
-              if (waitingForBolus) ...[
+              for (final label in bolusRecordLabels) ...[
                 const SizedBox(height: 8),
-                Text(
-                  lang.uiWaitingForABolus,
-                  style: TextStyle(fontSize: 12, color: mutedColor),
-                ),
+                Text(label, style: TextStyle(fontSize: 12, color: mutedColor)),
+              ],
+              if (nextStep case final nextStep?) ...[
+                const SizedBox(height: 10),
+                nextStep,
               ],
               if (treatmentSurplus) ...[
                 const SizedBox(height: 8),
                 const MealTreatmentSurplusWarning(),
-              ],
-              for (final label in bolusRecordLabels) ...[
-                const SizedBox(height: 8),
-                Text(label, style: TextStyle(fontSize: 12, color: mutedColor)),
               ],
               for (final message in bolusWarnings) ...[
                 const SizedBox(height: 8),

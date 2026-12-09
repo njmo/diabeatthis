@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "ios"],
+  "pl-PL": "Karta i szczegóły posiłku nie pokazują już dawek insuliny. Aplikacja nie zaleca insuliny, więc ostrzeżenia opisują sytuację słowami.",
+  "en-US": "The meal card and meal details no longer show insulin doses. The app does not recommend insulin, so warnings describe the situation in words."
+}

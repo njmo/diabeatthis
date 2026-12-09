@@ -62,7 +62,7 @@ void main() {
         refreshInbox: () async => throw StateError('Unexpected refresh'),
         startChildMealAddOn: (_, id, portions) async {
           calls.add((id, portions));
-          return 'ok';
+          return (status: 'ok', reason: null);
         },
       );
       Future<Object?> start(Object portions) async => (await protocol.exchange({
@@ -363,7 +363,7 @@ void main() {
       refreshInbox: () async => throw StateError('Unexpected inbox request'),
       completeChildMeal: (_, mealId) async {
         calls.add('complete/$mealId');
-        return 'phoneRequired';
+        return (status: 'phoneRequired', reason: 'endTimeNeeded');
       },
       openPhoneMealSummary: (_, mealId) async {
         calls.add('phone/$mealId');
@@ -404,6 +404,47 @@ void main() {
       'start-accepted/43',
       'skip/44',
     ]);
+  });
+
+  test('a declined watch command names its fixed reason only', () async {
+    var result = (status: 'phoneRequired', reason: 'endTimeNeeded');
+    final protocol = MealDecisionWatchProtocol(
+      session: () => (uid: 'account', mode: MealDecisionWatchMode.child),
+      refreshInbox: () async => throw StateError('Unexpected refresh'),
+      completeChildMeal: (_, _) async => result,
+      startChildMealAddOn: (_, _, _) async => result,
+    );
+    Future<Map<String, Object?>> complete() => protocol.exchange({
+      'version': 1,
+      'action': 'completeMeal',
+      'mealId': 7,
+    });
+
+    expect(await complete(), containsPair('reason', 'endTimeNeeded'));
+    expect(
+      await protocol.exchange({
+        'version': 1,
+        'action': 'startMealAddOn',
+        'mealId': 7,
+        'totalPortions': 1.5,
+      }),
+      containsPair('reason', 'endTimeNeeded'),
+    );
+    for (final reason in [
+      'noStart',
+      'startInFuture',
+      'invalidAmounts',
+      'review',
+      'amountsChanged',
+      'addOnBolusPending',
+      'statusChanged',
+    ]) {
+      result = (status: 'unavailable', reason: reason);
+      expect(await complete(), containsPair('reason', reason));
+    }
+    // Diagnostic details stay in the phone's log.
+    result = (status: 'unavailable', reason: 'error StateError');
+    expect(await complete(), isNot(contains('reason')));
   });
 
   test(

@@ -110,6 +110,15 @@ void main() {
     'accepted add-on remains linked after recorder failure and monitor restart with mirroring disabled',
     () async {
       final pending = (await readMealAddOnBolusContext(db, 1))!;
+      // A confirmation counts only with the entry linked to the request.
+      await db.customStatement(
+        'INSERT INTO meal_extended_carb_link (meal_id,entry_created_at,request_at,grams,duration_minutes) VALUES (1,?,?,?,120)',
+        [
+          requestedAt.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+          pending.requestedAt.millisecondsSinceEpoch,
+          pending.requestedExtendedCarbs,
+        ],
+      );
       await MealCalculatorStateUseCase(db).projectExtendedConfirmation(
         1,
         pending.requestedAt,

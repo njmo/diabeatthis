@@ -6,6 +6,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/drift/database_impl.dart';
 import '../../../core/drift/providers/database_provider.dart';
 import '../../../core/logger/logger.dart';
 import '../../../core/notifications/domain/events/extended_carbs_reminder_notification.dart';
@@ -32,9 +33,7 @@ final mealCalculatorRequestControllerProvider =
         }
         final db = ref.read(databaseProvider);
         if (!db.hasOpened) return;
-        final query = db.selectOnly(db.meal)
-          ..addColumns([db.meal.id, db.meal.status, db.meal.addOnBolusContext]);
-        subscription = query.watch().listen((_) {
+        subscription = mealCalculatorRefreshTriggers(db).listen((_) {
           unawaited(controller.refresh());
         });
       }
@@ -102,6 +101,13 @@ final mealCalculatorRequestControllerProvider =
         },
         isMealRelevant: (id) async =>
             await stateUseCase()?.isMealRelevant(id) ?? true,
+        extendedCarbsSkipped: (id, requestAt, openedAt) async =>
+            await stateUseCase()?.extendedCarbsSkipped(
+              id,
+              requestAt,
+              openedAt,
+            ) ??
+            false,
         readContext: (id) async {
           observeDatabase();
           return stateUseCase()?.readContext(id);
@@ -114,6 +120,34 @@ final mealCalculatorRequestControllerProvider =
             confirmed,
           );
         },
+        readClaimedWizards: (id) async {
+          final useCase = stateUseCase();
+          if (useCase == null) {
+            throw StateError('calculator links are unavailable');
+          }
+          return useCase.readClaimedWizardTimes(id);
+        },
+        readClaimedExtendedCarbs: (id, requestAt) async {
+          final useCase = stateUseCase();
+          if (useCase == null) {
+            throw StateError('eCarbs links are unavailable');
+          }
+          return useCase.readClaimedExtendedCarbs(id, requestAt);
+        },
+        linkExtendedCarbs:
+            (id, requestAt, grams, confirmed, rows, invalidated) async {
+              // Unlinked eCarbs are not given; the next evaluation retries.
+              final useCase = stateUseCase();
+              if (useCase == null) return false;
+              return useCase.linkExtendedCarbs(
+                id,
+                requestAt,
+                grams,
+                confirmed,
+                rows,
+                invalidated,
+              );
+            },
         onError: (error, stack) => Log.e(
           'MealCalculatorRequestController',
           'Could not update calculator instruction state',
@@ -128,3 +162,12 @@ final mealCalculatorRequestControllerProvider =
       });
       return controller;
     });
+
+/// Changes that can alter a calculator request's verdict: the meals, their
+/// calculator links and the entries those links resolve to.
+Stream<void> mealCalculatorRefreshTriggers(DatabaseImpl db) => db
+    .customSelect(
+      'SELECT id, status, add_on_bolus_context FROM meal',
+      readsFrom: {db.meal, db.mealWizardLink, db.bolusWizard},
+    )
+    .watch();

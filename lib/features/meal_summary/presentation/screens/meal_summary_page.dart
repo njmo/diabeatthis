@@ -14,6 +14,7 @@ import '../models/meal_summary_draft.dart';
 import '../providers/meal_summary_item_ids_provider.dart';
 import '../utils/meal_summary_aaps_suggestion.dart';
 import '../utils/meal_summary_carbs_delta.dart';
+import '../utils/open_meal_request_in_aaps.dart';
 import '../widgets/meal_completion_entry.dart';
 import '../widgets/meal_summary_carbs_hint_card.dart';
 import '../widgets/meal_summary_extra_items_section.dart';
@@ -153,8 +154,9 @@ class MealSummaryPage extends ConsumerWidget {
     required MealSummarySaveMode mode,
   }) async {
     final delta = calculateMealSummaryCarbsDelta(draft);
+    late final bool requestSaved;
     try {
-      await notifier.saveSummary(mode: mode);
+      requestSaved = await notifier.saveSummary(mode: mode);
     } on MealSummaryCannotFinishException catch (e) {
       if (!context.mounted) {
         return;
@@ -182,8 +184,17 @@ class MealSummaryPage extends ConsumerWidget {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(_dialogTitle(context.lang, delta, draft)),
-        content: Text(_dialogMessage(context.lang, delta, mode, draft)),
+        // With a saved request AAPS gets its amounts, not the draft's delta.
+        title: Text(
+          requestSaved
+              ? context.lang.mealSummarySavedTitle
+              : _dialogTitle(context.lang, delta, draft),
+        ),
+        content: Text(
+          requestSaved
+              ? context.lang.mealCompletionBeforeBolusSaved
+              : _dialogMessage(context.lang, delta, mode, draft),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -194,12 +205,22 @@ class MealSummaryPage extends ConsumerWidget {
     );
 
     if (context.mounted) {
-      await _openAapsForSummaryDelta(
-        context: context,
-        ref: ref,
-        draft: draft,
-        delta: delta,
-      );
+      if (requestSaved) {
+        // The meal monitor follows the saved request; AAPS opens for exactly
+        // that request, or not at all if it ended while the dialog was open.
+        await openMealRequestInAaps(
+          context: context,
+          ref: ref,
+          mealId: draft.mealId,
+        );
+      } else {
+        await _openAapsForSummaryDelta(
+          context: context,
+          ref: ref,
+          draft: draft,
+          delta: delta,
+        );
+      }
     }
 
     if (context.mounted) {

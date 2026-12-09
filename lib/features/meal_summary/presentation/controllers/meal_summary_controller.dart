@@ -92,18 +92,20 @@ class MealSummaryControllerNotifier extends _$MealSummaryControllerNotifier {
     );
   }
 
-  Future<void> saveSummary({
+  /// Returns whether the meal now waits for a saved calculator request.
+  Future<bool> saveSummary({
     MealSummarySaveMode mode = MealSummarySaveMode.finishMeal,
   }) async {
     final current = state.value;
-    if (current == null) return;
+    if (current == null) return false;
 
     state = const AsyncLoading();
 
     try {
       final useCase = ref.read(finalizeMealSummaryUseCaseProvider);
-      await useCase.call(current, mode: mode);
+      final requestSaved = await useCase.call(current, mode: mode);
       state = AsyncData(current);
+      return requestSaved;
     } catch (e, st) {
       state = AsyncError(e, st);
       rethrow;

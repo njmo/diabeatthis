@@ -12,6 +12,16 @@ const familyMealRestoreColumns = <String, List<String>>{
     'relation_type',
     'created_at',
   ],
+  'meal_extended_carb_link': [
+    'id',
+    'meal_id',
+    'entry_created_at',
+    'external_id',
+    'request_at',
+    'grams',
+    'duration_minutes',
+    'created_at',
+  ],
   'ingredient': [
     'id',
     'name',
@@ -72,6 +82,8 @@ const familyMealRestoreColumns = <String, List<String>>{
     'add_on_bolus_context',
     'completion_decision',
     'treatment_surplus',
+    'skipped_extended_carbs',
+    'skipped_extended_carbs_request_at',
   ],
   'meal_advisor_result': [
     'meal_id',

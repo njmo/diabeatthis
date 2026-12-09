@@ -118,6 +118,7 @@ class TaskEventHandler with Logging {
           mealWaitChanged: () {
             _ref.invalidate(mealWaitStatusProvider);
             _ref.invalidate(mealCalculatorEntriesProvider);
+            _ref.invalidate(mealFirstRequestAmountsProvider);
           },
           alive: (data) {
             _ref.read(foregroundTaskStateProvider.notifier).setAlive(data);
@@ -135,6 +136,7 @@ class TaskEventHandler with Logging {
 
   void retryPendingUiActions() {
     _ref.invalidate(mealCalculatorEntriesProvider);
+    _ref.invalidate(mealFirstRequestAmountsProvider);
     _ref.invalidate(mealWaitStatusProvider);
     _ref.invalidate(lowTreatmentSuggestionVisibilityProvider);
     _lowTreatmentLauncher.retryPending();

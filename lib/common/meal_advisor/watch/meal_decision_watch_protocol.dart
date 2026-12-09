@@ -7,6 +7,21 @@ enum MealDecisionWatchMode { child, caregiver }
 
 typedef MealDecisionWatchSession = ({String uid, MealDecisionWatchMode mode});
 
+/// A child meal command's status and, when declined, its fixed reason code.
+typedef MealDecisionWatchCommandResult = ({String status, String? reason});
+
+/// Reasons the watch may explain; anything else stays in the phone's log.
+const mealDecisionWatchDeclineReasons = {
+  'noStart',
+  'startInFuture',
+  'endTimeNeeded',
+  'invalidAmounts',
+  'review',
+  'amountsChanged',
+  'addOnBolusPending',
+  'statusChanged',
+};
+
 /// Phone-side contract shared by WatchConnectivity and the Wear OS Data Layer.
 class MealDecisionWatchProtocol {
   const MealDecisionWatchProtocol({
@@ -83,9 +98,16 @@ class MealDecisionWatchProtocol {
   prepareChildAdvisor;
   final Future<bool> Function(MealDecisionWatchSession, int, String)?
   acceptChildAdvisor;
-  final Future<String> Function(MealDecisionWatchSession, int)?
+  final Future<MealDecisionWatchCommandResult> Function(
+    MealDecisionWatchSession,
+    int,
+  )?
   completeChildMeal;
-  final Future<String> Function(MealDecisionWatchSession, int, double)?
+  final Future<MealDecisionWatchCommandResult> Function(
+    MealDecisionWatchSession,
+    int,
+    double,
+  )?
   startChildMealAddOn;
   final Future<String> Function(MealDecisionWatchSession, int)?
   openPhoneMealSummary;
@@ -168,17 +190,22 @@ class MealDecisionWatchProtocol {
         if (portions is! num || (portions != 1.5 && portions != 2)) {
           return _reply('invalidRequest', mode: mode);
         }
-        final status = await startChildMealAddOn?.call(
+        final result = await startChildMealAddOn?.call(
           current,
           mealId,
           portions.toDouble(),
         );
         return session() == current
-            ? _reply(status ?? 'unavailable', mode: mode)
+            ? _commandReply(result, mode)
+            : _reply('unavailable');
+      }
+      if (action == 'completeMeal') {
+        final result = await completeChildMeal?.call(current, mealId);
+        return session() == current
+            ? _commandReply(result, mode)
             : _reply('unavailable');
       }
       final command = switch (action) {
-        'completeMeal' => completeChildMeal,
         'phoneMealSummary' => openPhoneMealSummary,
         'startMealOnPhone' => startMealOnPhone,
         'startAcceptedMeal' => startAcceptedMeal,
@@ -445,6 +472,17 @@ class MealDecisionWatchProtocol {
     );
   }
 
+  Map<String, Object?> _commandReply(
+    MealDecisionWatchCommandResult? result,
+    MealDecisionWatchMode mode,
+  ) => _reply(
+    result?.status ?? 'unavailable',
+    mode: mode,
+    reason: mealDecisionWatchDeclineReasons.contains(result?.reason)
+        ? result?.reason
+        : null,
+  );
+
   Map<String, Object?> _reply(
     String status, {
     MealDecisionWatchMode? mode,
@@ -453,9 +491,11 @@ class MealDecisionWatchProtocol {
     List<Map<String, Object?>>? plans,
     bool? inboxAvailable,
     bool allCaregiversDeclined = false,
+    String? reason,
   }) => {
     'version': version,
     'status': status,
+    if (reason != null) 'reason': reason,
     if (mode != null) 'mode': mode.name,
     if (requests != null) 'requests': requests,
     if (preview != null) 'preview': preview,

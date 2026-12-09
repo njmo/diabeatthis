@@ -79,9 +79,20 @@ class MealCalculatorEvidence {
       }
       _extended[key] = row;
     }
+    // Entries another meal or request already owns never count again.
+    final claimed =
+        (payload['claimedExtendedCarbs'] as List?)?.whereType<int>().toSet() ??
+        const <int>{};
     bolusConfirmed = event.carbs == 0;
+    scheduledExtendedCarbRows = const [];
     expectedExtendedCarbsStartAt = null;
     carbsEntered = false;
+    enteredCarbsTotal = 0;
+    scheduledExtendedCarbsTotal = 0;
+    final claimedWizards = (payload['claimedWizards'] as List?)
+        ?.whereType<int>()
+        .toSet();
+    carbsOwnershipKnown = claimedWizards != null;
     extendedCarbsConfirmed = event.extendedCarbs <= 0;
     extendedCarbsSurplus = false;
     if (event.carbs < 0) {
@@ -122,6 +133,11 @@ class MealCalculatorEvidence {
       0,
       (sum, row) => sum + (row['carbs'] as num),
     );
+    // Only for showing grams: entries owned by another meal never count, but
+    // the bolus decisions above keep their own rules.
+    enteredCarbsTotal = matching
+        .where((row) => claimedWizards?.contains(row['at']) != true)
+        .fold<num>(0, (sum, row) => sum + (row['carbs'] as num));
     final deliveredCarbs = matching
         .where((row) => row['complete'] == true)
         .fold<num>(0, (sum, row) => sum + (row['carbs'] as num));
@@ -152,10 +168,12 @@ class MealCalculatorEvidence {
                 .map((at) => at + Duration(minutes: delay).inMilliseconds)
                 .toList();
         expectedExtendedCarbsStartAt = expectedStarts.first;
+        _scheduledDurationMs = Duration(minutes: duration).inMilliseconds;
         final scheduledRows = _extended.values
             .where(
               (row) =>
                   row['valid'] == true &&
+                  !claimed.contains(row['at']) &&
                   row['carbs'] is num &&
                   (row['carbs'] as num).isFinite &&
                   (row['carbs'] as num) > 0 &&
@@ -169,10 +187,12 @@ class MealCalculatorEvidence {
             .toList();
         final uniqueStarts = scheduledRows.map((row) => row['at']).toSet();
         if (uniqueStarts.length != scheduledRows.length) return false;
+        scheduledExtendedCarbRows = List.unmodifiable(scheduledRows);
         final scheduledCarbs = scheduledRows.fold<num>(
           0,
           (sum, row) => sum + (row['carbs'] as num),
         );
+        scheduledExtendedCarbsTotal = scheduledCarbs;
         extendedCarbsConfirmed = meets(scheduledCarbs, event.extendedCarbs);
         extendedCarbsSurplus = scheduledCarbs > event.extendedCarbs + 0.001;
       }
@@ -183,7 +203,34 @@ class MealCalculatorEvidence {
   bool bolusConfirmed = false;
   bool carbsEntered = false;
   bool extendedCarbsConfirmed = false;
+
+  /// Calculator carbs and scheduled eCarbs this request's evidence shows,
+  /// even when they fall short of the request.
+  num enteredCarbsTotal = 0;
+  num scheduledExtendedCarbsTotal = 0;
+
+  /// Whether [enteredCarbsTotal] already excludes entries of other meals.
+  bool carbsOwnershipKnown = false;
   bool extendedCarbsSurplus = false;
+
+  /// The unambiguous eCarbs entries matching the schedule, even when they do
+  /// not yet add up to the request. They become the meal's durable links.
+  List<Map<String, dynamic>> scheduledExtendedCarbRows = const [];
+
+  int? _scheduledDurationMs;
+
+  /// Start times of entries AAPS reported as no longer valid, or as edited to
+  /// a duration other than the schedule's. Only such evidence releases a
+  /// link; missing data never does.
+  Set<int> get invalidatedExtendedCarbs => {
+    for (final row in _extended.values)
+      if (row['at'] is int &&
+          (row['valid'] == false ||
+              (_scheduledDurationMs != null &&
+                  row['duration'] is int &&
+                  row['duration'] != _scheduledDurationMs)))
+        row['at'] as int,
+  };
 
   /// When the planned eCarbs should start, once a schedule is known.
   int? expectedExtendedCarbsStartAt;

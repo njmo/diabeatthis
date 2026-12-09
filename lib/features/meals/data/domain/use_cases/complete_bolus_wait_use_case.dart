@@ -22,15 +22,21 @@ class CompleteBolusWaitUseCase {
 
   const CompleteBolusWaitUseCase({required this.ref});
 
-  Future<void> call(domain.Meal meal) async {
+  /// [whenStarted] runs in the transaction that starts eating, so a decision
+  /// recorded with the start cannot be lost or applied without it. Returns
+  /// whether this call started eating.
+  Future<bool> call(
+    domain.Meal meal, {
+    Future<void> Function()? whenStarted,
+  }) async {
     final db = ref.read(databaseProvider);
     final advice = await ref.read(getMealAdviceProvider(meal).future);
     final immediate = advice?.decision == MealDecision.bolusAndEatNow;
     final finalWaitMinutes = immediate ? null : await _finalWaitMinutes(meal);
 
-    await db.transaction(() async {
+    return db.transaction(() async {
       final current = await db.mealDao.getMealById(meal.id);
-      if (current?.status != 'bolused-waiting') return;
+      if (current?.status != 'bolused-waiting') return false;
       if (finalWaitMinutes != null) {
         final decision = await db.mealAdvisorResultDao.getMealAdvisorResult(
           meal.id,
@@ -47,11 +53,13 @@ class CompleteBolusWaitUseCase {
         );
       }
 
-      await db.mealDao.tryUpdateMealStatus(
+      final started = await db.mealDao.tryUpdateMealStatus(
         meal.id,
         immediate ? 'bolused-eating' : 'waited-eating',
         occurredAt: clock.now(),
       );
+      if (started) await whenStarted?.call();
+      return started;
     });
   }
 

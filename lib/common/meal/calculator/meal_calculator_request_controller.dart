@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show mapEquals, setEquals;
 
 import '../../../core/notifications/domain/events/aaps_bolus_suggestion_notification.dart';
 import '../meal_add_on_bolus_context.dart';
+import '../meal_next_step.dart';
 import 'meal_calculator_entries_provider.dart';
 import 'meal_calculator_evidence.dart';
 import 'meal_calculator_request.dart';
@@ -26,6 +27,10 @@ class MealCalculatorRequestController {
     this.readAcceptedWizards,
     this.readExtendedReceipts,
     this.remindExtendedCarbs,
+    this.readClaimedWizards,
+    this.readClaimedExtendedCarbs,
+    this.extendedCarbsSkipped,
+    this.linkExtendedCarbs,
     DateTime Function()? now,
   }) : _now = now ?? clock.now;
 
@@ -37,10 +42,15 @@ class MealCalculatorRequestController {
   projectExtendedConfirmation;
   final void Function(Object, StackTrace) onError;
   final Future<bool> Function(int)? isMealRelevant;
+
+  /// Whether the meal's request at the given time (null: one without a saved
+  /// context, opened at the second time) ended without its pending eCarbs.
+  final Future<bool> Function(int, DateTime?, DateTime)? extendedCarbsSkipped;
   final Future<void> Function(String)? closeWindow;
   final Future<void> Function(int)? onComplete;
   final void Function()? onEntriesChanged;
   Set<int> _savedEntries = const {};
+  Map<int, MealFirstRequestAmounts> _savedAmounts = const {};
   final Future<void> Function(int)? onTreatmentSurplus;
   final Future<List<int>?> Function(int, DateTime, int)? readAcceptedWizards;
   final Future<List<Map<String, dynamic>>> Function(DateTime, DateTime)?
@@ -53,6 +63,28 @@ class MealCalculatorRequestController {
     DateTime? expectedStart,
   )?
   remindExtendedCarbs;
+
+  /// Creation times of calculator entries linked to another meal; they never
+  /// count toward the grams the card shows for this one.
+  final Future<Set<int>> Function(int mealId)? readClaimedWizards;
+
+  /// Start times of eCarbs entries owned by another meal or another request
+  /// of this meal. A null request is the meal's first calculator request.
+  final Future<Set<int>> Function(int mealId, DateTime? requestAt)?
+  readClaimedExtendedCarbs;
+
+  /// Persists the entries matched for this request together with the
+  /// confirmation, replacing [projectExtendedConfirmation]. Returns false when
+  /// an entry already belongs elsewhere; the request then stays unconfirmed.
+  final Future<bool> Function(
+    int mealId,
+    DateTime? requestAt,
+    int grams,
+    bool confirmed,
+    List<Map<String, dynamic>> rows,
+    Set<int> invalidated,
+  )?
+  linkExtendedCarbs;
   final Map<int, int> _firstObservedAt = {};
   final Map<String, MealCalculatorRequest> _requests = {};
   Map<String, dynamic>? _latest;
@@ -102,10 +134,37 @@ class MealCalculatorRequestController {
     String? sessionId,
     DateTime? openedAt,
     bool refreshRequirements = false,
+    bool matchContext = false,
+    DateTime? expectedRequestAt,
   }) => _enqueue(() async {
     final context = event.mealId == null
         ? null
         : await readContext(event.mealId!);
+    // Checked here, in the queue: an instruction built for an earlier state of
+    // the meal's request must not restore requirements met meanwhile, replace
+    // a different request, or reopen one that ended.
+    if (expectedRequestAt != null &&
+        context?.requestedAt != expectedRequestAt) {
+      return;
+    }
+    // A calculator opened before the meal's current request began, with an
+    // instruction naming no request, was opened for an earlier one.
+    if (expectedRequestAt == null &&
+        sessionId != null &&
+        openedAt != null &&
+        context != null &&
+        openedAt.isBefore(context.requestedAt)) {
+      return;
+    }
+    if (matchContext &&
+        context != null &&
+        (event.carbs != context.requestedCarbs ||
+            event.extendedCarbs !=
+                (context.extendedCarbsConfirmed
+                    ? 0
+                    : context.requestedExtendedCarbs))) {
+      return;
+    }
     final key = _key(event, sessionId);
     final existing = _requests[key];
     final sameLogicalRequest =
@@ -194,20 +253,65 @@ class MealCalculatorRequestController {
     if (hadRequests) await _save();
   });
 
-  Future<void> dismissAfterManualContinuation(int mealId) => _enqueue(() async {
+  Future<void> dismissAfterManualContinuation(int mealId) =>
+      _enqueue(() => _dismissAfterManualContinuation(mealId));
+
+  Future<void> _dismissAfterManualContinuation(int mealId) async {
     final key = 'meal:$mealId';
     final request = _requests[key];
-    if (request?.matchesMealStage(mealId, null) != true) return;
+    if (request == null || request.event.mealId != mealId) return;
+    if (!request.matchesMealStage(mealId, null)) {
+      // A later stage closes only once its context is gone, as after
+      // finishing without eCarbs; a newer pending stage stays open.
+      if (request.contextRequestedAt == null ||
+          await readContext(mealId) != null) {
+        return;
+      }
+    }
     _requests.remove(key);
     try {
-      if (request?.sessionId case final session?) {
+      if (request.sessionId case final session?) {
         await closeWindow?.call(session);
       }
     } finally {
       await _save();
     }
     await onComplete?.call(mealId);
-  });
+  }
+
+  /// Starts eating without the eCarbs of the meal's first (pre-meal) request.
+  /// [start] receives the grams that request still waits for (0 when there is
+  /// none or they were confirmed) and runs inside the request queue, so no
+  /// entry is matched to the request between reading them and closing it.
+  Future<bool> startWithoutFirstRequestExtendedCarbs(
+    int mealId,
+    Future<bool> Function(int pendingGrams) start,
+  ) async {
+    var started = false;
+    await _enqueue(() async {
+      // Entries already in the mirror are matched first, or they would count
+      // as skipped although they were entered.
+      if (_requests['meal:$mealId'] case final request?) {
+        await _evaluate(request);
+      }
+      final request = _requests['meal:$mealId'];
+      final pending =
+          request == null ||
+              !request.matchesMealStage(mealId, null) ||
+              request.tracker.extendedCarbsConfirmed
+          ? 0
+          : request.event.extendedCarbs;
+      started = await start(pending);
+      if (!started) return;
+      try {
+        // The meal moved on, so the eCarbs card must not keep waiting for it.
+        await _dismissAfterManualContinuation(mealId);
+      } catch (error, stackTrace) {
+        onError(error, stackTrace);
+      }
+    });
+    return started;
+  }
 
   Future<bool> hasPendingScheduledExtendedCarbs(int mealId) async {
     var pending = false;
@@ -266,6 +370,22 @@ class MealCalculatorRequestController {
     }
     final context = id == null ? null : await readContext(id);
     if (_disposed) return;
+    // A stage finished without its eCarbs has ended; it must not claim
+    // entries made afterwards. Plain summarization keeps it open.
+    if (id != null &&
+        context == null &&
+        extendedCarbsSkipped != null &&
+        await extendedCarbsSkipped!(
+          id,
+          request.contextRequestedAt,
+          request.openedAt,
+        )) {
+      _requests.remove(_key(request.event, request.sessionId));
+      if (request.sessionId case final session?) {
+        await closeWindow?.call(session);
+      }
+      return;
+    }
     // A stale confirmation must not mutate a newer request for the same meal.
     if (context != null && context.requestedAt != request.contextRequestedAt) {
       return;
@@ -349,7 +469,85 @@ class MealCalculatorRequestController {
         ...request.tracker.evidence['extendedCarbs'] as List,
       ];
     }
-    final complete = request.tracker.update(evidence);
+    if (id != null &&
+        request.event.extendedCarbs > 0 &&
+        readClaimedExtendedCarbs != null) {
+      try {
+        evidence['claimedExtendedCarbs'] = (await readClaimedExtendedCarbs!(
+          id,
+          request.contextRequestedAt,
+        )).toList();
+      } catch (error, stack) {
+        // The link transaction still refuses an entry owned elsewhere.
+        onError(error, stack);
+      }
+    }
+    if (id != null && readClaimedWizards != null) {
+      try {
+        evidence['claimedWizards'] = (await readClaimedWizards!(id)).toList();
+      } catch (error, stack) {
+        // Without it the card does not trust the calculator carbs.
+        onError(error, stack);
+      }
+    }
+    var complete = request.tracker.update(evidence);
+    var extendedCarbsCounted = true;
+    if (id != null &&
+        request.event.extendedCarbs > 0 &&
+        linkExtendedCarbs != null) {
+      var linked = false;
+      try {
+        linked = await linkExtendedCarbs!(
+          id,
+          request.contextRequestedAt,
+          request.event.extendedCarbs,
+          request.tracker.extendedCarbsConfirmed,
+          request.tracker.scheduledExtendedCarbRows,
+          request.tracker.invalidatedExtendedCarbs,
+        );
+      } catch (error, stack) {
+        // Without a durable link the eCarbs are not counted as given.
+        onError(error, stack);
+        if (request.contextRequestedAt case final requestedAt?) {
+          try {
+            await projectExtendedConfirmation(
+              id,
+              requestedAt,
+              request.event.extendedCarbs,
+              false,
+            );
+          } catch (error, stack) {
+            onError(error, stack);
+          }
+        }
+      }
+      if (!linked) {
+        // Entries that could not be linked count neither as given nor as
+        // given in excess.
+        extendedCarbsCounted = false;
+        request.tracker.extendedCarbsSurplus = false;
+        if (request.tracker.extendedCarbsConfirmed) {
+          request.tracker.extendedCarbsConfirmed = false;
+          complete = false;
+        }
+      }
+    }
+    request.shownInAaps = (
+      // Down, so a missing fraction stays a missing gram, within the tracker's
+      // tolerance. Without a known owner the card only asks whether anything
+      // was entered, so an entry below one gram is raised to it.
+      carbs: switch (_wholeGrams(request.tracker.enteredCarbsTotal)) {
+        0
+            when !request.tracker.carbsOwnershipKnown &&
+                request.tracker.enteredCarbsTotal > 0 =>
+          1,
+        final grams => grams,
+      },
+      extendedCarbs: extendedCarbsCounted
+          ? _wholeGrams(request.tracker.scheduledExtendedCarbsTotal)
+          : 0,
+      carbsOwnershipKnown: request.tracker.carbsOwnershipKnown,
+    );
     if (id != null && request.tracker.extendedCarbsSurplus) {
       try {
         await onTreatmentSurplus?.call(id);
@@ -361,7 +559,8 @@ class MealCalculatorRequestController {
     if (id != null &&
         context != null &&
         request.contextRequestedAt != null &&
-        request.event.extendedCarbs > 0) {
+        request.event.extendedCarbs > 0 &&
+        linkExtendedCarbs == null) {
       await projectExtendedConfirmation(
         id,
         request.contextRequestedAt!,
@@ -390,9 +589,18 @@ class MealCalculatorRequestController {
       _requests.values.map((request) => request.toJson()).toList(),
     );
     final entries = recordedMealCalculatorEntries(_requests.values);
-    if (!_disposed && !setEquals(entries, _savedEntries)) {
+    // The card also shows each first request's grams, so any change to them
+    // refreshes it, not only a change in which meals have an entry.
+    final amounts = mealFirstRequestAmounts(_requests.values);
+    if (!_disposed &&
+        (!setEquals(entries, _savedEntries) ||
+            !mapEquals(amounts, _savedAmounts))) {
       _savedEntries = entries;
+      _savedAmounts = amounts;
       onEntriesChanged?.call();
     }
   }
 }
+
+/// Whole grams of an entered total, read with the tracker's tolerance.
+int _wholeGrams(num total) => (total + 0.001).floor();
