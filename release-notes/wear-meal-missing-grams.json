@@ -1,0 +1,5 @@
+{
+  "platforms": ["wear"],
+  "pl-PL": "Zegarek pokazuje, ile gramów jeszcze wpisać w AAPS. Podczas odliczania możesz pominąć czekanie po potwierdzeniu. Gdy posiłek trzeba zakończyć na telefonie, zegarek wyjaśnia dlaczego.",
+  "en-US": "The watch shows how many grams are still to enter in AAPS. During the countdown you can skip the wait after confirming. When a meal has to be finished on the phone, the watch explains why."
+}
