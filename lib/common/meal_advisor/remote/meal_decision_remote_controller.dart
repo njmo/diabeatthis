@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/providers/app_lifecycle_state_provider.dart';
 import '../../../core/data/provider/initial_configuration_provider.dart';
 import '../../../core/data/provider/shared_prefs_provider.dart';
 import '../../../core/drift/providers/database_provider.dart';
@@ -107,34 +108,58 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
       return const MealDecisionRemoteInbox();
     }
     late Future<void> Function() connect;
-    void retryInitialization() {
+    var connectGeneration = 0;
+    bool isForeground() =>
+        ref.read(appLifecycleProvider) == AppLifecycleState.resumed;
+    bool isCurrentAttempt(int attempt) =>
+        active &&
+        generation == version &&
+        attempt == connectGeneration &&
+        isForeground();
+    void disconnectWatch() {
+      connectGeneration++;
       initializationRetry?.cancel();
+      initializationRetry = null;
+      final sub = sdkSubscription;
+      sdkSubscription = null;
+      if (sub != null) unawaited(sub.cancel());
+    }
+
+    void retryInitialization(int attempt) {
+      if (!isCurrentAttempt(attempt)) return;
+      initializationRetry?.cancel();
+      initializationRetry = null;
       initializationRetry = Timer(const Duration(seconds: 10), () {
-        if (!active || generation != version) return;
-        if (WidgetsBinding.instance.lifecycleState !=
-            AppLifecycleState.resumed) {
-          retryInitialization();
-          return;
-        }
+        initializationRetry = null;
+        if (!isCurrentAttempt(attempt)) return;
         unawaited(connect());
       });
     }
 
     connect = () async {
+      final attempt = ++connectGeneration;
+      initializationRetry?.cancel();
+      initializationRetry = null;
       try {
+        if (!isCurrentAttempt(attempt)) return;
         if (mode == ApplicationDeviceMode.caregiver) {
           await gateway.configure(uid, enabled);
         }
-        if (!active || generation != version) return;
+        if (!isCurrentAttempt(attempt)) return;
         if (!enabled) {
           state = MealDecisionRemoteInbox(accountUid: uid);
           return;
         }
         await refresh();
-        if (!active || generation != version) return;
-        await sdkSubscription?.cancel();
+        if (!isCurrentAttempt(attempt)) return;
+        final previous = sdkSubscription;
+        sdkSubscription = null;
+        if (previous != null) await previous.cancel();
+        if (!isCurrentAttempt(attempt)) return;
         final scope = await gateway.scope(uid);
-        if (!active || generation != version || scope == null) return;
+        if (!isCurrentAttempt(attempt) || scope == null) {
+          return;
+        }
         sdkSubscription = gateway
             .watch(
               scope.familyId,
@@ -142,7 +167,7 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
               child: mode == ApplicationDeviceMode.patient,
             )
             .listen((requests) {
-              if (!active || generation != version) return;
+              if (!isCurrentAttempt(attempt)) return;
               _sdkRows
                 ..clear()
                 ..addEntries(
@@ -154,9 +179,9 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
                   ),
                 );
               unawaited(refresh());
-            }, onError: (Object _) => retryInitialization());
+            }, onError: (Object _) => retryInitialization(attempt));
       } catch (error) {
-        if (active && generation == version) {
+        if (isCurrentAttempt(attempt)) {
           state = MealDecisionRemoteInbox(
             accountUid: uid,
             requests: mealDecisionAccessDenied(error)
@@ -164,11 +189,21 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
                 : state.requests,
             failed: true,
           );
-          retryInitialization();
+          retryInitialization(attempt);
         }
       }
     };
-    Future.microtask(connect);
+    ref.listen(appLifecycleProvider, (_, lifecycle) {
+      if (!active || generation != version) return;
+      if (lifecycle == AppLifecycleState.resumed) {
+        if (sdkSubscription == null && initializationRetry == null) {
+          unawaited(connect());
+        }
+      } else {
+        disconnectWatch();
+      }
+    });
+    if (isForeground()) Future.microtask(connect);
     return MealDecisionRemoteInbox(loading: enabled);
   }
 

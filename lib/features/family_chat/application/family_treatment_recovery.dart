@@ -38,15 +38,37 @@ final familyTreatmentRecoveryProvider = Provider<void>((ref) {
     }
   }
 
-  final lifecycle = AppLifecycleListener(onResume: () => unawaited(recover()));
-  final timer = Timer.periodic(const Duration(seconds: 30), (_) {
-    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+  Timer? timer;
+  void startTimer() {
+    if (disposed || timer != null) return;
+    timer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(recover());
+      }
+    });
+  }
+
+  void stopTimer() {
+    timer?.cancel();
+    timer = null;
+  }
+
+  final lifecycle = AppLifecycleListener(
+    onResume: () {
+      startTimer();
       unawaited(recover());
-    }
-  });
+    },
+    onInactive: stopTimer,
+    onHide: stopTimer,
+    onPause: stopTimer,
+  );
+  if (WidgetsBinding.instance.lifecycleState == null ||
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+    startTimer();
+  }
   ref.onDispose(() {
     disposed = true;
-    timer.cancel();
+    stopTimer();
     lifecycle.dispose();
   });
   scheduleMicrotask(() => unawaited(recover()));

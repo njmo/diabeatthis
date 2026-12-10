@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../app/providers/app_lifecycle_state_provider.dart';
 import '../../../../../common/monitoring/meal_wait_status.dart';
 import '../../../../../common/widgets/meal_progress/meal_wait_progress.dart';
 import '../../../../../core/domain/model/meal.dart';
@@ -10,6 +11,9 @@ final activeMealWaitClockProvider = StreamProvider.autoDispose<DateTime>((
   ref,
 ) async* {
   yield clock.now();
+  if (ref.watch(appLifecycleProvider) != AppLifecycleState.resumed) {
+    return;
+  }
   yield* Stream.periodic(const Duration(seconds: 1), (_) => clock.now());
 });
 

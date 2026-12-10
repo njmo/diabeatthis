@@ -36,16 +36,37 @@ class FamilyChatSettingsRuntime extends ChangeNotifier {
   }) {
     controller.addListener(_changed);
     if (observeLifecycle) {
-      _lifecycle = AppLifecycleListener(onResume: () => unawaited(pump()));
-      _timer = Timer.periodic(statusFreshness, (_) {
-        final last = _lastPumpAt;
-        // Status- or resume-driven pumps already refreshed recently.
-        if (WidgetsBinding.instance.lifecycleState ==
-                AppLifecycleState.resumed &&
-            (last == null || clock().difference(last) >= statusFreshness)) {
+      void startTimer() {
+        if (_disposed || _timer != null) return;
+        _timer = Timer.periodic(statusFreshness, (_) {
+          final last = _lastPumpAt;
+          // Status- or resume-driven pumps already refreshed recently.
+          if (WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed &&
+              (last == null || clock().difference(last) >= statusFreshness)) {
+            unawaited(pump());
+          }
+        });
+      }
+
+      void stopTimer() {
+        _timer?.cancel();
+        _timer = null;
+      }
+
+      _lifecycle = AppLifecycleListener(
+        onResume: () {
+          startTimer();
           unawaited(pump());
-        }
-      });
+        },
+        onInactive: stopTimer,
+        onHide: stopTimer,
+        onPause: stopTimer,
+      );
+      if (WidgetsBinding.instance.lifecycleState == null ||
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        startTimer();
+      }
     }
   }
   final FamilyChatSettingsController controller;

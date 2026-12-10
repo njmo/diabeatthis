@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/providers/app_lifecycle_state_provider.dart';
 import '../../core/data_sources/firestore/family_membership_path.dart';
 import '../../core/data_sources/firestore/firestore_family_entry_paths.dart';
 import '../../core/data_sources/firestore/firestore_provider.dart';
@@ -194,6 +196,9 @@ final familyDeviceAdmissionProvider = Provider<FamilyDeviceAdmission>((ref) {
 /// Observe the current server grant rather than subscribing to retired grants.
 final familyDeviceAdmissionChangesProvider = StreamProvider.autoDispose
     .family<int, String>((ref, uid) {
+      if (ref.watch(appLifecycleProvider) != AppLifecycleState.resumed) {
+        return const Stream.empty();
+      }
       final firestore = ref.watch(firestoreProvider);
       if (firestore == null) return const Stream.empty();
       final db = ref.watch(databaseProvider);
