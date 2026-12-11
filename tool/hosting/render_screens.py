@@ -49,6 +49,9 @@ try:
          "tool/hosting/capture_screens_test.dart",
          "tool/hosting/capture_feature_screens_test.dart",
          "tool/hosting/capture_decision_screens_test.dart",
+         "tool/hosting/capture_portion_screens_test.dart",
+         "tool/hosting/capture_ai_screens_test.dart",
+         "tool/hosting/capture_activity_screens_test.dart",
          "--dart-define=LANDING_CAPTURE=true", "--reporter", "expanded"],
         check=True,
     )

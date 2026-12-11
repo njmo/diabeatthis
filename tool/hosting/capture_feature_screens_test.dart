@@ -129,6 +129,12 @@ Future<void> loadFonts(WidgetTester tester) => tester.runAsync(() async {
     );
   }
   await loader.load();
+  final monoFile = File(
+    Platform.environment['LANDING_MONO_FONT'] ?? '$fonts/Roboto-Bold.ttf',
+  );
+  await (FontLoader(
+    'monospace',
+  )..addFont(monoFile.readAsBytes().then(ByteData.sublistView))).load();
   final emojiFile = File(
     Platform.environment['LANDING_EMOJI_FONT'] ??
         '/tmp/dbt-landing-NotoColorEmoji.ttf',

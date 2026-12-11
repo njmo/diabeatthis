@@ -6,12 +6,17 @@ and continues to use the existing Firebase Hosting configuration.
 The phone screens come from the application's real Flutter UI. The fixtures use
 invented meals, accounts, glucose curves, messages, ingredient data and decision
 states. No Firebase account, AI provider or actual Nightscout server is needed.
+The meal and day analysis sheets display prewritten fictional analysis results.
+The portion scenarios use an in-memory database and never open AAPS.
+The activity examples use the actual planning, notification and meal widgets.
+The meal percentages are fictional inputs run through the meal activity rules.
 The sample plate photograph was provided for the landing page; its displayed
 nutrition values are **fictional**, not a computed nutritional estimate.
-The two Wear OS views are genuine system notification previews on an isolated
-emulator. The AAPS illustration incorporates the actual native DiaBeatThis PiP
-card, captured while a harmless system Settings screen was used as its target;
-it is not a real AAPS treatment screen. No treatment or message was sent.
+The Wear OS views show the actual app and system notifications on an isolated
+emulator. The AAPS illustration layers the native DiaBeatThis PiP capture over
+the [official AAPS overview screenshot](https://androidaps.readthedocs.io/en/latest/DailyLifeWithAaps/AapsScreens.html#the-main-screen).
+The original screenshot and the AAPS documentation license are stored alongside
+the other landing page images. No treatment or message was sent.
 
 ## Re-render phone screens
 
@@ -34,6 +39,14 @@ and install it with a dedicated application ID on test emulators only. Use
 its buttons to open the system notification detail, scroll to suggested
 responses, or launch PiP above Settings. Capture both English and Polish.
 Do not connect it to a real family or send/accept actual requests.
+
+`WatchMealCaptureInstrumentation.java` captures the ready, waiting and eating
+screens directly from the native Wear OS activity. In an isolated test build,
+copy it to the Wear `androidTest` source directory and select it as the
+instrumentation runner. Run the instrumentation on a Wear OS emulator under a
+dedicated application ID and copy the `watch-meal-*` PNGs from its cache.
+Run the same instrumentation with `-e capture answer` to capture the opened
+caregiver decision in Polish and English.
 
 The share card template lives at `tool/hosting/share_preview.html` (not
 deployed). To render it, serve `hosting/public` locally and temporarily serve
