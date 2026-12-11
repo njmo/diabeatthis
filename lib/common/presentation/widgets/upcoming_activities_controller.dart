@@ -24,4 +24,12 @@ class UpcomingActivitiesController {
       permissions.canManageActivityOccurrence &&
       const {'pending', 'planned'}.contains(status) &&
       startedAt > now.millisecondsSinceEpoch;
+
+  bool canRecordHistory(String status, int startedAt) =>
+      permissions.canLogActivity &&
+      canRecordMissedActivityOccurrence(
+        status: status,
+        startedAt: startedAt,
+        now: now,
+      );
 }

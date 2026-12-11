@@ -1,11 +1,15 @@
 import 'package:diabeatthis/common/app_mode/application_permissions.dart';
 import 'package:diabeatthis/common/auth/google_account.dart';
 import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
+import 'package:diabeatthis/common/family_sync/create_caregiver_ingredient_use_case.dart';
 import 'package:diabeatthis/common/family_sync/family_access_scope.dart';
+import 'package:diabeatthis/common/family_sync/presentation/family_planning_actions.dart';
 import 'package:diabeatthis/common/family_sync/presentation/family_upcoming_activities.dart';
+import 'package:diabeatthis/common/family_sync/remote_database_provider.dart';
 import 'package:diabeatthis/common/presentation/widgets/activity_upcoming_sessions_button.dart';
 import 'package:diabeatthis/common/presentation/widgets/activity_upcoming_sessions_view.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/time_now_provider.dart';
+import 'package:diabeatthis/features/dashboard/presentation/widgets/dashboard_activity_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +17,32 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../helpers/localized_material_app.dart';
 import '../presentation/caregiver_audit_fixture.dart';
 import '../presentation/family_collection_fixtures.dart';
+
+class _TypedRemote implements FirestoreRemoteDatabase {
+  @override
+  bool get canPublish => true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ActivityWriter implements CreateCaregiverIngredientUseCase {
+  final requests = <({Map<String, Object?> payload, bool scheduled})>[];
+
+  @override
+  Future<int> createActivitySession(
+    FamilyAccessScope access,
+    Map<String, Object?> payload, {
+    required bool scheduled,
+  }) async {
+    access.requireCurrent();
+    requests.add((payload: payload, scheduled: scheduled));
+    return 9;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   for (final count in [0, 1, 20]) {
@@ -51,6 +81,88 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+  testWidgets('a caregiver can record a recently missed activity', (
+    tester,
+  ) async {
+    final f = CaregiverAuditFixture(
+      usesTypedRecords: true,
+      activityHistory: true,
+    );
+    addTearDown(f.close);
+    final now = DateTime.now();
+    final start = now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch;
+    final occurrence = mirrorRow('activityOccurrences', 9, {
+      'activity_id': 5,
+      'started_at': start,
+      'status': 'missed',
+      'duration_minutes': 30,
+    })..addAll({'mirrorId': '9', 'changeToken': 'a' * 32});
+    f.family.rows['activityOccurrences/9'] = occurrence;
+    f.family.rows['activities/5'] = mirrorRow('activities', 5, {
+      'name': 'Spacer',
+    });
+    final writer = _ActivityWriter();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          permissionsProvider.overrideWithValue(
+            ApplicationPermissions.caregiver,
+          ),
+          googleAccountProvider.overrideWith(
+            (_) => Stream.value(
+              const GoogleAccount(
+                uid: 'parent',
+                email: 'p@example.test',
+                displayName: 'Parent',
+              ),
+            ),
+          ),
+          timeNowProvider.overrideWith((_) => Stream.value(now)),
+          remoteDatabaseProvider.overrideWith((_, _) => _TypedRemote()),
+          caregiverIngredientCreatorProvider.overrideWith(
+            (_, _) => Stream.value(writer),
+          ),
+        ],
+        child: localizedMaterialApp(
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) => FamilyUpcomingActivities(
+                scope: FamilyAccessScope(f.family),
+                edit: FamilyPlanningActions(context, ref, f.family).edit,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final recordButton = find.text('Zapisz wykonanie');
+    expect(recordButton, findsOneWidget);
+    await tester.tap(recordButton);
+    await tester.pumpAndSettle();
+    final form = find.byType(DashboardActivitySheet);
+    expect(form, findsOneWidget);
+    expect(
+      find.descendant(of: form, matching: find.text('Spacer')),
+      findsOneWidget,
+    );
+    expect(writer.requests, isEmpty);
+    await tester.tap(find.descendant(of: form, matching: recordButton));
+    await tester.pumpAndSettle();
+    expect(form, findsNothing);
+    expect(writer.requests.single.scheduled, isTrue);
+    expect(writer.requests.single.payload, {
+      'action': 'recordActivityHistory',
+      'edit': {'id': 9, 'mirrorId': '9', 'changeToken': 'a' * 32},
+      'startedAt': start,
+      'endedAt': start + const Duration(minutes: 30).inMilliseconds,
+    });
+    (occurrence['payload'] as Map)['status'] = 'recorded';
+    f.family.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(recordButton, findsNothing);
+  });
+
   testWidgets(
     'caregiver planned card retains skip and reschedule until preparing',
     (tester) async {

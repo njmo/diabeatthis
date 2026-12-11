@@ -140,6 +140,61 @@ void main() {
     });
   }
 
+  test('recording a missed occurrence links a finished log once', () async {
+    final now = DateTime.now();
+    final start = now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch;
+    final end = now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch;
+    await db.customStatement(
+      "INSERT INTO activity(id,name,percentage_pre,percentage_post) VALUES(1,'Walk',20,30)",
+    );
+    await db.customStatement(
+      "INSERT INTO activity_occurrence(id,activity_id,started_at,action_at,confirmation_mode,status) "
+      "VALUES(1,1,?,?,'before','missed')",
+      [start, start],
+    );
+    final mirror = TypedFamilyMirrorStore(db);
+    final version = (await mirror.pending(
+      _scope,
+    )).singleWhere((row) => row.kind == 'activityOccurrences');
+    expect(await mirror.acknowledge(_scope, version), isTrue);
+    final request = <String, Object?>{
+      'action': 'recordActivityHistory',
+      'edit': {
+        'id': 1,
+        'mirrorId': version.mirrorId ?? version.id,
+        'changeToken': version.token,
+      },
+      'startedAt': start,
+      'endedAt': end,
+    };
+    inbox.add(
+      _operation('record', kind: 'activityOccurrences', payload: request),
+    );
+    inbox.failBind = true;
+    await expectLater(
+      receiver.receivePending(_scope, permitted: allowed),
+      throwsA(isA<TestCaregiverBindFailure>()),
+    );
+    inbox.failBind = false;
+    expect(await receiver.receivePending(_scope, permitted: allowed), 1);
+    expect(inbox.bound['record'], 1);
+    final log = await db.select(db.activityLog).getSingle();
+    final occurrence = await db.select(db.activityOccurrence).getSingle();
+    expect(log.activityId, 1);
+    expect(log.startedAt, start);
+    expect(log.endedAt, end);
+    expect(occurrence.status, 'recorded');
+    expect(occurrence.activityLogId, log.id);
+    expect(await db.activityDao.getActiveActivityLogOrNull(), isNull);
+
+    inbox.add(
+      _operation('duplicate', kind: 'activityOccurrences', payload: request),
+    );
+    expect(await receiver.receivePending(_scope, permitted: allowed), 0);
+    expect(inbox.rejected, {'duplicate'});
+    expect(await db.select(db.activityLog).get(), hasLength(1));
+  });
+
   test('typed schedule activation keeps the published record ID', () async {
     await db.customStatement(
       "INSERT INTO activity(id,name,percentage_pre,percentage_post) VALUES(1,'Test',20,30)",

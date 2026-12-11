@@ -138,6 +138,50 @@ void main() {
   );
 
   testWidgets(
+    'new barcode ingredient can be added in grams before choosing a portion',
+    (tester) async {
+      await open(tester);
+      container
+          .read(addMealIngredientStageProvider.notifier)
+          .continueWithBarcodeIngredientDraft(
+            sheetApple.asNewDraft().copyWith(barcode: '5901234123457'),
+          );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Dalej'));
+      await tester.pumpAndSettle();
+
+      final grams = find.widgetWithText(TextButton, 'Dodaj w gramach');
+      expect(grams.hitTestable(), findsOneWidget);
+      await tester.tap(grams);
+      await tester.pumpAndSettle();
+      expect(find.byType(AmountForm), findsOneWidget);
+      expect(find.byType(IngredientPortionAmountForm), findsNothing);
+      final amount = find.widgetWithText(TextButton, '1 g');
+      await tester.ensureVisible(amount);
+      await tester.tap(amount);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextFormField),
+        ),
+        '125',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Podsumowanie'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Dodaj składnik'));
+      await tester.pumpAndSettle();
+
+      expect(result?.ingredient.barcode, '5901234123457');
+      expect(result?.ingredientPortion.portion, const PortionSelection.empty());
+      expect(result?.amount, 125);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'saved portion uses stored weight, additive halves and shared review before returning',
     (tester) async {
       await open(tester);

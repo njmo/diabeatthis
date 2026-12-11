@@ -119,17 +119,20 @@ class ActivityScheduleService {
     }
   }
 
-  Future<void> recordOccurrenceHistory(
+  Future<bool> recordOccurrenceHistory(
     int occurrenceId, {
-    required Future<int?> Function() saveActivity,
+    required Future<int?> Function(ActivityOccurrenceData) saveActivity,
   }) => db.transaction(() async {
     final current = await (db.select(
       db.activityOccurrence,
     )..where((row) => row.id.equals(occurrenceId))).getSingleOrNull();
-    if (current == null || !['missed', 'pending'].contains(current.status)) {
-      return;
+    if (current == null ||
+        current.activityLogId != null ||
+        !['missed', 'pending'].contains(current.status)) {
+      return false;
     }
-    final logId = await saveActivity();
+    final logId = await saveActivity(current);
+    if (logId == null) return false;
     await (db.update(
       db.activityOccurrence,
     )..where((row) => row.id.equals(occurrenceId))).write(
@@ -138,6 +141,7 @@ class ActivityScheduleService {
         activityLogId: Value(logId),
       ),
     );
+    return true;
   });
 
   Future<int> save({

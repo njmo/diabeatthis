@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../features/dashboard/data/providers/time_now_provider.dart';
+import '../../../core/domain/model/upcoming_activity.dart';
 import '../../app_mode/application_permissions.dart';
 import '../../l10n/language.dart';
 import '../../presentation/widgets/activity_upcoming_sessions_view.dart';
@@ -29,6 +30,19 @@ class FamilyUpcomingActivities extends ConsumerWidget {
   });
   final FamilyAccessScope scope;
   final FamilyStatusEditor edit;
+  bool canRecordHistory(
+    UpcomingActivitiesController controller,
+    UpcomingActivity row,
+  ) =>
+      scope.isCurrent &&
+      scope.family.usesTypedRecords &&
+      scope.family.complete &&
+      !scope.family.failed &&
+      row.activityLogId == null &&
+      !scope.family.locked('activityOccurrences', row.id) &&
+      !scope.family.monitored('activityOccurrences', row.id) &&
+      controller.canRecordHistory(row.status, row.startedAt);
+
   bool canPlan(UpcomingActivitiesController controller, [int? id]) {
     if (!controller.permissions.canManageActivityOccurrence ||
         !scope.isCurrent ||
@@ -145,6 +159,25 @@ class FamilyUpcomingActivities extends ConsumerWidget {
                           ? () {
                               if (stillCanPlan(id)) {
                                 edit('confirmActivity', targetId: id);
+                              }
+                            }
+                          : null,
+                      onHistory: canRecordHistory(controller, row)
+                          ? () {
+                              final current = readFamilyUpcomingActivities(
+                                family,
+                                clock.now(),
+                              ).where((item) => item.id == id).firstOrNull;
+                              if (current != null &&
+                                  current.startedAt == row.startedAt &&
+                                  canRecordHistory(
+                                    UpcomingActivitiesController(
+                                      ref.read(permissionsProvider),
+                                      clock.now(),
+                                    ),
+                                    current,
+                                  )) {
+                                edit('recordActivityHistory', targetId: id);
                               }
                             }
                           : null,

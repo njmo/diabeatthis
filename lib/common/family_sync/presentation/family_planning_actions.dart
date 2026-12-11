@@ -224,7 +224,9 @@ class FamilyPlanningActions {
           'confirmActivity',
           'skipActivity',
           'moveActivity',
+          'recordActivityHistory',
         }.contains(type);
+    if (type == 'recordActivityHistory' && !typedOccurrenceEdit) return;
     final typedActivity =
         typedOccurrenceEdit ||
         typed && const {'planActivity', 'logActivity'}.contains(type);

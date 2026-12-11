@@ -97,6 +97,7 @@ final class FamilyRequest {
     this.eligibleCaregiverKeys = const [],
     this.claimedByUid,
     this.handoverFromUid,
+    this.decisionPresence,
   });
 
   final FamilyRequestAddress address;
@@ -112,6 +113,8 @@ final class FamilyRequest {
   final List<String> eligibleCaregiverKeys;
   final String? claimedByUid;
   final String? handoverFromUid;
+  final ({String uid, String stage, bool present, DateTime updatedAt})?
+  decisionPresence;
 
   FamilyRequestStatus statusAt(DateTime now) =>
       (status == FamilyRequestStatus.pending ||

@@ -49,6 +49,8 @@ class MealDecisionRemoteRequest {
   bool get present =>
       (data['presentUntil'] as num? ?? 0) >
       DateTime.now().millisecondsSinceEpoch;
+  bool get hasPresenceStatus =>
+      data['requestStorage'] != 'sdk' || data.containsKey('presentUntil');
   List<Map<String, dynamic>> get members => [
     for (final member in data['members'] as List? ?? [])
       Map<String, dynamic>.from(member as Map),

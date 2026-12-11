@@ -345,6 +345,33 @@ final class FirestoreFamilyRequestDatabase implements FamilyRequestDatabase {
       'claimedByUid': target,
       'claimedByEpoch': key.substring(target.length + 1),
       if (delegateTo != null) 'handoverFromUid': uid,
+      if (row.containsKey('decisionPresence'))
+        'decisionPresence': FieldValue.delete(),
+    });
+  });
+
+  Future<void> updateDecisionPresence(
+    FamilyRequestAddress address, {
+    required String uid,
+    required String stage,
+    required bool present,
+  }) => firestore.runTransaction((tx) async {
+    final document = _document(address);
+    final row = (await tx.get(document)).data();
+    final claimant =
+        row?[row.containsKey('eligibleCaregiverKeys')
+            ? 'claimedByUid'
+            : 'recipientUid'];
+    if (row?['status'] != 'pending' || claimant != uid) {
+      throw StateError('Only the assigned caregiver can publish presence');
+    }
+    tx.update(document, {
+      'decisionPresence': {
+        'uid': uid,
+        'stage': stage,
+        'present': present,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
     });
   });
 
@@ -505,6 +532,7 @@ final class FirestoreFamilyRequestDatabase implements FamilyRequestDatabase {
     final details = data['details'] as Map;
     final type = data['type'];
     final result = data['result'] as Map?;
+    final presence = data['decisionPresence'] as Map?;
     return FamilyRequest(
       address: address,
       sender: (
@@ -523,6 +551,14 @@ final class FirestoreFamilyRequestDatabase implements FamilyRequestDatabase {
           (data['eligibleCaregiverKeys'] as List?)?.cast<String>() ?? const [],
       claimedByUid: data['claimedByUid'] as String?,
       handoverFromUid: data['handoverFromUid'] as String?,
+      decisionPresence: presence == null
+          ? null
+          : (
+              uid: presence['uid'] as String,
+              stage: presence['stage'] as String,
+              present: presence['present'] as bool,
+              updatedAt: (presence['updatedAt'] as Timestamp).toDate(),
+            ),
       status: FamilyRequestStatus.values.byName(data['status'] as String),
       details: switch (type) {
         'treatment' => TreatmentRequestDetails(

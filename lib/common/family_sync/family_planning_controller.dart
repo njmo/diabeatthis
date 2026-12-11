@@ -517,8 +517,12 @@ class FamilyPlanningController extends ChangeNotifier {
         await _refreshMealHistory(account, version);
         return;
       }
-      complete = false;
       final scopedView = view?.call();
+      // The decision view replaces its scoped rows together after the read.
+      // Keep that snapshot usable while it refreshes in the background.
+      if (scopedView?['view'] != 'meal' || scopedView?['context'] != true) {
+        complete = false;
+      }
       final mealView = const {
         'ingredient',
         'ingredientCatalog',

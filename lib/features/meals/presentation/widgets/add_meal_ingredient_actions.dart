@@ -27,7 +27,8 @@ class AddMealIngredientActions extends ConsumerWidget {
     }
     final isSearch = stage == AddMealIngredientStage.ingredientSearch;
     final isPortionSearch =
-        stage == AddMealIngredientStage.definedPortionsSearch;
+        stage == AddMealIngredientStage.definedPortionsSearch ||
+        stage == AddMealIngredientStage.portionAddNewSearch;
     final isPhotoScan = stage == AddMealIngredientStage.ingredientPhotoScan;
     final scanState = ref.watch(ingredientPhotoScanControllerProvider);
     final photos = ref.watch(ingredientPhotoScanCaptureControllerProvider);
