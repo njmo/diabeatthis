@@ -36,6 +36,8 @@ jobs:
           test -s hosting/public/en/privacy/index.html
           test -s hosting/public/styles.css
           test -s hosting/public/icon.png
+          python3 hosting/tests/check_site.py
+          node --check hosting/public/landing.js
           npx --yes firebase-tools@15.36.0 --version
 
       - uses: google-github-actions/auth@v3
