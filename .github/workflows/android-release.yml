@@ -84,7 +84,7 @@ jobs:
             version="${BASH_REMATCH[1]}"
             track=alpha
             case "${BASH_REMATCH[2]}" in
-              -android-phone) ;;
+              -android-phone) github_release=true ;;
               -android-testing)
                 github_release=true
                 github_only_testing=true
@@ -332,8 +332,12 @@ jobs:
             if [[ "$GITHUB_ONLY_TESTING_RELEASE" == true ]]; then
               echo 'Testing APK for Android phones. Available only on GitHub.'
             else
-              echo 'Android and Wear OS APKs and bundles signed by the GitHub release keystore.'
-              echo 'The two APKs can be installed together. For a phone build installed from Google Play, use a Wear OS APK signed by Play App Signing.'
+              if [[ "$BUILD_WEAR" == true ]]; then
+                echo 'Android and Wear OS APKs and bundles signed by the GitHub release keystore.'
+                echo 'The two APKs can be installed together. For a phone build installed from Google Play, use a Wear OS APK signed by Play App Signing.'
+              else
+                echo 'Android phone APK and app bundle signed by the GitHub release keystore.'
+              fi
               printf '\nGoogle Play phone track: %s.\n' "$GOOGLE_PLAY_TRACK"
             fi
           } > "$RUNNER_TEMP/github-release.md"

@@ -20,7 +20,7 @@ Choose one tag for the version:
 
 | Tag example | Google Play | GitHub Release |
 | --- | --- | --- |
-| `v1.0.15-android-phone` | Phone Alpha | No |
+| `v1.0.15-android-phone` | Phone Alpha | Signed phone APK and AAB, Android release notes |
 | `v1.0.15-android-wear` | Wear OS closed test | No |
 | `v1.0.15-android-both` or `v1.0.15-android-all` | Phone Alpha and Wear OS closed test | Signed packages and Android release notes |
 | `v1.0.15-all` | Phone Alpha and Wear OS closed test, plus iOS and Apple Watch in TestFlight | Signed Android and Wear OS packages and Android release notes |
@@ -57,8 +57,9 @@ The phone and Wear OS uploads include notes added since the previous lower
 Create the platform marker on the exact
 build commit once the release is available to testers. Keep past note files
 in Git. When there is no marker, the renderer includes all applicable notes.
-Combined GitHub releases include the rendered Polish and English Android
-release notes in their description.
+Phone-only and combined GitHub releases include the rendered Polish and English
+Android release notes in their description. GitHub Release assets can be downloaded
+without a GitHub account, unlike GitHub Actions artifacts.
 
 Preview a committed version locally:
 
