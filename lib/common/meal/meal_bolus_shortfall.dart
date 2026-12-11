@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/providers/app_lifecycle_state_provider.dart';
 import '../../core/data_sources/config/data_source_config.dart';
 import '../../core/data_sources/config/data_source_config_provider.dart';
 import '../../core/data_sources/local_mirror/mappers/bolus_wizard_drift_mapper.dart';
@@ -32,6 +34,8 @@ typedef MealBolusRecord = ({
 final mealBolusRecordsProvider = StreamProvider.autoDispose
     .family<List<MealBolusRecord>, int>((ref, mealId) async* {
       final db = ref.watch(databaseProvider);
+      final resumed =
+          ref.watch(appLifecycleProvider) == AppLifecycleState.resumed;
       final config = ref.watch(dataSourceConfigProvider).value;
       final fromHistory = config != null && !config.mirrorToLocal;
       final history = fromHistory
@@ -63,7 +67,7 @@ final mealBolusRecordsProvider = StreamProvider.autoDispose
         final pending = records.any(
           (record) => record.recorded == null && !record.cancelled,
         );
-        if (history != null && pending) {
+        if (history != null && pending && resumed) {
           poll ??= Timer.periodic(
             mealBolusRecordsPollInterval,
             (_) => changes.isClosed ? null : changes.add(null),

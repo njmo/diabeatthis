@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/providers/app_lifecycle_state_provider.dart';
 import '../../../core/drift/database_impl.dart';
 import '../../../core/drift/family_sync/family_mirror_transport_mode.dart';
 import '../../../core/drift/providers/database_provider.dart';
@@ -17,6 +18,15 @@ class FamilyCloudState {
   const FamilyCloudState({required this.enabled, required this.status});
   final bool enabled;
   final FamilyMirrorStatus status;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FamilyCloudState &&
+      other.enabled == enabled &&
+      other.status == status;
+
+  @override
+  int get hashCode => Object.hash(enabled, status);
 }
 
 Future<FamilyCloudState> readChildFamilyCloudState(DatabaseImpl db) async {
@@ -46,10 +56,18 @@ Future<FamilyCloudState> readChildFamilyCloudState(DatabaseImpl db) async {
 final childFamilyCloudStateProvider =
     StreamProvider.autoDispose<FamilyCloudState>((ref) async* {
       final db = ref.watch(databaseProvider);
-      yield await readChildFamilyCloudState(db);
-      yield* Stream.periodic(
-        const Duration(seconds: 2),
-      ).asyncMap((_) => readChildFamilyCloudState(db));
+      if (ref.watch(appLifecycleProvider) != AppLifecycleState.resumed) {
+        return;
+      }
+      var last = await readChildFamilyCloudState(db);
+      yield last;
+      await for (final _ in Stream.periodic(const Duration(seconds: 2))) {
+        final next = await readChildFamilyCloudState(db);
+        if (next != last) {
+          last = next;
+          yield next;
+        }
+      }
     });
 
 class ChildFamilyCloudRibbon extends ConsumerWidget {

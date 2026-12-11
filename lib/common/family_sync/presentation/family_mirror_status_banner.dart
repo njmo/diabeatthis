@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/providers/app_lifecycle_state_provider.dart';
 import '../../../core/drift/providers/database_provider.dart';
 import '../../l10n/language.dart';
 import '../family_mirror_status.dart';
@@ -11,9 +12,17 @@ import '../request_family_mirror_sync.dart';
 final familyMirrorStatusProvider =
     StreamProvider.autoDispose<FamilyMirrorStatus>((ref) async* {
       final db = ref.watch(databaseProvider);
-      yield await readFamilyMirrorStatus(db);
+      if (ref.watch(appLifecycleProvider) != AppLifecycleState.resumed) {
+        return;
+      }
+      var last = await readFamilyMirrorStatus(db);
+      yield last;
       await for (final _ in Stream.periodic(const Duration(seconds: 2))) {
-        yield await readFamilyMirrorStatus(db);
+        final next = await readFamilyMirrorStatus(db);
+        if (next != last) {
+          last = next;
+          yield next;
+        }
       }
     });
 

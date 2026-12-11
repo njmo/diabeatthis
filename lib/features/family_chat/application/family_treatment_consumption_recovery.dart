@@ -133,12 +133,34 @@ final familyTreatmentConsumptionRecoveryProvider = Provider<void>((ref) {
   void changed() => unawaited(worker.pump());
   runtime.addListener(changed);
   settings?.addListener(changed);
-  final lifecycle = AppLifecycleListener(onResume: changed);
-  final timer = Timer.periodic(const Duration(seconds: 30), (_) => changed());
+  Timer? timer;
+  void startTimer() {
+    if (disposed || timer != null) return;
+    timer = Timer.periodic(const Duration(seconds: 30), (_) => changed());
+  }
+
+  void stopTimer() {
+    timer?.cancel();
+    timer = null;
+  }
+
+  final lifecycle = AppLifecycleListener(
+    onResume: () {
+      startTimer();
+      changed();
+    },
+    onInactive: stopTimer,
+    onHide: stopTimer,
+    onPause: stopTimer,
+  );
+  if (WidgetsBinding.instance.lifecycleState == null ||
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+    startTimer();
+  }
   ref.onDispose(() {
     disposed = true;
     worker.dispose();
-    timer.cancel();
+    stopTimer();
     lifecycle.dispose();
     runtime.removeListener(changed);
     settings?.removeListener(changed);

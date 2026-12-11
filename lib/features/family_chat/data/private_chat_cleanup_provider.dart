@@ -3,9 +3,10 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/providers/app_lifecycle_state_provider.dart';
 import '../../../common/app_mode/application_device_mode.dart';
 import '../../../common/auth/google_authentication_providers.dart';
 import '../../../common/family/family_providers.dart';
@@ -16,6 +17,9 @@ import 'family_chat_database_provider.dart';
 final privateChatCleanupProvider = StreamProvider.autoDispose<void>((
   ref,
 ) async* {
+  if (ref.watch(appLifecycleProvider) != AppLifecycleState.resumed) {
+    return;
+  }
   final uid = ref.watch(googleAccountProvider).asData?.value?.uid;
   final mode = ref.watch(applicationDeviceModeProvider).asData?.value;
   final firestore = ref.watch(familyChatDatabaseProvider);

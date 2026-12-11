@@ -184,12 +184,25 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
       unawaited(cleanTimeoutNotifications());
       unawaited(_resumeWatchMealSummary());
     });
+    if (WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      _startReceiptRetryTimer();
+    }
+  }
+
+  void _startReceiptRetryTimer() {
+    if (receiptRetry != null) return;
     receiptRetry = Timer.periodic(const Duration(seconds: 30), (_) {
-      unawaited(cleanTimeoutNotifications());
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(cleanTimeoutNotifications());
         unawaited(replayReceipts());
       }
     });
+  }
+
+  void _stopReceiptRetryTimer() {
+    receiptRetry?.cancel();
+    receiptRetry = null;
   }
 
   Future<void> cleanTimeoutNotifications() async {
@@ -1739,7 +1752,10 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _startReceiptRetryTimer();
       unawaited(cleanTimeoutNotifications());
+    } else {
+      _stopReceiptRetryTimer();
     }
     if (state == AppLifecycleState.resumed && configured) {
       unawaited(_resumeWatchMealSummary());
