@@ -19,6 +19,8 @@ class FirestoreCaregiverDomainWrites {
   final FirebaseFirestore firestore;
   final String? Function() currentUid;
 
+  static const pendingPageSize = 50;
+
   static const typedDraftKinds = [
     'ingredients',
     'meals',
@@ -80,29 +82,57 @@ class FirestoreCaregiverDomainWrites {
   Stream<void> watchPending(TypedFamilyMirrorScope scope, String kind) =>
       watchPendingOperations(scope, kind).map((_) {});
 
-  /// Server snapshots of all operations still waiting for a child ID. Each
-  /// snapshot is the complete current set, so a new subscription (including
-  /// one after a reconnect) also delivers everything that arrived meanwhile.
-  /// There is no limit: with one, a new operation beyond a page of operations
-  /// that stay pending would never change the snapshot.
+  /// Server snapshots of pending operations waiting for a child ID, bounded
+  /// by [pendingPageSize] to match the Firestore `request.query.limit <= 50`
+  /// list rule. Each snapshot replaces the remembered page; if a page is full,
+  /// [WatchedCaregiverOperationInbox] paginates via [pending] so later
+  /// operations are never hidden behind stuck ones.
   Stream<({List<QueryDocumentSnapshot<Map<String, dynamic>>> documents})>
-  watchPendingOperations(TypedFamilyMirrorScope scope, String kind) async* {
-    yield* (await _documents(
-          scope.ownerUid,
-          kind: kind,
-          expectedFamilyId: scope.familyId,
-        ))
-        .where('sourceId', isEqualTo: scope.sourceId)
-        .where('consentRevision', isEqualTo: scope.consentRevision)
-        .where('id', isNull: true)
-        .snapshots(includeMetadataChanges: true)
-        .where(
-          (snapshot) =>
-              !snapshot.metadata.isFromCache &&
-              !snapshot.metadata.hasPendingWrites,
-        )
-        .map((snapshot) => (documents: snapshot.docs));
-  }
+  watchPendingOperations(TypedFamilyMirrorScope scope, String kind) =>
+      Stream.multi((controller) {
+        StreamSubscription<
+          ({List<QueryDocumentSnapshot<Map<String, dynamic>>> documents})
+        >?
+        subscription;
+        var cancelled = false;
+        controller.onCancel = () {
+          cancelled = true;
+          return subscription?.cancel();
+        };
+        () async {
+          try {
+            final collection = await _documents(
+              scope.ownerUid,
+              kind: kind,
+              expectedFamilyId: scope.familyId,
+            );
+            if (cancelled || controller.isClosed) return;
+            subscription = collection
+                .where('sourceId', isEqualTo: scope.sourceId)
+                .where('consentRevision', isEqualTo: scope.consentRevision)
+                .where('id', isNull: true)
+                .orderBy(FieldPath.documentId)
+                .limit(pendingPageSize)
+                .snapshots(includeMetadataChanges: true)
+                .where(
+                  (snapshot) =>
+                      !snapshot.metadata.isFromCache &&
+                      !snapshot.metadata.hasPendingWrites,
+                )
+                .map((snapshot) => (documents: snapshot.docs))
+                .listen(
+                  controller.add,
+                  onError: controller.addError,
+                  onDone: controller.close,
+                );
+          } catch (error, stack) {
+            if (!cancelled && !controller.isClosed) {
+              controller.addError(error, stack);
+              await controller.close();
+            }
+          }
+        }();
+      });
 
   Stream<QueryDocumentSnapshot<Map<String, dynamic>>> pending({
     required String childUid,
@@ -112,7 +142,7 @@ class FirestoreCaregiverDomainWrites {
     String? expectedFamilyId,
   }) async* {
     _requireAccount(childUid);
-    const pageSize = 50;
+    const pageSize = pendingPageSize;
     final query =
         (await _documents(
               childUid,
@@ -494,6 +524,23 @@ final class WatchedCaregiverOperationInbox
     for (final kind in FirestoreCaregiverDomainWrites.typedDraftKinds) {
       final page = _pages[kind];
       if (page == null) continue;
+      if (page.length >= FirestoreCaregiverDomainWrites.pendingPageSize) {
+        if (!await writes.isActiveChildScope(scope)) return;
+        await for (final document in writes.pending(
+          childUid: scope.ownerUid,
+          sourceId: scope.sourceId,
+          consentRevision: scope.consentRevision,
+          kind: kind,
+          expectedFamilyId: scope.familyId,
+        )) {
+          final operation = caregiverDomainOperationFromData(
+            document.id,
+            document.data(),
+          );
+          if (operation != null) yield operation;
+        }
+        continue;
+      }
       for (final document in List.of(page)) {
         final operation = caregiverDomainOperationFromData(
           document.id,

@@ -72,8 +72,9 @@ void main() {
     expect(await inbox.pending(otherLease).toList(), isEmpty);
   });
 
-  test('lists every pending operation without a page limit', () async {
-    final writes = _Writes();
+  test('paginates from the server when a watched page is full', () async {
+    final allMeals = [for (var i = 0; i < 120; i++) _document('m$i', 'meals')];
+    final writes = _Writes(pendingByKind: {'meals': allMeals});
     final inbox = WatchedCaregiverOperationInbox(writes);
     final events = [
       for (final stream in inbox.watch(_scope)) stream.listen((_) {}),
@@ -83,16 +84,18 @@ void main() {
         await event.cancel();
       }
     });
-    // Operations that stay pending must not hide a later one.
-    writes.page('meals', [
-      for (var i = 0; i < 120; i++) _document('m$i', 'meals'),
-    ]);
+    // A full watched page (50 docs) triggers paginated server listing so
+    // operations beyond the Firestore rule limit are never hidden.
+    writes.page(
+      'meals',
+      allMeals.take(FirestoreCaregiverDomainWrites.pendingPageSize).toList(),
+    );
     await pumpEventQueue();
 
     final listed = await inbox.pending(_scope).toList();
     expect(listed, hasLength(120));
     expect(listed.last.operationId, 'm119');
-    expect(writes.serverListings, isEmpty);
+    expect(writes.serverListings, ['meals']);
   });
 }
 
@@ -106,8 +109,11 @@ _Document _document(String id, String kind) => _Document(id, {
 });
 
 final class _Writes extends FirestoreCaregiverDomainWrites {
-  _Writes() : super(_NoFirestore(), () => 'child');
+  _Writes({this.pendingByKind = const {}})
+    : super(_NoFirestore(), () => 'child');
 
+  final Map<String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+  pendingByKind;
   final _pages =
       <
         String,
@@ -119,6 +125,9 @@ final class _Writes extends FirestoreCaregiverDomainWrites {
 
   void page(String kind, List<QueryDocumentSnapshot<Map<String, dynamic>>> d) =>
       _pages[kind]!.add((documents: d));
+
+  @override
+  Future<bool> isActiveChildScope(TypedFamilyMirrorScope scope) async => true;
 
   @override
   Stream<({List<QueryDocumentSnapshot<Map<String, dynamic>>> documents})>
@@ -134,7 +143,7 @@ final class _Writes extends FirestoreCaregiverDomainWrites {
     String? expectedFamilyId,
   }) {
     serverListings.add(kind);
-    return const Stream.empty();
+    return Stream.fromIterable(pendingByKind[kind] ?? const []);
   }
 }
 
