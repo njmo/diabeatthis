@@ -1,0 +1,5 @@
+{
+  "platforms": ["android"],
+  "pl-PL": "Naprawiono odbieranie na telefonie dziecka posiłków, składników i aktywności dodawanych przez opiekuna, przez co zapisywanie potrafiło kręcić się bez końca.",
+  "en-US": "Fixed receiving caregiver-submitted meals, ingredients, and activities on the child's phone, which previously left the caregiver stuck on saving."
+}
