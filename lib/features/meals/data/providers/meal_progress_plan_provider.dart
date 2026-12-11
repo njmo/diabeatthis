@@ -19,8 +19,9 @@ final mealProgressPlanProvider = StreamProvider.autoDispose
         yield mealProgressPlanForStatus(meal.status, addOn: addOn);
         return;
       }
-      final advice = await ref.watch(getMealAdviceProvider(meal).future);
       final db = ref.watch(databaseProvider);
+      final advice = await ref.watch(getMealAdviceProvider(meal).future);
+      if (!ref.mounted) return;
       final query = db.select(db.mealStatusHistory)
         ..where((row) => row.mealId.equals(meal.id));
       await for (final history in query.watch()) {
