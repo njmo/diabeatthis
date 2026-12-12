@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "ios"],
+  "pl-PL": "Opiekun może zapisać z listy najbliższych aktywności, że zaplanowana aktywność już się odbyła.",
+  "en-US": "Caregivers can record a completed scheduled activity from the upcoming activities list."
+}

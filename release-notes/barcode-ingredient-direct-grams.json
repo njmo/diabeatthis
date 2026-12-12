@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "ios"],
+  "pl-PL": "Możesz od razu podać ilość w gramach podczas dodawania nowego składnika z kodu kreskowego.",
+  "en-US": "When adding a new ingredient by barcode, you can enter its weight in grams right away."
+}
