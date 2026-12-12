@@ -19,12 +19,16 @@ class SoloMirrorBackup {
     required this.store,
     required this.currentUid,
     this.backupDirectoryProvider,
+    this.hasCloudConsent,
   });
 
   final DatabaseImpl db;
   final SoloMirrorStore store;
   final String? Function() currentUid;
   final Future<Directory> Function()? backupDirectoryProvider;
+
+  /// Rechecked before every upload batch; withdrawal stops a running backup.
+  final Future<bool> Function(String uid)? hasCloudConsent;
 
   bool _ownsAccount(String uid) => uid.isNotEmpty && currentUid() == uid;
 
@@ -153,8 +157,10 @@ class SoloMirrorBackup {
       expected: expectedHead,
       snapshot: snapshot,
       // Every staging write and the final publication are membership-gated
-      // by server rules. Per-batch checks need only the local scope/account.
-      permitted: () => _localPermitted(uid),
+      // by server rules. Per-batch checks add the local scope/account and consent.
+      permitted: () async =>
+          await _localPermitted(uid) &&
+          (hasCloudConsent == null || await hasCloudConsent!(uid)),
     );
     // A committed backup remains useful even if retention cleanup fails.
     SoloMirrorCleanupResult cleanup;
@@ -209,6 +215,9 @@ class SoloMirrorBackup {
     if (!expectedHead.matches(await store.readHead(uid))) {
       throw StateError('Solo backup changed; check again');
     }
+    // Restoring brings the user's own backup back to the phone at their
+    // explicit request; only uploads need the backup consent, so a fresh
+    // install can restore before consenting again.
     final records = await store.download(
       uid: uid,
       head: expectedHead,

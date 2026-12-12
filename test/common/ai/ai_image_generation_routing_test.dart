@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/recording_ai_credential_store.dart';
+import '../../helpers/granted_data_consents.dart';
 
 class OpenAiImageSettings extends AiSettingsController {
   @override
@@ -31,6 +32,7 @@ void main() {
     factory = ImageRoutingFactory(credentials: credentials, chatGptAuth: auth);
     container = ProviderContainer(
       overrides: [
+        grantedDataConsentsOverride,
         aiSettingsControllerProvider.overrideWith(OpenAiImageSettings.new),
         aiClientFactoryProvider.overrideWithValue(factory),
       ],

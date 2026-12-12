@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../../common/app_mode/application_device_mode.dart';
 import '../../../../../common/l10n/language.dart';
+import '../../../../../common/privacy/privacy_info_sheet.dart';
 import '../setup_wizard_controller.dart';
 import '../widgets/setup_account_choice_panel.dart';
 import '../widgets/setup_local_profile.dart';
@@ -42,6 +43,8 @@ class SetupStartStep extends StatelessWidget {
           controller: controller,
           enableProfilePhoto: enableProfilePhoto,
         ),
+      const SizedBox(height: 16),
+      const Center(child: PrivacyInfoButton()),
     ],
   );
 }

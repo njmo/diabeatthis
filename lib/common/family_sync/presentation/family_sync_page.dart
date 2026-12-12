@@ -15,6 +15,9 @@ import '../../app_mode/application_device_mode.dart';
 import '../../auth/google_authentication_providers.dart';
 import '../../family/family_providers.dart';
 import '../../l10n/language.dart';
+import '../../privacy/data_consent.dart';
+import '../../privacy/data_consent_dialog.dart';
+import '../../privacy/family_sharing_enabled_dialog.dart';
 import '../enable_initial_family_sharing.dart';
 import '../family_mirror_integration.dart';
 import '../remote_database_provider.dart';
@@ -291,19 +294,20 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
     }
   }
 
-  Future<void> reconcileTypedConsent(String uid, bool enabled) async {
+  /// True once the server has confirmed the change.
+  Future<bool> reconcileTypedConsent(String uid, bool enabled) async {
     final db = ref.read(databaseProvider);
     final config = ref.read(remoteDatabaseConfigProvider);
     final remote = ref.read(remoteDatabaseProvider(config));
-    if (remote == null || !remote.canPublish) return;
+    if (remote == null || !remote.canPublish) return false;
     final store = TypedFamilyMirrorStore(db);
     try {
       final scope = await store.readScope(uid, includeDisabled: !enabled);
-      if (scope == null) return;
+      if (scope == null) return false;
       final conflict = await store.readConflictState(uid);
       if (conflict.remoteSourceId?.startsWith('restore:') == true ||
           (!enabled && !await store.hasPendingClosure(uid)))
-        return;
+        return false;
       final outcome = await remote.reconcileGrantOutcome(
         scope: scope,
         enabled: enabled,
@@ -332,7 +336,7 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
           final familyId = outcome.familyId!;
           await store.clearConflictState(uid);
           if (enabled && !await store.bindPublicationFamily(scope, familyId)) {
-            return;
+            return false;
           }
           await store.confirmClosure(scope);
           if (enabled && !await usesTypedFamilyMirror(db) && mounted) {
@@ -345,12 +349,14 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
           }
           await requestFamilyMirrorSync(db);
           if (mounted) await refresh();
+          return true;
         case ReconcileGrantStatus.unavailable:
           break;
       }
     } on FirebaseException {
       // The next worker run retries the persisted consent.
     }
+    return false;
   }
 
   Future<void> _transferCloudDataToThisPhone(String uid) async {
@@ -784,6 +790,13 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
                                   ApplicationDeviceMode.patient) {
                             return;
                           }
+                          if (value &&
+                              !await ensureDataConsent(
+                                context,
+                                DataConsentScope.family,
+                              )) {
+                            return;
+                          }
                           final db = ref.read(databaseProvider);
                           if (await ref
                               .read(restoreChildFromCloudUseCaseProvider)
@@ -862,8 +875,17 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
                             });
                           }
                           if (mounted && (value || typedTransport)) {
+                            final confirmed = reconcileTypedConsent(
+                              account.uid,
+                              value,
+                            );
+                            // Shown only once the server has confirmed it.
                             unawaited(
-                              reconcileTypedConsent(account.uid, value),
+                              confirmed.then((ok) {
+                                if (ok && value && mounted) {
+                                  FamilySharingEnabledDialog.show(context);
+                                }
+                              }),
                             );
                           }
                           await refresh(upload: value);

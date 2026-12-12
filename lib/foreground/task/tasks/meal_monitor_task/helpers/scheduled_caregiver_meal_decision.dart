@@ -35,6 +35,7 @@ import '../../../../../features/meals/data/providers/meal_activation_guard_provi
 import '../../../../providers/device_status_value_provider.dart';
 import '../../../base/runtime_context.dart';
 import '../meal_monitor_context.dart';
+import '../../../../../common/privacy/data_consent.dart';
 
 const _requestRetryInterval = Duration(seconds: 30);
 const _logTag = 'ScheduledCaregiverMealDecision';
@@ -279,6 +280,12 @@ Future<bool> _runScheduledCaregiverMealDecision(
         );
         Future<bool> allowRequest() async =>
             clock.now().isBefore(plannedAt) &&
+            // Runs in the background isolate: reread consent from disk.
+            await DataConsentStore.instance.has(
+              DataConsentScope.family,
+              subject: uid,
+              fresh: true,
+            ) &&
             await isCurrent() &&
             await _stillUsesCaregiverDecision(context) &&
             !await _mealIsBlocked(context, meal.id);

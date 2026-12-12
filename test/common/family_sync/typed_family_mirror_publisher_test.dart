@@ -10,6 +10,74 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('nothing leaves the phone without the owner\'s cloud consent', () async {
+    final db = DatabaseImpl(NativeDatabase.memory());
+    addTearDown(db.close);
+    final source = await FamilyMirrorOutbox(db).bindOwner('child');
+    await db.customStatement(
+      'UPDATE family_sync_identity SET enabled=1, enabled_revision=1',
+    );
+    final scope = TypedFamilyMirrorScope(
+      ownerUid: 'child',
+      sourceId: source,
+      consentRevision: 1,
+    );
+    await db.into(db.meal).insert(MealCompanion.insert(name: 'Synthetic'));
+    final store = TypedFamilyMirrorStore(db);
+    var consented = false;
+    final owners = <String>[];
+    var sent = 0;
+    final publisher = TypedFamilyMirrorPublisher(
+      store: store,
+      publish: (_, _, {required permitted}) async => sent++,
+      ownerConsented: (uid) async {
+        owners.add(uid);
+        return consented;
+      },
+    );
+    await publisher.flush(scope);
+    expect(sent, 0);
+    expect(await store.pending(scope), isNotEmpty);
+
+    consented = true;
+    await publisher.flush(scope);
+    expect(sent, 1);
+    expect(await store.pending(scope), isEmpty);
+    expect(owners.toSet(), {'child'});
+  });
+
+  test('withdrawing consent during a run stops the next write', () async {
+    final db = DatabaseImpl(NativeDatabase.memory());
+    addTearDown(db.close);
+    final source = await FamilyMirrorOutbox(db).bindOwner('child');
+    await db.customStatement(
+      'UPDATE family_sync_identity SET enabled=1, enabled_revision=1',
+    );
+    final scope = TypedFamilyMirrorScope(
+      ownerUid: 'child',
+      sourceId: source,
+      consentRevision: 1,
+    );
+    for (var i = 0; i < 3; i++) {
+      await db.into(db.meal).insert(MealCompanion.insert(name: 'Synthetic $i'));
+    }
+    final store = TypedFamilyMirrorStore(db);
+    var consented = true;
+    var sent = 0;
+    final publisher = TypedFamilyMirrorPublisher(
+      store: store,
+      publish: (_, _, {required permitted}) async {
+        sent++;
+        consented = false;
+      },
+      ownerConsented: (_) async => consented,
+    );
+    await publisher.flush(scope);
+    expect(sent, 1);
+    // The interrupted write is not confirmed, so it is retried with consent.
+    expect(await store.pending(scope), hasLength(3));
+  });
+
   test(
     'upserts use bounded batches and confirm only unchanged tokens',
     () async {

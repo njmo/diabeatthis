@@ -12,6 +12,7 @@ import 'firestore_caregiver_domain_writes.dart';
 import 'typed_caregiver_operation_receiver.dart';
 import 'typed_family_mirror_dispatcher.dart';
 import 'typed_family_mirror_publisher.dart';
+import '../privacy/data_consent.dart';
 
 enum RemoteDatabaseBackend { firestore }
 
@@ -501,6 +502,11 @@ class FirestoreRemoteDatabase {
       store: store,
       publish: transport.publish,
       publishBatch: transport.publishBatch,
+      ownerConsented: (uid) => DataConsentStore.instance.has(
+        DataConsentScope.family,
+        subject: uid,
+        fresh: true,
+      ),
     );
   }
 }

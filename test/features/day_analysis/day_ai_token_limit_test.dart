@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../common/ai/helpers/recording_ai_client_factory.dart';
 import '../../common/ai/helpers/recording_ai_credential_store.dart';
+import '../../helpers/granted_data_consents.dart';
 
 class LimitedDayTransport implements LocalLlmClient {
   @override
@@ -37,6 +38,7 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          grantedDataConsentsOverride,
           aiClientFactoryProvider.overrideWithValue(factory),
           aiSettingsControllerProvider.overrideWith(FirebaseTestAiSettings.new),
         ],

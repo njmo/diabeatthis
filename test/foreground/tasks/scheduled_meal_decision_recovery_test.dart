@@ -14,6 +14,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:diabeatthis/common/privacy/data_consent.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/fake_runtime_harness.dart';
@@ -62,6 +63,8 @@ void main() {
       mealDecisionPreferencesKey: const MealDecisionPreferences(
         method: MealDecisionMethod.caregiver,
       ).encode(),
+      'data_consent_family_child_version': currentDataConsentVersion,
+      'data_consent_family_child_granted_at': 1,
     });
     final db = drift.DatabaseImpl(NativeDatabase.memory());
     addTearDown(db.close);

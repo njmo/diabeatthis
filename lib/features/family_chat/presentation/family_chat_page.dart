@@ -14,6 +14,7 @@ import '../../../common/ingredient_catalog/ingredient_catalog_providers.dart';
 import '../../../common/l10n/language.dart';
 import '../../../common/planning/caregiver_meal_form_actions.dart';
 import '../../../common/platform/aaps_launcher.dart';
+import '../../../common/privacy/data_consent.dart';
 import '../../../core/data_sources/firestore/firestore_family_entry_paths.dart';
 import '../../../core/domain/model/net_carbs_calculator.dart';
 import '../../../core/notifications/domain/events/family_chat_notification.dart';
@@ -396,12 +397,15 @@ class _FamilyLowTreatmentActions {
           }
         },
       );
-      if (items == null || !source.isCurrent()) return;
+      if (items == null || !context.mounted || !source.isCurrent()) return;
+      final consents = ref.read(dataConsentStoreProvider);
       await settings.save(
         source: snapshot.sourceId,
         expectedRevision: remote?.revision ?? 0,
         items: items,
         isCurrent: source.isCurrent,
+        hasConsent: () =>
+            consents.has(DataConsentScope.family, subject: session.uid),
       );
       if (context.mounted) {
         ScaffoldMessenger.of(

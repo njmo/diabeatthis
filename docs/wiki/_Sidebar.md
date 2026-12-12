@@ -10,4 +10,5 @@
 - [Dosładzanie](Low-treatments)
 - [Podsumowanie dnia](Day-overview)
 - [Funkcje AI](AI)
+- [Prywatność i dane](Privacy)
 - [Rozwiązywanie problemów](Troubleshooting)

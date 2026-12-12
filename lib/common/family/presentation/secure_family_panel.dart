@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../l10n/language.dart';
+import '../../privacy/data_consent.dart';
+import '../../privacy/data_consent_dialog.dart';
 import '../../setup/domain/setup_feature.dart';
 import '../../widgets/scroll_to_widget_after_layout.dart';
 import '../family_pairing_invitation.dart';
@@ -199,6 +201,12 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
         },
       );
     } else {
+      // Joining shares this caregiver's data with the family and shows them
+      // the child's health data, so consent comes first.
+      if (!await ensureDataConsent(context, DataConsentScope.family) ||
+          !mounted) {
+        return;
+      }
       final code = await Navigator.of(context).push<String>(
         MaterialPageRoute(builder: (_) => const FamilyQrScannerPage()),
       );
@@ -214,6 +222,10 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
   // Only the submission is busy work; typing the code must not show progress.
   Future<void> _enterCodeDialog(BuildContext context) async {
     if (busy) return;
+    if (!await ensureDataConsent(context, DataConsentScope.family) ||
+        !context.mounted) {
+      return;
+    }
     final code = await showFamilyPairingCodeDialog(context);
     if (code == null || !mounted) return;
     await run(() async {
@@ -339,9 +351,15 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
               key: approvalAnchor,
               request: pending,
               busy: busy,
-              onDecide: (approve) => run(
-                () => widget.repository.decide(pending.id, approve: approve),
-              ),
+              onDecide: (approve) async {
+                if (approve &&
+                    !await ensureDataConsent(context, DataConsentScope.family)) {
+                  return;
+                }
+                await run(
+                  () => widget.repository.decide(pending.id, approve: approve),
+                );
+              },
             ),
           const SizedBox(height: 16),
           Text(

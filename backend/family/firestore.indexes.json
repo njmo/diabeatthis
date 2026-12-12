@@ -276,6 +276,7 @@
     {"collectionGroup": "familyChatNotificationJobs", "fieldPath": "deleteAfter", "ttl": true, "indexes": []},
     {"collectionGroup": "familyMealDecisionDispatches", "fieldPath": "deleteAfter", "ttl": true, "indexes": []},
     {"collectionGroup": "familyNotificationEvents", "fieldPath": "deleteAfter", "ttl": true, "indexes": []},
+    {"collectionGroup": "accountDeletionFences", "fieldPath": "deleteAfter", "ttl": true, "indexes": []},
     {"collectionGroup": "familyRateLimits", "fieldPath": "deleteAfter", "ttl": true, "indexes": []}
   ]
 }

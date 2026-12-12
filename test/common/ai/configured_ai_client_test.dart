@@ -24,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/recording_ai_client_factory.dart';
 import 'helpers/recording_ai_credential_store.dart';
 import 'helpers/recording_ai_test_client.dart';
+import '../../helpers/granted_data_consents.dart';
 
 void main() {
   test(
@@ -212,6 +213,7 @@ void main() {
       });
       final container = ProviderContainer(
         overrides: [
+          grantedDataConsentsOverride,
           sharedPrefsProvider.overrideWith((ref) async => prefs),
           aiCredentialStoreProvider.overrideWithValue(credentials),
           chatGptAuthServiceProvider.overrideWithValue(auth),
@@ -257,6 +259,7 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          grantedDataConsentsOverride,
           sharedPrefsProvider.overrideWith((ref) async => prefs),
           aiClientFactoryProvider.overrideWithValue(factory),
         ],

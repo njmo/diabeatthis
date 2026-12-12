@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../common/ai/consent_gated_ai_service.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -595,6 +596,7 @@ class IngredientPhotoSearchErrorMessage extends StatelessWidget {
 }
 
 String _photoSearchErrorMessage(Object error) {
+  if (error is AiConsentRequiredException) return lang.dataConsentAiRequired;
   if (error is LlmRequestException) {
     return switch (error.failure) {
       LlmRequestFailure.network => lang.ingredientAiNetworkError,

@@ -13,6 +13,7 @@ class TypedFamilyMirrorPublisher implements TypedFamilyMirrorUiPublisher {
     required this.store,
     required this.publish,
     this.publishBatch,
+    this.ownerConsented,
   });
 
   final TypedFamilyMirrorStore store;
@@ -28,6 +29,10 @@ class TypedFamilyMirrorPublisher implements TypedFamilyMirrorUiPublisher {
     required Future<bool> Function() permitted,
   })?
   publishBatch;
+
+  /// Health data leaves the phone only with the owner's cloud consent; without
+  /// it changes stay queued locally and are sent once consent is given.
+  final Future<bool> Function(String ownerUid)? ownerConsented;
   static const batchSize = 25;
 
   Future<void> _tail = Future.value();
@@ -44,9 +49,11 @@ class TypedFamilyMirrorPublisher implements TypedFamilyMirrorUiPublisher {
   }) {
     final run = _run;
     final work = _tail.then((_) async {
+      // Consent is rechecked before every write, so withdrawal stops a run.
       Future<bool> canDispatch() async =>
           run == _run &&
           (permitted == null || await permitted()) &&
+          (ownerConsented == null || await ownerConsented!(scope.ownerUid)) &&
           run == _run;
 
       (TypedMirrorRecordRejected, StackTrace)? rejection;

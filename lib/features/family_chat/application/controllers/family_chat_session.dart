@@ -2654,6 +2654,10 @@ class FamilyChatSession extends ChangeNotifier {
         serverNow,
       ).add(const Duration(minutes: 30)),
       details: details,
+      permitted: () async =>
+          identical(config, current) &&
+          await _localAdmission() &&
+          identical(config, current),
       delivery: (
         accountOffGeneration: current['account']['offGeneration'] as int? ?? 0,
         familyOffGeneration: current['policy']['offGeneration'] as int? ?? 0,

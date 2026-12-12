@@ -29,6 +29,7 @@ import '../domain/family_treatment_carbs.dart';
 import 'controllers/family_chat_session.dart';
 import 'family_chat_background.dart';
 import 'use_cases/confirm_family_treatment.dart';
+import '../../../common/privacy/data_consent.dart';
 
 final familyTreatmentExecutorProvider = Provider.autoDispose
     .family<ConfirmFamilyTreatment, FamilyChatSession>((ref, session) {
@@ -119,6 +120,12 @@ ConfirmFamilyTreatment createFamilyTreatmentExecutor(
           .getSingleOrNull();
       return currentUid() == uid &&
           admitted?.call() != false &&
+          // Confirmations go to the family: only with family consent.
+          await DataConsentStore.instance.has(
+            DataConsentScope.family,
+            subject: uid,
+            fresh: true,
+          ) &&
           identity?.readNullable<String>('owner_uid') == uid &&
           identity?.readNullable<String>('conflict_state') == null &&
           await ref.read(familyDeviceAdmissionProvider)(uid) &&

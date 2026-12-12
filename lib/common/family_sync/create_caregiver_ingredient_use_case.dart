@@ -12,6 +12,7 @@ import '../planning/family_ingredient_draft_values.dart';
 import 'family_access_scope.dart';
 import 'firestore_caregiver_domain_writes.dart';
 import 'remote_database_provider.dart';
+import '../privacy/data_consent.dart';
 
 typedef CaregiverIngredientScope = ({String uid, String child, String source});
 
@@ -183,6 +184,14 @@ class CreateCaregiverIngredientUseCase {
     }
     access.requireCurrent(complete: false);
     if (isCurrent?.call() == false) throw StateError('Family scope changed');
+    // A caregiver who withdrew family consent no longer adds the child's data.
+    if (!await DataConsentStore.instance.has(
+      DataConsentScope.family,
+      subject: scope.uid,
+      fresh: true,
+    )) {
+      throw StateError('Family consent withdrawn');
+    }
     final int id;
     try {
       id = await writes.createAndWaitForId(

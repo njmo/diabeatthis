@@ -134,6 +134,8 @@ h1, h2 { line-height: 1.13; text-wrap: balance; }
 .policy-content section + section { border-top: 1px solid var(--line); }
 .policy-content h2 { margin: 0 0 .65rem; font-size: 1.25rem; }
 .policy-content section p:last-child { margin-bottom: 0; }
+.policy-content ul { margin: 0 0 1rem; padding-left: 1.2rem; }
+.policy-content li + li { margin-top: .45rem; }
 
 @media (max-width: 48rem) {
   .hero { min-height: 0; grid-template-columns: 1fr; gap: 2rem; padding-block: 2.5rem; }

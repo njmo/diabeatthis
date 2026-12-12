@@ -2,11 +2,13 @@ import 'dart:async';
 
 import '../../core/llm/local_llm_client.dart';
 import '../ai/auth/chat_gpt_sign_in_exception.dart';
+import '../ai/consent_gated_ai_service.dart';
 import '../ai/auth/chat_gpt_sign_in_stage.dart';
 import '../l10n/language.dart';
 
 String aiRequestErrorMessage(AppLocalizations lang, Object? error) {
   if (error is TimeoutException) return lang.dayAiTimeout;
+  if (error is AiConsentRequiredException) return lang.dataConsentAiRequired;
   if (error is LlmRequestException) {
     final message = switch (error.failure) {
       LlmRequestFailure.network => lang.dayAiNetworkError,

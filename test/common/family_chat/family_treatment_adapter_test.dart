@@ -91,6 +91,8 @@ void main() {
         const messageId = 'request_${_NutritionRequestDatabase.requestId}';
         SharedPreferences.setMockInitialValues({
           initialConfigurationDoneKey: true,
+          'data_consent_family_child_version': 1,
+          'data_consent_family_child_granted_at': 1,
         });
         final prefs = await SharedPreferences.getInstance();
         final directory = await Directory.systemTemp.createTemp(
@@ -327,6 +329,8 @@ void main() {
           const messageId = 'request_${_NutritionRequestDatabase.requestId}';
           SharedPreferences.setMockInitialValues({
             initialConfigurationDoneKey: true,
+            'data_consent_family_child_version': 1,
+            'data_consent_family_child_granted_at': 1,
           });
           final prefs = await SharedPreferences.getInstance();
           final medical = DatabaseImpl(NativeDatabase.memory());
@@ -471,6 +475,7 @@ void main() {
     'otherOwner',
     'notConfigured',
     'superseded',
+    'noFamilyConsent',
   ]) {
     test(
       'clinical adapter denies $invalid before preparing a consumption intent',
@@ -478,6 +483,10 @@ void main() {
         SharedPreferences.setMockInitialValues({
           initialConfigurationDoneKey: invalid != 'notConfigured',
           if (invalid == 'caregiver') applicationDeviceModeKey: 'caregiver',
+          if (invalid != 'noFamilyConsent') ...{
+            'data_consent_family_child_version': 1,
+            'data_consent_family_child_granted_at': 1,
+          },
         });
         final prefs = await SharedPreferences.getInstance();
         final medical = DatabaseImpl(NativeDatabase.memory()),

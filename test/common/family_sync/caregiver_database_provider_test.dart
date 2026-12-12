@@ -9,6 +9,7 @@ import 'package:diabeatthis/common/family_sync/family_planning_session_provider.
 import 'package:diabeatthis/common/family_sync/firestore_caregiver_domain_writes.dart';
 import 'package:diabeatthis/common/family_sync/synchronized_remote_database.dart';
 import 'package:diabeatthis/common/meal/meal_write_port.dart';
+import 'package:diabeatthis/common/privacy/data_consent.dart';
 import 'package:diabeatthis/core/domain/database.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/core/drift/family_sync/typed_family_mirror_store.dart';
@@ -17,6 +18,7 @@ import 'package:diabeatthis/features/ingredients/application/create_ingredient_u
 import 'package:diabeatthis/features/ingredients/data/drafts/ingredient_draft.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -92,6 +94,8 @@ class _DraftTransport extends Fake implements FirestoreCaregiverDomainWrites {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test(
     'caregiver inbox rejects the previous family before accessing entries',
     () async {
@@ -117,6 +121,11 @@ void main() {
   test(
     'an interrupted caregiver draft keeps its key across writer instances',
     () async {
+      SharedPreferences.setMockInitialValues({});
+      await DataConsentStore.instance.grant(
+        DataConsentScope.family,
+        subject: 'parent',
+      );
       final previousPlatform = SharedPreferencesAsyncPlatform.instance;
       SharedPreferencesAsyncPlatform.instance =
           InMemorySharedPreferencesAsync.empty();

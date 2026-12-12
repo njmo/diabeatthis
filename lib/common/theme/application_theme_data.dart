@@ -26,9 +26,12 @@ ThemeData applicationThemeData({
     seedColor: const Color(0xFF00A3FF),
     brightness: brightness,
   );
+  // Buttons, links and checkboxes need WCAG AA contrast: #0369A1 with white
+  // text (5.9:1) in light mode, the brand blue with dark text in dark mode,
+  // where it stays distinct from the lighter secondary.
   final colors = seeded.copyWith(
-    primary: const Color(0xFF00A3FF),
-    onPrimary: Colors.white,
+    primary: isDark ? const Color(0xFF00A3FF) : const Color(0xFF0369A1),
+    onPrimary: isDark ? const Color(0xFF0F172A) : Colors.white,
     primaryContainer: isDark
         ? const Color(0xFF00A3FF).withValues(alpha: 0.20)
         : const Color(0xFFE0F2FE),
@@ -55,7 +58,7 @@ ThemeData applicationThemeData({
     outlineVariant: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
     onSurface: isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A),
     onSurfaceVariant:
-        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569),
   );
   return base.copyWith(
     colorScheme: colors,
@@ -204,6 +207,24 @@ ThemeData applicationThemeData({
       collapsedShape: const Border(),
       iconColor: colors.primary,
       collapsedIconColor: colors.onSurfaceVariant,
+    ),
+    // An off switch needs a visible thumb and outline, not a blank track.
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? colors.onPrimary
+            : colors.onSurfaceVariant,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? colors.primary
+            : colors.surfaceContainerHighest,
+      ),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? Colors.transparent
+            : colors.onSurfaceVariant,
+      ),
     ),
     dividerTheme: base.dividerTheme.copyWith(
       color: colors.outlineVariant.withValues(alpha: 0.45),
