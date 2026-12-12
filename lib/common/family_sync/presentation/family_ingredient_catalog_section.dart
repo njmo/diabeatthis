@@ -177,6 +177,25 @@ class FamilyIngredientCatalogSectionState
           const SizedBox(height: 8),
         ],
         IngredientCatalogBrowser(
+          onCreate: creator == null || !widget.enabled
+              ? null
+              : (food) => create(
+                  creator,
+                  initial: food == null
+                      ? null
+                      : IngredientDraft.draft(
+                          name: food.name,
+                          carbsPer100g: food.carbsPer100g,
+                          fatPer100g: food.fatPer100g,
+                          fiberPer100g: food.fiberPer100g,
+                          proteinPer100g: food.proteinPer100g,
+                          nutritionConfidence: .25,
+                          isReference: false,
+                          carbsLabelMode: food.carbsLabelMode,
+                          kcalPer100g: food.kcalPer100g,
+                          iconAssetPath: food.iconAssetPath,
+                        ),
+                ),
           isCurrent: scope == null
               ? null
               : () => scope.isCurrent && scope.family.complete,
