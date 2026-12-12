@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Meals, activity, glucose and family collaboration in one app for people living with type 1 diabetes. Join the DiaBeatThis beta.">
+  <meta name="description" content="DiaBeatThis helps families of children with type 1 diabetes. Children plan meals and ask for help. Parents can see the plan, what was eaten and how glucose changed.">
   <meta name="theme-color" content="#f7f8f4">
-  <title>DiaBeatThis – more life, less to remember</title>
+  <title>DiaBeatThis – a journal for meals, activity and glucose</title>
   <link rel="canonical" href="https://diabeatthis.app/en/">
   <link rel="alternate" hreflang="pl" href="https://diabeatthis.app/">
   <link rel="alternate" hreflang="en" href="https://diabeatthis.app/en/">
   <link rel="alternate" hreflang="x-default" href="https://diabeatthis.app/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="DiaBeatThis">
-  <meta property="og:title" content="DiaBeatThis – more life, less to remember">
-  <meta property="og:description" content="Meals, activity, glucose and family collaboration in one app for people living with type 1 diabetes. Join the DiaBeatThis beta.">
+  <meta property="og:title" content="DiaBeatThis – a journal for meals, activity and glucose">
+  <meta property="og:description" content="DiaBeatThis helps families of children with type 1 diabetes. Children plan meals and ask for help. Parents can see the plan, what was eaten and how glucose changed.">
   <meta property="og:url" content="https://diabeatthis.app/en/">
   <meta property="og:image" content="https://diabeatthis.app/share-en.png">
   <meta property="og:image:width" content="1200">
@@ -23,599 +23,170 @@
   <link rel="icon" href="/icon.png?v=10">
   <link rel="stylesheet" href="/styles.css?v=3">
   <link rel="preload" href="/fonts/adwaita-sans.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="/landing.css?v=28">
-  <script src="/landing.js?v=27" defer></script>
+  <link rel="stylesheet" href="/landing.css?v=46">
+  <script src="/landing.js?v=32" defer></script>
 </head>
-<body class="landing-page">
+<body class="landing-page overview-page">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="landing-header">
     <div class="shell landing-nav">
       <a class="landing-brand" href="/en/"><img src="/icon.png?v=10" alt="" width="40" height="40"><span>Dia<span class="brand-accent">Beat</span>This<span class="brand-dot">.</span></span></a>
-      <nav class="landing-links" aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#family">For families</a></nav>
-      <div class="landing-actions"><div class="languages" aria-label="Language"><a lang="pl" hreflang="pl" href="/">PL</a><a lang="en" hreflang="en" href="/en/" aria-current="page">EN</a></div><a class="button nav-cta" href="#join"><span class="cta-full">Join testing</span><span class="cta-short">Testing</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div>
+      <nav class="landing-links" aria-label="Main navigation"><a href="#how-it-works">How it works</a></nav>
+      <div class="landing-actions"><div class="languages" aria-label="Language"><a lang="pl" hreflang="pl" href="/">PL</a><a lang="en" hreflang="en" href="/en/" aria-current="page">EN</a></div><a class="button nav-cta" href="#join">Join the beta <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div>
     </div>
   </header>
   <main id="main">
     <section class="intro shell" aria-labelledby="intro-title">
       <div class="intro-copy">
-        <div class="status-pill"><span></span>In active development</div>
-        <p class="kicker">DESIGNED FOR EVERYDAY LIFE WITH T1D</p>
-        <h1 id="intro-title">Less to remember.<br><em>More life.</em></h1>
-        <p class="hero-description">Plan a meal, check in with family and review what happened throughout the day. DiaBeatThis helps you organise everyday life with type 1 diabetes.</p>
-        <div class="hero-actions"><a class="button button-primary" href="#join">Join the beta <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a class="button button-ghost" href="#how-it-works">Explore the app <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg></a></div>
-        <div class="hero-platforms">Android for children and caregivers · iOS for caregivers · Wear OS and Apple Watch</div>
+        <p class="intro-audience">For families of children with type 1 diabetes</p>
+        <h1 id="intro-title">How does my child manage meals at school?</h1>
+        <p class="hero-description">Your child can put together a meal and ask you for help. You share a record of meals, activity and decisions, so when they have the same sandwiches again, you can see what was different last time.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#how-it-works">See how it works <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <a class="button button-ghost" href="#join">Join the beta</a>
+        </div>
       </div>
       <figure class="intro-art">
-        <div class="intro-halo" aria-hidden="true"></div><div class="orbit orbit-one" aria-hidden="true"></div><div class="orbit orbit-two" aria-hidden="true"></div><span class="orbit-dot" aria-hidden="true"></span>
-        <div class="phone hero-phone-secondary"><div class="phone-screen"><img src="/screens/en/meal.png?v=10" width="780" height="1644" alt="Details of a sample meal" fetchpriority="high" decoding="async"></div></div>
-        <div class="phone hero-phone-main"><div class="phone-screen"><img src="/screens/en/home.png?v=10" width="780" height="1644" alt="App home with sample glucose readings and planned meals" fetchpriority="high" decoding="async"></div></div>
-        <div class="floating-note note-top"><span class="note-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v19m10-19c-2 3-3 6-3 10h5V3m0 10v9"/></svg></span><div><small>Before school</small><strong>Meal plans at hand</strong></div></div>
-        <div class="floating-note note-bottom"><span class="note-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m16 0v-2a4 4 0 0 0-3-3.9"/><circle cx="10" cy="7" r="4"/><path d="M17 3.2a4 4 0 0 1 0 7.6"/></svg></span><div><small>Your whole family</small><strong>Shared daily context</strong></div></div>
-        <figcaption>Real app interface · fictional data</figcaption>
+        <div class="hero-phones">
+          <div class="phone hero-phone-main">
+            <div class="phone-screen"><img src="/screens/en/meal-start.png" width="780" height="1644" alt="Child’s home screen with the day’s meal plan and packed lunch" fetchpriority="high" decoding="async"></div>
+          </div>
+          <div class="phone hero-phone-secondary">
+            <div class="phone-screen"><img src="/screens/en/decision-answered.png?v=28" width="780" height="1644" alt="Parent’s home screen with a reply about the same meal" decoding="async"></div>
+          </div>
+        </div>
+        <figcaption>The same meal on the child’s and parent’s phones</figcaption>
       </figure>
     </section>
-    <nav class="value-strip shell" aria-label="Explore features">
-      <a href="#how-it-works"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v19m10-19c-2 3-3 6-3 10v1h4m-1-11v19"/></svg><span>Meal</span></a>
-      <a href="#family"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m16-2a4 4 0 0 0-3-3.9M14 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0m3-2a3 3 0 0 1 0 6"/></svg><span>Family</span></a>
-      <a href="#food"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3m2-4h12"/></svg><span>Add food</span></a>
-      <a href="#activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18M6 15l4-4 4 3 6-7"/></svg><span>Activity and history</span></a>
-    </nav>
 
-    <section id="how-it-works" class="story-section shell" aria-labelledby="story-title">
-      <header class="section-intro">
-        <h2 id="story-title">One lunchbox.<br><em>Two perspectives.</em></h2>
-        <p>From opening the plan on the home screen to logging what was eaten. Follow the same meal from the child’s and caregiver’s perspectives.</p>
-        <p class="story-example">Actual app screens · fictional scenario</p>
-      </header>
-      <div class="story-layout" data-story>
+    <section class="features shell" id="how-it-works" aria-labelledby="features-title">
+      <h2 id="features-title">Questions that come up during the day</h2>
+      <div class="story-layout feature-flow" data-story>
         <div class="story-guide">
           <div class="story-stage" data-story-stage aria-label="App screens"></div>
         </div>
         <div class="chapters">
-          <article class="chapter" id="scene-1">
+          <article class="chapter" id="family">
             <div class="chapter-copy">
-              <p class="story-role">10:10 · Child</p>
-              <h3>The lunchbox is on the home screen.</h3>
-              <p>The child sees the school lunchbox in their upcoming meals and taps it.</p>
-            </div>
-            <div class="chapter-visual scene-0" data-story-visual>
-              <figure>
-                <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-start.png" width="780" height="1644" alt="Upcoming meals" loading="lazy" decoding="async"></div></div>
-                <figcaption>Child’s home screen</figcaption>
-              </figure>
-            </div>
-          </article>
-          <article class="chapter" id="scene-1-choice">
-            <div class="chapter-copy">
-              <p class="story-role">Child</p>
-              <h3>They choose “I will eat”.</h3>
-              <p>The child opens the meal and confirms they’ll eat the planned sandwiches.</p>
-            </div>
-            <div class="chapter-visual scene-0" data-story-visual>
-              <figure>
-                <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-start-choice.png" width="780" height="1644" alt="Meal sheet with the eat and skip choices" loading="lazy" decoding="async"></div></div>
-                <figcaption>Child · meal choices</figcaption>
-              </figure>
-            </div>
-          </article>
-          <article class="chapter" id="scene-2">
-            <span class="story-anchor" id="consultation-details"></span>
-            <span class="story-anchor" id="scene-2-invite"></span>
-            <div class="chapter-copy">
-              <p class="story-role">Child and caregiver</p>
-              <h3>A request before the school break.</h3>
-              <p>With consultation enabled, the app can start it 20 minutes before the meal once the plan is confirmed. The child sees the pending request and the caregiver gets an invitation.</p>
-            </div>
-            <div class="chapter-visual scene-1" data-story-visual>
-              <div class="story-phone-pair">
-                <figure>
-                  <div class="phone"><div class="phone-screen"><img src="/screens/en/decision-wait.png?v=10" width="780" height="1644" alt="The child is waiting for a caregiver’s response" loading="lazy" decoding="async"></div></div>
-                  <figcaption>Request sent</figcaption>
-                </figure>
-                <figure>
-                  <div class="phone"><div class="phone-screen"><img src="/screens/en/decision-invite.png?v=16" width="780" height="1644" alt="Caregiver · invitation" loading="lazy" decoding="async"></div></div>
-                  <figcaption>Caregiver · invitation</figcaption>
-                </figure>
-              </div>
-            </div>
-          </article>
-          <article class="chapter" id="scene-2-compose">
-            <span class="story-anchor" id="scene-2-context"></span>
-            <div class="chapter-copy">
-              <p class="story-role story-role-caregiver">Caregiver</p>
-              <h3>Review the meal and prepare a reply.</h3>
-              <p>The caregiver opens the meal details, checks what information is available and can add a message before sending the proposal.</p>
-            </div>
-            <div class="chapter-visual scene-1" data-story-visual>
-              <div class="story-phone-pair">
-                <figure>
-                  <div class="phone"><div class="phone-screen"><img src="/screens/en/decision-context.png?v=16" width="780" height="1644" alt="Caregiver · meal details" loading="lazy" decoding="async"></div></div>
-                  <figcaption>Caregiver · meal details</figcaption>
-                </figure>
-                <figure>
-                  <div class="phone"><div class="phone-screen"><img src="/screens/en/decision-compose.png?v=20" width="780" height="1644" alt="Caregiver prepares a meal proposal" loading="lazy" decoding="async"></div></div>
-                  <figcaption>Caregiver proposal</figcaption>
-                </figure>
-              </div>
-            </div>
-          </article>
-          <article class="chapter" id="scene-2-answered">
-            <div class="chapter-copy">
-              <p class="story-role story-role-caregiver">Caregiver</p>
-              <h3>The reply is saved with the meal.</h3>
-              <p>After sending the proposal, the caregiver can see it next to the meal on their home screen.</p>
+              <p class="story-role">On the parent’s phone · before lunch</p>
+              <h3>“Can you check my sandwiches?”</h3>
+              <p>Your child can ask for help from their phone or Wear OS watch. You can check what happened at the last lunch and reply from a Wear OS watch or Apple Watch.</p>
+              <a class="story-jump" href="/en/demo/#scene-2-context">See what the caregiver checks <span aria-hidden="true">→</span></a>
             </div>
             <div class="chapter-visual scene-1" data-story-visual>
               <figure>
-                <div class="phone"><div class="phone-screen"><img src="/screens/en/decision-answered.png?v=20" width="780" height="1644" alt="Caregiver · reply sent" loading="lazy" decoding="async"></div></div>
-                <figcaption>Caregiver · reply sent</figcaption>
+                <div class="phone"><div class="phone-screen"><img src="/screens/en/decision-invite.png?v=28" width="780" height="1644" alt="The parent’s notification showing that the child asked for help with a meal decision" loading="lazy" decoding="async"></div></div>
+                <figcaption>The parent gets a request about the packed lunch</figcaption>
               </figure>
             </div>
           </article>
-          <article class="chapter" id="scene-2-review">
+          <article class="chapter" id="feature-meal">
             <div class="chapter-copy">
-              <p class="story-role">Child</p>
-              <h3>The child receives the decision.</h3>
-              <p>The child opens the notification and can read the proposal on their phone or Wear OS watch.</p>
-            </div>
-            <div class="chapter-visual scene-1" data-story-visual>
-              <div class="story-phone-watch">
-                <figure>
-                  <div class="phone"><div class="phone-screen"><img src="/screens/en/decision-review.png?v=20" width="780" height="1644" alt="Decision on the child’s phone" loading="lazy" decoding="async"></div></div>
-                  <figcaption>Child · phone</figcaption>
-                </figure>
-                <figure class="story-watch">
-                  <div class="watch-meal-device">
-                    <div class="watch-strap" aria-hidden="true"></div>
-                    <div class="watch-body"><img src="/screens/en/watch-meal-answer.png" width="454" height="454" alt="The caregiver’s decision after opening the Wear OS notification" loading="lazy" decoding="async"></div>
-                  </div>
-                  <figcaption>Wear OS watch</figcaption>
-                </figure>
-              </div>
-            </div>
-          </article>
-          <article class="chapter" id="watch-meals">
-            <span class="story-anchor" id="watch-meal-waiting"></span>
-            <div class="chapter-copy">
-              <p class="story-role">Child · Wear OS</p>
-              <h3>The watch counts down after the bolus.</h3>
-              <p>After AAPS records the insulin bolus, the watch shows the child how much waiting time remains.</p>
+              <p class="story-role">On the child’s phone · after lunch</p>
+              <h3>“Did you finish both sandwiches?”</h3>
+              <p>Half a sandwich was left. Your child logs one and a half and marks it as an estimate. On your own phone, you can check what was eaten and what was planned.</p>
+              <a class="story-jump" href="/en/demo/#scene-4-portions">See how the portion is logged <span aria-hidden="true">→</span></a>
             </div>
             <div class="chapter-visual scene-2" data-story-visual>
-              <figure class="story-watch">
-                <div class="watch-meal-device">
-                  <div class="watch-strap" aria-hidden="true"></div>
-                  <div class="watch-body"><img src="/screens/en/watch-meal-waiting.png" width="454" height="454" alt="The watch shows the countdown to the meal" loading="lazy" decoding="async"></div>
-                </div>
-                <figcaption>Countdown on the watch</figcaption>
+              <figure>
+                <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-portion-confidence.png" width="780" height="1644" alt="The child logs one and a half sandwiches with low confidence in the portion amount" loading="lazy" decoding="async"></div></div>
+                <figcaption>The child logs an estimated portion</figcaption>
               </figure>
             </div>
           </article>
-          <article class="chapter" id="watch-meal-ready">
-            <span class="story-anchor" id="watch-meal-eating"></span>
+          <article class="chapter" id="feature-history">
             <div class="chapter-copy">
-              <p class="story-role">Child</p>
-              <h3>“You can eat now”.</h3>
-              <p>When the countdown ends, the child’s phone shows a notification. Once they start eating, the watch shows the meal is in progress.</p>
-            </div>
-            <div class="chapter-visual scene-2" data-story-visual>
-              <div class="story-phone-watch">
-                <figure>
-                  <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-ready-notification.png" width="780" height="1644" alt="“You can eat now” notification above the meal card showing the completed bolus and the countdown at 00:00" loading="lazy" decoding="async"></div></div>
-                  <figcaption>Notification on the phone</figcaption>
-                </figure>
-                <figure class="story-watch">
-                  <div class="watch-meal-device">
-                    <div class="watch-strap" aria-hidden="true"></div>
-                    <div class="watch-body"><img src="/screens/en/watch-meal-eating.png" width="454" height="454" alt="The watch shows the meal is in progress" loading="lazy" decoding="async"></div>
-                  </div>
-                  <figcaption>Meal in progress</figcaption>
-                </figure>
-              </div>
-            </div>
-          </article>
-          <article class="chapter" id="scene-4-portions">
-            <div class="chapter-copy">
-              <p class="story-role">Child</p>
-              <h3>Half a sandwich was left.</h3>
-              <p>The child records one and a half sandwiches as a low-confidence estimate from memory.</p>
+              <p class="story-role">Parent after the meal</p>
+              <h3>“Why did glucose rise so much after the same sandwiches?”</h3>
+              <p>The meal review shows that glucose was already rising before the first bite. Below the chart you can see readings, meal timing and logged corrections. Open the previous lunch to compare the two patterns.</p>
+              <a class="story-jump" href="/en/demo/#analysis">Compare both meals <span aria-hidden="true">→</span></a>
             </div>
             <div class="chapter-visual scene-3" data-story-visual>
               <figure>
-                <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-portion-confidence.png" width="780" height="1644" alt="One and a half sandwiches recorded with low confidence" loading="lazy" decoding="async"></div></div>
-                <figcaption>Estimated portion</figcaption>
+                <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-ai-glucose.png?v=24" width="780" height="1644" alt="Meal review with a glucose chart, readings and correction details" loading="lazy" decoding="async"></div></div>
+                <figcaption>Meal review with the glucose chart and statistics</figcaption>
               </figure>
             </div>
           </article>
-          <article class="chapter" id="scene-4-shortfall">
+          <article class="chapter" id="feature-training-review">
             <div class="chapter-copy">
-              <p class="story-role">Child and caregiver</p>
-              <h3>10 g of carbs less than planned.</h3>
-              <p>The child sees a carb correction preview for AAPS. The caregiver can compare the planned portion with the amount logged after breakfast.</p>
+              <p class="story-role">Together after practice</p>
+              <h3>“What was happening before glucose started dropping?”</h3>
+              <p>Open the practice record together. The chart shows when glucose started falling and which events were logged around that time. You can also look back at the meal before practice for more context.</p>
+              <a class="story-jump" href="/en/demo/#scene-3">See what happened during practice <span aria-hidden="true">→</span></a>
             </div>
-            <div class="chapter-visual scene-3" data-story-visual>
-              <div class="story-phone-pair">
-                <figure>
-                  <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-shortfall-child.png" width="780" height="1644" alt="Suggested correction of −10 g" loading="lazy" decoding="async"></div></div>
-                  <figcaption>Child · correction preview</figcaption>
-                </figure>
-                <figure>
-                  <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-shortfall-caregiver.png" width="780" height="1644" alt="40 g planned and 30 g eaten" loading="lazy" decoding="async"></div></div>
-                  <figcaption>Caregiver · planned and eaten</figcaption>
-                </figure>
-              </div>
+            <div class="chapter-visual scene-0" data-story-visual>
+              <figure>
+                <div class="phone"><div class="phone-screen"><img src="/screens/en/activity-course.png" width="780" height="1644" alt="Activity course tab showing a sample glucose drop during football practice" loading="lazy" decoding="async"></div></div>
+                <figcaption>Glucose and events during practice</figcaption>
+              </figure>
+            </div>
+          </article>
+          <article class="chapter" id="feature-day-review">
+            <div class="chapter-copy">
+              <p class="story-role">Reviewing the day</p>
+              <h3>“Didn’t get to log everything as it happened?”</h3>
+              <p>Your child can log a meal or activity later with the time it actually happened. Then you can review the day’s history together.</p>
+              <a class="story-jump" href="/en/demo/#day-review">See the daily timeline <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="chapter-visual scene-1" data-story-visual>
+              <figure>
+                <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-retrospective.png?v=2" width="780" height="1644" alt="Past meal form opened from History, with the time that eating actually began" loading="lazy" decoding="async"></div></div>
+                <figcaption>Logging a past meal on the child’s phone</figcaption>
+              </figure>
             </div>
           </article>
         </div>
       </div>
-    </section>
-
-    <section class="meal-analysis-section shell" id="analysis" aria-labelledby="meal-analysis">
-      <div class="meal-analysis-panel" id="analysis-title">
-        <div class="meal-analysis-copy reveal">
-          <p class="story-role">Evening · optional AI analysis</p>
-          <h2 id="meal-analysis">Same sandwiches.<br><em>Different glucose patterns.</em></h2>
-          <p>Compare the record with a previous lunchbox. This time glucose was rising before the first bite, and the portion was estimated afterward.</p>
-          <p class="analysis-note">Example with fictional data. You can check the analysis against your records before saving.</p>
+      <p class="examples-note">App screens with fictional data</p>
+      <div class="feature-more">
+        <div>
+          <h3>What would you like to explore next?</h3>
+          <p>Explore family conversations, activity planning, the daily timeline and AAPS integration.</p>
         </div>
-        <div class="meal-analysis-screens reveal">
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-ai-glucose.png?v=24" width="780" height="1644" alt="Glucose chart before and after the meal" loading="lazy" decoding="async"></div></div>
-            <figcaption>Meal chart</figcaption>
-          </figure>
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-ai-comparison.png?v=24" width="780" height="1644" alt="AI comparison of glucose patterns and portion confidence" loading="lazy" decoding="async"></div></div>
-            <figcaption>Comparison in the AI analysis</figcaption>
-          </figure>
-        </div>
+        <a class="button button-primary demo-link" href="/en/demo/#demo-topics">Choose a topic <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
       </div>
-    </section>
-
-    <section class="meal-alternative shell reveal" id="scene-4-add-on-request" aria-labelledby="meal-alternative-title">
-      <div class="meal-alternative-panel">
-        <header class="feature-copy">
-          <p class="kicker">Another scenario</p>
-          <h2 id="meal-alternative-title">What if there were seconds?</h2>
-          <p>The child adds another sandwich and sees the carbs sent to the AAPS calculator. The caregiver sees the updated meal status.</p>
-        </header>
-        <div class="detail-gallery">
-        <figure>
-          <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-add-on.png" width="780" height="1644" alt="Three sandwiches including seconds" loading="lazy" decoding="async"></div></div>
-          <figcaption>A larger portion</figcaption>
-        </figure>
-        <figure>
-          <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-add-on-request-child.png?v=22" width="780" height="1644" alt="20 g of additional carbs in the calculator request" loading="lazy" decoding="async"></div></div>
-          <figcaption>Child · additional carbs</figcaption>
-        </figure>
-        <figure>
-          <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-add-on-request-caregiver.png?v=22" width="780" height="1644" alt="Waiting for a bolus" loading="lazy" decoding="async"></div></div>
-          <figcaption>Caregiver · meal status</figcaption>
-        </figure>
-        </div>
-      </div>
-    </section>
-
-    <section class="family-section" id="family" aria-labelledby="family-title">
-      <div class="shell family-layout">
-        <div class="family-copy reveal">
-          <h2 id="family-title">Fewer interruptions at school.<br><em>More peace of mind.</em></h2>
-          <p>“Do you have your lunchbox?” A caregiver suggests replies and the child picks one without typing, including on a compatible Wear OS watch.</p>
-          <p>If your child’s school allows phone use, set up School time on their Android phone with Google Family Link. You can keep DiaBeatThis and other essential apps available while limiting games and social messaging apps. You can also separately limit calls and texts to approved contacts on compatible phones and in supported apps. <a href="https://support.google.com/families/answer/15938652?hl=en">Set up School time</a>.</p>
-        </div>
-        <div class="family-art wrist-art reveal">
-              <div class="family-ring" aria-hidden="true"></div>
-              <div class="phone wrist-phone"><div class="phone-screen"><img src="/screens/en/chat-compose.png?v=10" width="780" height="1644" alt="Caregiver composes a question with three answers" loading="lazy" decoding="async"></div></div>
-              <div class="wrist-watch"><div class="watch-strap" aria-hidden="true"></div><div class="watch-body"><img src="/screens/en/watch-question.png?v=10" width="454" height="454" alt="Actual Wear OS quick-reply buttons" loading="lazy" decoding="async"></div><span class="watch-badge">Reply with a tap</span></div>
-              <div class="watch-notification"><div class="watch-strap" aria-hidden="true"></div><div class="watch-body"><img src="/screens/en/watch-notification.png?v=10" width="454" height="454" alt="Received notification with a caregiver question" loading="lazy"></div><span class="notification-caption">Notification</span></div><p class="family-caption">Actual phone screen and Wear OS system quick-reply preview · fictional data</p>
-            </div>
-      </div>
-      <div class="shell family-tools">
-        <article class="family-tool reveal">
-          <div>
-            <h3>Favourite questions at hand.</h3>
-            <p>Save a question and its replies, for example about lunch or how the child feels. Send it again from shortcuts in a direct or family conversation.</p>
-          </div>
-          <div class="family-tool-screens">
-            <figure>
-              <div class="phone"><div class="phone-screen"><img src="/screens/en/chat-shortcuts.png?v=10" width="780" height="1644" alt="Saved question menu" loading="lazy" decoding="async"></div></div>
-              <figcaption>Saved questions</figcaption>
-            </figure>
-            <figure>
-              <div class="phone"><div class="phone-screen"><img src="/screens/en/chat-child.png?v=10" width="780" height="1644" alt="The child sees suggested replies in the conversation" loading="lazy" decoding="async"></div></div>
-              <figcaption>Child’s conversation</figcaption>
-            </figure>
-          </div>
-        </article>
-        <article class="family-tool reveal" id="decisions" aria-labelledby="communication-title">
-          <div>
-            <h3 id="communication-title">Something came up after you took the request?</h3>
-            <p>Hand the consultation over to another caregiver. The child can see who is handling the request.</p>
-          </div>
-          <div class="family-tool-screens">
-            <figure>
-              <div class="phone"><div class="phone-screen"><img src="/screens/en/decision-delegate.png?v=16" width="780" height="1644" alt="Caregiver hands over the consultation" loading="lazy" decoding="async"></div></div>
-              <figcaption>Caregiver · handover</figcaption>
-            </figure>
-            <figure>
-              <div class="phone"><div class="phone-screen"><img src="/screens/en/decision-taken.png?v=16" width="780" height="1644" alt="Child sees which caregiver is handling the request" loading="lazy" decoding="async"></div></div>
-              <figcaption>Child · current status</figcaption>
-            </figure>
-          </div>
-        </article>
-      </div>
-      <p class="shell family-note">Family sharing requires an approved invitation, internet access and compatible configuration. The screens show fictional data.</p>
-    </section>
-
-    <section class="food-section" id="food" aria-labelledby="features-title">
-      <div class="shell">
-        <header class="section-intro">
-          <h2 id="features-title">How do you log a meal?</h2>
-          <p>Use saved serving sizes, start from a photo or bring back a meal you already know.</p>
-        </header>
-        <article class="catalog-panel reveal">
-          <div class="feature-copy">
-            <h3>Find a product by name or barcode.</h3>
-            <p>Search your own ingredients and the shared cloud catalogue by name. Scan a barcode to find a saved product or look it up in Open Food Facts.</p>
-            <p>When adding your own product, scan its barcode and save the weight of a serving. Next time, the child can scan the same code and pick two rice cakes or two spoonfuls of jam. DiaBeatThis converts the saved servings to grams.</p>
-          </div>
-          <div class="catalog-screens detail-gallery detail-pair">
-            <figure>
-              <div class="phone"><div class="phone-screen"><img src="/screens/en/barcode.png?v=10" width="780" height="1644" alt="Finding a product by barcode" loading="lazy" decoding="async"></div></div>
-              <figcaption>Scan the barcode</figcaption>
-            </figure>
-            <figure>
-              <div class="phone"><div class="phone-screen"><img src="/screens/en/barcode-portion.png?v=10" width="780" height="1644" alt="Choosing two pieces with a saved weight" loading="lazy" decoding="async"></div></div>
-              <figcaption>Choose a saved serving</figcaption>
-            </figure>
-          </div>
-        </article>
-
-        <article class="photo-panel reveal" id="photo" aria-labelledby="photo-title">
-          <header class="feature-copy">
-            <h3 id="photo-title">One photo, two ways to save.</h3>
-            <p>Optional AI proposes a description and estimate. A menu photo or ingredient list can add context.</p>
-          </header>
-          <div class="photo-paths">
-            <figure class="photo-start">
-              <div class="entry-phone">
-                <div class="phone"><div class="phone-screen"><img src="/screens/en/photo-capture.png?v=10" width="780" height="1644" alt="Meal photo form" loading="lazy" decoding="async"></div></div>
-                <img class="entry-food" src="/screens/demo-meal-photo.png?v=10" width="480" height="638" alt="Example lunch" loading="lazy">
-              </div>
-              <figcaption>Add a photo</figcaption>
-            </figure>
-            <span class="photo-path-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span>
-            <div class="photo-choices">
-              <p>Choose how to save</p>
-              <div class="photo-choice-pair">
-                <figure>
-                  <div class="phone"><div class="phone-screen"><img src="/screens/en/photo-whole.png?v=10" width="780" height="1644" alt="Proposed record for the whole plate" loading="lazy" decoding="async"></div></div>
-                  <figcaption>Whole plate as a reference</figcaption>
-                </figure>
-                <span class="photo-or">or</span>
-                <figure>
-                  <div class="phone"><div class="phone-screen"><img src="/screens/en/photo-parts.png?v=10" width="780" height="1644" alt="Recognised ingredients matched to the catalogue" loading="lazy" decoding="async"></div></div>
-                  <figcaption>Ingredients from your catalogue</figcaption>
-                </figure>
-              </div>
-            </div>
-          </div>
-          <p class="photo-estimate">A photo gives you a rough estimate. Check ingredients, portions and values before saving. The values shown are fictional.</p>
-        </article>
-
-        <article class="restaurant-panel reveal" id="restaurant" aria-labelledby="restaurant-title">
-          <div class="feature-copy">
-            <h3 id="restaurant-title">Back at the same restaurant?</h3>
-            <p>Save a reference meal with estimated carbs, eCarbs, protein and fat. Next time, review the previous record and update the values you can verify.</p>
-          </div>
-          <div class="detail-gallery restaurant-screens">
-            <figure>
-              <div class="phone"><div class="phone-screen"><img src="/screens/en/reference-edit.png?v=10" width="780" height="1644" alt="Estimated carbs, eCarbs, protein and fat in a reference meal" loading="lazy" decoding="async"></div></div>
-              <figcaption>Reference values</figcaption>
-            </figure>
-            <figure>
-              <div class="phone"><div class="phone-screen"><img src="/screens/en/summary.png?v=10" width="780" height="1644" alt="Summary of a previous restaurant meal" loading="lazy" decoding="async"></div></div>
-              <figcaption>Record from the previous visit</figcaption>
-            </figure>
-            <figure id="restaurant-chart">
-              <div class="phone"><div class="phone-screen"><img src="/screens/en/summary-chart.png?v=11" width="780" height="1644" alt="Glucose chart after a fictional restaurant meal" loading="lazy" decoding="async"></div></div>
-              <figcaption>Glucose after the meal</figcaption>
-            </figure>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <section class="activity-section shell" id="activity" aria-labelledby="activity-title">
-      <header class="section-intro">
-        <h2 id="activity-title">From planning practice to having dinner.</h2>
-        <p>Schedule practice and choose how long it lasts. DiaBeatThis follows the plan and shows the settings saved for that activity at nearby meals.</p>
-        <p class="story-example">App screenshots · fictional settings and values</p>
-      </header>
-      <article class="activity-feature activity-feature-plan reveal" id="activity-planning">
-        <div class="feature-copy">
-          <h3>A single practice or a weekly schedule.</h3>
-          <p>Set a one-off time or choose which days practice repeats each week. A caregiver can confirm, reschedule or skip a session in the family plan.</p>
-          <p>Set a duration or end the session manually. When a duration is set, the monitor can ask you to confirm that practice has ended.</p>
-        </div>
-        <div class="detail-gallery">
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/activity-definition.png" width="780" height="1644" alt="Activity setup showing duration and meal settings" loading="lazy" decoding="async"></div></div>
-            <figcaption>Duration and bolus percentage</figcaption>
-          </figure>
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/activity-recurrence.png" width="780" height="1644" alt="Weekly practice schedule with selected days" loading="lazy" decoding="async"></div></div>
-            <figcaption>Weekly practice schedule</figcaption>
-          </figure>
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/activity-caregiver-plan.png" width="780" height="1644" alt="Caregiver controls for confirming or rescheduling practice" loading="lazy" decoding="async"></div></div>
-            <figcaption>Caregiver confirmation</figcaption>
-          </figure>
-        </div>
-      </article>
-      <article class="activity-feature activity-feature-targets reveal" id="target-reminders">
-        <div class="feature-copy">
-          <h3>Temporary target reminders before the start.</h3>
-          <p>For confirmed sessions, the schedule monitor can prompt for Target Activity starting 90 minutes before the session.</p>
-          <p>The meal monitor can prompt for Target Meal in the 50–20 minute window before the planned meal, if readings meet the conditions and a temporary target is not already active.</p>
-        </div>
-        <div class="detail-gallery detail-pair">
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/activity-target-reminder.png" width="780" height="1644" alt="Reminder to manually set the temporary target before an activity" loading="lazy" decoding="async"></div></div>
-            <figcaption>Target Activity reminder</figcaption>
-          </figure>
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/meal-target-reminder.png" width="780" height="1644" alt="Reminder to manually set the temporary target before a meal" loading="lazy" decoding="async"></div></div>
-            <figcaption>Target Meal reminder</figcaption>
-          </figure>
-        </div>
-      </article>
-      <article class="activity-feature activity-feature-meals reveal" id="activity-meals">
-        <div class="feature-copy">
-          <h3>The dose percentage saved with practice.</h3>
-          <p>When creating an activity, save a separate bolus percentage for meals before and after practice. By default, the windows are up to 60 minutes before the start and 120 minutes after the end. You can adjust them in settings.</p>
-          <p>DiaBeatThis shows the relevant percentage of the AAPS calculator dose at the meal and in PiP. AAPS handles the dose calculation and confirmation.</p>
-        </div>
-        <div class="detail-gallery detail-pair">
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/activity-meal-before.png" width="780" height="1644" alt="Saved dose percentage shown for the meal before practice" loading="lazy" decoding="async"></div></div>
-            <figcaption>Meal before practice</figcaption>
-          </figure>
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/activity-meal-after.png" width="780" height="1644" alt="Saved dose percentage shown for the meal after practice" loading="lazy" decoding="async"></div></div>
-            <figcaption>Meal after practice</figcaption>
-          </figure>
-        </div>
-      </article>
-    </section>
-
-    <section class="day-section shell" id="day-review" aria-labelledby="day-title">
-      <header class="section-intro">
-        <h2 id="day-title">The whole day in one place.</h2>
-        <p>See what happened between meals and what was logged later.</p>
-      </header>
-      <div class="day-grid">
-        <article class="day-card reveal" id="scene-3">
-          <div>
-            <h3>Revisit a training session.</h3>
-            <p>Activity history keeps the session and its related events together.</p>
-          </div>
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/activity.png?v=10" width="780" height="1644" alt="Activity history" loading="lazy" decoding="async"></div></div>
-            <figcaption>Activity history</figcaption>
-          </figure>
-        </article>
-        <article class="day-card reveal" id="scene-4">
-          <div>
-            <h3>Forgot to log something?</h3>
-            <p>Add a meal or activity with its actual time and link it to existing Nightscout events when available.</p>
-          </div>
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/day.png?v=10" width="780" height="1644" alt="Glucose and events on the day timeline" loading="lazy" decoding="async"></div></div>
-            <figcaption>Glucose and events on the day timeline</figcaption>
-          </figure>
-        </article>
-        <article class="day-card reveal" id="day-analysis">
-          <div>
-            <h3>Day analysis</h3>
-            <p>After approving the day summary, you can review how optional AI analysis brings glucose, meals and activity together.</p>
-          </div>
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/day-ai.png?v=22" width="780" height="1644" alt="Saved day AI analysis" loading="lazy" decoding="async"></div></div>
-            <figcaption>Saved day AI analysis</figcaption>
-          </figure>
-        </article>
-      </div>
-      <article class="day-low reveal" id="low-treatment">
-        <div class="feature-copy">
-          <h3>How does a low treatment appear in history?</h3>
-          <p>A caregiver can choose a specific product from the catalogue. Once confirmed in the conversation, the event is saved in history so you can see what was eaten and when.</p>
-        </div>
-        <div class="detail-gallery detail-pair">
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/low-form.png?v=10" width="780" height="1644" alt="Caregiver chooses a product for the low-treatment request" loading="lazy" decoding="async"></div></div>
-            <figcaption>Choose a product</figcaption>
-          </figure>
-          <figure>
-            <div class="phone"><div class="phone-screen"><img src="/screens/en/low.png?v=10" width="780" height="1644" alt="The conversation shows a confirmed glucose tab" loading="lazy" decoding="async"></div></div>
-            <figcaption>Confirmation in the conversation</figcaption>
-          </figure>
-        </div>
-      </article>
-      <p class="section-note">App screens · fictional data</p>
-    </section>
-
-    <section class="integration-section shell" id="integration" aria-labelledby="integration-title">
-      <article class="integration-card handoff-card reveal">
-        <div class="feature-copy">
-          <p class="kicker">AAPS · Android</p>
-          <h2 id="integration-title">Grams here. Insulin in AAPS.</h2>
-          <p>DiaBeatThis shows carbs and eCarbs in grams. Once the integration is set up, a PiP window can show meal details and activity reminders while the child uses AAPS.</p>
-          <p class="integration-disclaimer">AAPS handles dose calculation and confirmation, in line with the individual care plan.</p>
-        </div>
-        <figure class="handoff-diagram">
-          <div class="phone handoff-device">
-            <div class="phone-screen">
-              <img class="aaps-screen" src="/screens/aaps-overview.png" width="500" height="794" alt="AAPS main screen, screenshot from the official documentation" loading="lazy" decoding="async">
-              <div class="handoff-pip"><img src="/screens/en/pip.png?v=10" width="627" height="286" alt="DiaBeatThis picture-in-picture card with example carb and eCarb amounts" loading="lazy" decoding="async"></div>
-            </div>
-          </div>
-          <figcaption>
-            DiaBeatThis PiP overlay · example data<br>
-            <a href="https://androidaps.readthedocs.io/en/latest/DailyLifeWithAaps/AapsScreens.html#the-main-screen">Screenshot from the AAPS documentation</a> · <a href="/screens/aaps-documentation-license.txt">AGPL-3.0</a>
-          </figcaption>
-        </figure>
-      </article>
     </section>
 
     <section class="join-section shell" id="join" aria-labelledby="join-title">
       <div class="join-panel">
         <header class="join-heading">
-          <div>
-            <p class="kicker">COMMUNITY TESTING</p>
-            <h2 id="join-title">Join <em>testing.</em></h2>
-          </div>
-          <div>
-            <p>The child uses the Android app. The caregiver can use Android or iPhone. Accept a family invitation to connect the two roles.</p>
-          </div>
+          <h2 id="join-title">Join the beta</h2>
+          <p>Children use the app on Android. Caregivers can use Android or iPhone.</p>
         </header>
         <div class="join-grid">
           <article class="join-card" id="join-android">
-            <span class="join-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0M6 9h12v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9ZM4 11v6m16-6v6M9 20v2m6-2v2M7 3l2 3m8-3-2 3"/><circle cx="9" cy="7" r=".5"/><circle cx="15" cy="7" r=".5"/></svg></span>
             <p class="join-platform">For children and caregivers</p>
             <h3>Android &amp; Wear OS</h3>
-            <p>Use the same Google account you use on your phone.</p>
+            <p>Use the same account in Google Groups and the Play Store. Opt in to the beta after joining the group.</p>
             <ol class="install-steps">
               <li><a href="https://groups.google.com/g/diabeatthis-alpha" data-invite="google-group">Join the tester group <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></li>
-              <li><a href="https://play.google.com/apps/testing/pl.diabeatthis.app">Become a tester on Google Play <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></li>
-              <li><a href="https://play.google.com/store/apps/details?id=pl.diabeatthis.app">Install the app <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></li>
+              <li><a href="https://play.google.com/apps/testing/pl.diabeatthis.app">Opt in on Google Play <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></li>
+              <li><a href="https://play.google.com/store/apps/details?id=pl.diabeatthis.app">Install from the Play Store <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></li>
             </ol>
-            <p class="install-note">If the app is not visible in the store yet, wait a few minutes. On Wear OS, open the Play Store on the watch with the same Google account and install DiaBeatThis.</p>
+            <p class="install-note">On Wear OS, find the app in the Play Store with the same account.</p>
+            <p class="install-note">If the group won’t open, try a browser outside your messaging app.</p>
+            <div class="apk-option">
+              <p>Install on your phone without Google Play</p>
+              <a class="text-link apk-link" href="https://github.com/njmo/diabeatthis/releases">APK releases on GitHub</a>
+            </div>
           </article>
           <article class="join-card" id="join-ios">
-            <span class="join-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.8 2.5c.2 1.8-1.4 3.8-3.2 3.9-.2-1.8 1.4-3.7 3.2-3.9ZM18.6 12c0-2 1.5-3.1 2-3.4-1.1-1.8-3.1-2-3.9-2-1.7-.2-3.3 1-4.2 1s-2.3-1-3.8-.9C6 6.8 3.7 9 3.7 12.6c0 2.2.8 4.6 1.8 6.1 1 1.5 1.9 2.8 3.3 2.7 1.4 0 2-1 3.9-1s2.5 1 4 1 2.5-1.4 3.5-2.9c.7-1 1.1-2 1.4-2.9-1.8-.8-3-2-3-3.6Z"/></svg></span>
             <p class="join-platform">For caregivers</p>
             <h3>iPhone &amp; Apple Watch</h3>
             <p>Try the caregiver app through TestFlight.</p>
             <ol class="install-steps">
-              <li><a href="https://apps.apple.com/app/testflight/id899247664">Install TestFlight from the App Store <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></li>
+              <li><a href="https://apps.apple.com/app/testflight/id899247664">Install TestFlight <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></li>
               <li><a href="https://testflight.apple.com/join/tkaDcf9a" data-invite="testflight">Open the invitation on your iPhone <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></li>
-              <li><span>In TestFlight, tap Accept → Install</span></li>
+              <li><span>In TestFlight, tap Accept and install the app</span></li>
             </ol>
             <p class="install-note">The Apple Watch app usually installs automatically. If it does not, open the Watch app on your iPhone → Available Apps → Install.</p>
           </article>
-        </div>
-        <div class="join-community">
-          <p>Questions, feedback or ideas? Join the DiaBeatThis community.</p>
-          <a class="button button-ghost" href="https://discord.gg/NFSjxUx6K">Join Discord <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
-        </div>
-        <div class="join-alternatives">
-          <a class="text-link" href="https://github.com/njmo/diabeatthis">Source code and development on GitHub</a>
-          <a class="text-link" href="https://github.com/njmo/diabeatthis/releases">Alternative APK installation</a>
         </div>
       </div>
       <p class="medical-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-3-3-7-3-10-1v15c3-2 7-2 10 1 3-3 7-3 10-1V5c-3-2-7-2-10 1v15"/></svg><span>DiaBeatThis supports daily organisation and reviewing data. It is not a substitute for medical advice and does not calculate or deliver insulin. Treatment decisions remain with the user, caregiver and healthcare team.</span></p>
     </section>
   </main>
-  <footer class="landing-footer"><div class="shell footer-layout"><div><a class="landing-brand" href="/en/"><img src="/icon.png?v=10" width="36" height="36" alt=""><span>Dia<span class="brand-accent">Beat</span>This<span class="brand-dot">.</span></span></a><p>Created to solve our own problems. Shared to help others.</p></div><nav aria-label="Footer"><a href="/en/privacy/">Privacy policy</a><a href="https://github.com/njmo/diabeatthis">Source code</a><a href="https://github.com/njmo/diabeatthis/wiki">Guides</a></nav><span>DiaBeatThis · T1D</span></div></footer>
+  <footer class="landing-footer"><div class="shell footer-layout"><div><a class="landing-brand" href="/en/"><img src="/icon.png?v=10" width="36" height="36" alt=""><span>Dia<span class="brand-accent">Beat</span>This<span class="brand-dot">.</span></span></a></div><nav aria-label="Footer"><a href="https://discord.gg/NFSjxUx6K">Help on Discord</a><a href="https://github.com/njmo/diabeatthis/wiki">Guides</a><a href="https://github.com/njmo/diabeatthis">Source code</a><a href="/en/privacy/">Privacy policy</a></nav></div></footer>
 </body>
 </html>

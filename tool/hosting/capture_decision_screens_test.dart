@@ -21,6 +21,7 @@ import 'package:diabeatthis/common/family_sync/presentation/models/family_meal_d
 import 'package:diabeatthis/common/l10n/language.dart';
 import 'package:diabeatthis/common/meal_advisor/meal_decision_preferences.dart';
 import 'package:diabeatthis/common/meal_advisor/meal_decision_preferences_provider.dart';
+import 'package:diabeatthis/common/meal_advisor/presentation/meal_decision_activity_card.dart';
 import 'package:diabeatthis/common/meal_advisor/presentation/remote/caregiver_meal_decision_invitation.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/meal_decision_remote_controller.dart';
 import 'package:diabeatthis/common/meal_advisor/remote/meal_decision_remote_request.dart';
@@ -222,6 +223,18 @@ void main() {
         'mirrorId': 'demo-meal',
         'changeToken': 'demo-token',
         'consentRevision': 1,
+      });
+      final peEnd = demoNow.subtract(const Duration(minutes: 50));
+      final peLog =
+          data.family.rows['activityLogs/41']!['payload']
+              as Map<String, dynamic>;
+      peLog.addAll({
+        'started_at': peEnd
+            .subtract(const Duration(minutes: 45))
+            .millisecondsSinceEpoch,
+        'ended_at': peEnd.millisecondsSinceEpoch,
+        'summarized_at': peEnd.millisecondsSinceEpoch,
+        'updated_at': peEnd.millisecondsSinceEpoch,
       });
       final mealName = l('Kanapki do szkoły', 'School lunchbox');
       final record = <String, dynamic>{
@@ -455,7 +468,32 @@ void main() {
           const CaregiverMealDecisionSheet(requestId: 'demo-request'),
         );
         expect(find.text(strings.mealDecisionRemoteNext), findsOneWidget);
+        await Scrollable.ensureVisible(
+          tester.element(find.byType(MealDecisionActivityCard)),
+          alignment: .1,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(l('WF', 'PE class')).hitTestable(), findsOneWidget);
         await image('decision-context');
+
+        final previousMeals = find.widgetWithText(
+          ExpansionTile,
+          strings.mealDecisionContextSameNameMeals,
+        );
+        await tester.ensureVisible(previousMeals);
+        await tester.tap(previousMeals);
+        await tester.pumpAndSettle();
+        final previousMeal = find.descendant(
+          of: previousMeals,
+          matching: find.widgetWithText(ListTile, mealName),
+        );
+        await Scrollable.ensureVisible(
+          tester.element(previousMeal),
+          alignment: .88,
+        );
+        await tester.pumpAndSettle();
+        expect(previousMeal.hitTestable(), findsOneWidget);
+        await image('decision-context-history');
         // Review the actual context and proceed into the caregiver's proposal
         // composer and save the fictional reply to the local test inbox.
         final next = find.text(strings.mealDecisionRemoteNext);

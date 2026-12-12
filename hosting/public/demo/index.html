@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Zobacz na ekranach DiaBeatThis, jak zaplanować i skonsultować posiłek, dodać aktywność i sprawdzić historię glikemii.">
+  <meta name="theme-color" content="#f7f8f4">
+  <title>DiaBeatThis – przykłady z aplikacji</title>
+  <link rel="canonical" href="https://diabeatthis.app/demo/">
+  <link rel="alternate" hreflang="pl" href="https://diabeatthis.app/demo/">
+  <link rel="alternate" hreflang="en" href="https://diabeatthis.app/en/demo/">
+  <link rel="alternate" hreflang="x-default" href="https://diabeatthis.app/demo/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DiaBeatThis">
+  <meta property="og:title" content="DiaBeatThis – przykłady z aplikacji">
+  <meta property="og:description" content="Zobacz na ekranach DiaBeatThis, jak zaplanować i skonsultować posiłek, dodać aktywność i sprawdzić historię glikemii.">
+  <meta property="og:url" content="https://diabeatthis.app/demo/">
+  <meta property="og:image" content="https://diabeatthis.app/share-pl.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="DiaBeatThis – mniej na głowie, więcej życia">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/icon.png?v=10">
+  <link rel="stylesheet" href="/styles.css?v=3">
+  <link rel="preload" href="/fonts/adwaita-sans.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/landing.css?v=46">
+  <script src="/landing.js?v=32" defer></script>
+</head>
+<body class="landing-page demo-page">
+  <a class="skip-link" href="#main">Przejdź do treści</a>
+  <header class="landing-header">
+    <div class="shell landing-nav">
+      <a class="landing-brand" href="/"><img src="/icon.png?v=10" alt="" width="40" height="40"><span>Dia<span class="brand-accent">Beat</span>This<span class="brand-dot">.</span></span></a>
+      <nav class="landing-links" aria-label="Nawigacja główna"><a href="#demo-topics">Tematy</a></nav>
+      <div class="landing-actions"><div class="languages" aria-label="Język"><a lang="pl" hreflang="pl" href="/demo/" aria-current="page">PL</a><a lang="en" hreflang="en" href="/en/demo/">EN</a></div><a class="button nav-cta" href="/#join" aria-label="Dołącz do testów"><span class="demo-beta-label">Dołącz do testów</span><span class="demo-beta-short" aria-hidden="true">Testy</span> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a></div>
+    </div>
+  </header>
+  <main id="main">
+    <header class="demo-heading shell">
+      <div class="demo-hero">
+        <div class="demo-hero-copy">
+          <h1>DiaBeatThis w&nbsp;praktyce</h1>
+          <p>Przed przerwą dziecko prosi Cię o&nbsp;pomoc z&nbsp;drugim śniadaniem. Na swoim telefonie widzisz zaplanowane kanapki i&nbsp;możesz odpowiedzieć.</p>
+          <div class="demo-actions">
+            <a class="button demo-start" href="#how-it-works">Zobacz konsultację <span aria-hidden="true">↓</span></a>
+            <a class="demo-topics-link" href="#demo-topics">Inne tematy</a>
+          </div>
+        </div>
+        <div class="demo-preview">
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/decision-wait.png?v=28" width="780" height="1644" alt="Wysłana prośba o konsultację szkolnego śniadania" decoding="async" fetchpriority="high"></div></div>
+            <figcaption>Dziecko wysyła prośbę</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/decision-invite.png?v=28" width="780" height="1644" alt="Prośba dziecka wyświetlona nad szczegółami posiłku" decoding="async"></div></div>
+            <figcaption>Rodzic ją dostaje</figcaption>
+          </figure>
+        </div>
+      </div>
+      <nav class="demo-topics" id="demo-topics" aria-labelledby="demo-topics-title" tabindex="-1">
+        <h2 id="demo-topics-title">Co chcesz zobaczyć?</h2>
+        <ul>
+          <li><a href="#how-it-works">Konsultacja posiłku <span aria-hidden="true">↘</span></a></li>
+          <li><a href="#food">Zapisywanie posiłków <span aria-hidden="true">↘</span></a></li>
+          <li><a href="#analysis">Porównanie posiłków <span aria-hidden="true">↘</span></a></li>
+          <li><a href="#family">Kontakt z dzieckiem <span aria-hidden="true">↘</span></a></li>
+          <li><a href="#activity">Aktywność i cele <span aria-hidden="true">↘</span></a></li>
+          <li><a href="#day-review">Historia dnia <span aria-hidden="true">↘</span></a></li>
+          <li><a href="#integration">Współpraca z AAPS <span aria-hidden="true">↘</span></a></li>
+        </ul>
+      </nav>
+    </header>
+    <section id="how-it-works" class="story-section shell" aria-labelledby="story-title">
+      <header class="section-intro">
+        <h2 id="story-title">Konsultacja posiłku krok po kroku</h2>
+        <p class="story-example">Ekrany aplikacji z fikcyjnymi danymi</p>
+      </header>
+      <div class="story-layout" data-story>
+        <div class="story-guide">
+          <div class="story-stage" data-story-stage aria-label="Ekrany aplikacji"></div>
+        </div>
+        <div class="chapters">
+          <article class="chapter consultation-step" id="scene-1">
+            <span class="story-anchor" id="scene-1-choice"></span>
+            <div class="chapter-copy">
+              <p class="story-role">Dziecko</p>
+              <h3>Dziecko wybiera „Zjem”.</h3>
+              <p>Na ekranie Start otwiera „Kanapki do szkoły” i&nbsp;potwierdza, że zje zaplanowany posiłek.</p>
+            </div>
+            <div class="chapter-visual scene-0" data-story-visual>
+              <div class="story-phone-pair consultation-pair">
+                <figure>
+                  <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-start.png" width="780" height="1644" alt="Kanapki do szkoły wśród zaplanowanych posiłków na ekranie Start" loading="lazy" decoding="async"></div></div>
+                  <figcaption>Otwiera posiłek z planu</figcaption>
+                </figure>
+                <figure>
+                  <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-start-choice.png" width="780" height="1644" alt="Panel posiłku z opcjami Zjem i Pomijam" loading="lazy" decoding="async"></div></div>
+                  <figcaption>Wybiera „Zjem”</figcaption>
+                </figure>
+              </div>
+            </div>
+          </article>
+          <article class="chapter consultation-step" id="scene-2">
+            <span class="story-anchor" id="scene-2-invite"></span>
+            <div class="chapter-copy">
+              <p class="story-role">Dziecko i opiekun</p>
+              <h3>Dziecko prosi o pomoc.</h3>
+              <p>Przy włączonej konsultacji dziecko może poprosić o&nbsp;pomoc z&nbsp;telefonu albo wybrać „Zjem” na sparowanym zegarku Wear OS. Prośba może też zostać wysłana automatycznie 20 minut przed posiłkiem. Jeśli nie odpowiesz na czas, dziecko skorzysta z metody zastępczej ustawionej wcześniej w aplikacji.</p>
+            </div>
+            <div class="chapter-visual scene-1" data-story-visual>
+              <div class="story-phone-watch consultation-pair">
+                <figure class="story-watch">
+                  <div class="watch-meal-device">
+                    <div class="watch-strap" aria-hidden="true"></div>
+                    <div class="watch-body"><img src="/screens/pl/watch-meal-request.png" width="454" height="454" alt="Ekran Wear OS informuje, że opiekun jeszcze nie otworzył prośby dotyczącej szkolnych kanapek" loading="lazy" decoding="async"></div>
+                  </div>
+                  <figcaption>Prośba wysłana z zegarka</figcaption>
+                </figure>
+                <figure>
+                  <div class="phone"><div class="phone-screen"><img src="/screens/pl/decision-invite.png?v=28" width="780" height="1644" alt="Prośba dziecka o konsultację na telefonie opiekuna" loading="lazy" decoding="async"></div></div>
+                  <figcaption>Opiekun dostaje prośbę</figcaption>
+                </figure>
+              </div>
+            </div>
+          </article>
+          <article class="chapter consultation-step" id="scene-2-context">
+            <span class="story-anchor" id="consultation-details"></span>
+            <div class="chapter-copy">
+              <p class="story-role story-role-caregiver">Opiekun</p>
+              <h3>Sprawdzasz posiłek przed odpowiedzią.</h3>
+              <p>Widzisz, że przed drugim śniadaniem był WF. Możesz otworzyć zapis zajęć i&nbsp;wrócić do poprzednich „Kanapek do szkoły”, żeby sprawdzić, jak było ostatnio.</p>
+            </div>
+            <div class="chapter-visual scene-1" data-story-visual>
+              <div class="story-phone-pair consultation-pair">
+                <figure>
+                  <div class="phone"><div class="phone-screen"><img src="/screens/pl/decision-context.png?v=28" width="780" height="1644" alt="Zapis zakończonego WF-u w kontekście posiłku" loading="lazy" decoding="async"></div></div>
+                  <figcaption>WF przed posiłkiem</figcaption>
+                </figure>
+                <figure>
+                  <div class="phone"><div class="phone-screen"><img src="/screens/pl/decision-context-history.png?v=28" width="780" height="1644" alt="Rozwinięta lista wcześniejszych posiłków o tej samej nazwie" loading="lazy" decoding="async"></div></div>
+                  <figcaption>Poprzednie kanapki</figcaption>
+                </figure>
+              </div>
+            </div>
+          </article>
+          <article class="chapter consultation-step" id="scene-2-compose">
+            <span class="story-anchor" id="scene-2-answered"></span>
+            <div class="chapter-copy">
+              <p class="story-role story-role-caregiver">Opiekun</p>
+              <h3>Wysyłasz odpowiedź.</h3>
+              <p>Wybierasz propozycję i&nbsp;wysyłasz ją z&nbsp;telefonu, zegarka Wear OS albo Apple Watch. Na telefonie możesz dołączyć wiadomość. Odpowiedź zostaje przy posiłku na ekranie Start.</p>
+            </div>
+            <div class="chapter-visual scene-1" data-story-visual>
+              <figure>
+                <div class="phone"><div class="phone-screen"><img src="/screens/pl/decision-compose.png?v=28" width="780" height="1644" alt="Opiekun przygotowuje propozycję do posiłku" loading="lazy" decoding="async"></div></div>
+                <figcaption>Propozycja opiekuna</figcaption>
+              </figure>
+            </div>
+          </article>
+          <article class="chapter consultation-step" id="scene-2-review">
+            <div class="chapter-copy">
+              <p class="story-role">Dziecko</p>
+              <h3>Dziecko decyduje, czy przyjąć propozycję.</h3>
+              <p>Odczytuje Twoją odpowiedź przy swoich kanapkach i może ją przyjąć lub odrzucić. Po przerwie samo zapisuje, ile zjadło.</p>
+            </div>
+            <div class="chapter-visual scene-1" data-story-visual>
+              <figure>
+                <div class="phone"><div class="phone-screen"><img src="/screens/pl/decision-review.png?v=28" width="780" height="1644" alt="Decyzja na telefonie dziecka" loading="lazy" decoding="async"></div></div>
+                <figcaption>Dziecko · telefon</figcaption>
+              </figure>
+            </div>
+          </article>
+          <article class="chapter" id="watch-meals">
+            <span class="story-anchor" id="watch-meal-waiting"></span>
+            <div class="chapter-copy">
+              <p class="story-role">Dziecko · Wear OS</p>
+              <h3>Odpowiedź i odliczanie na zegarku.</h3>
+              <p>Dziecko odczytuje propozycję na Wear OS. Gdy AAPS zarejestruje podanie insuliny, zegarek odlicza czas do posiłku.</p>
+            </div>
+            <div class="chapter-visual scene-2" data-story-visual>
+              <div class="story-phone-pair demo-watch-pair">
+                <figure class="story-watch">
+                  <div class="watch-meal-device">
+                    <div class="watch-strap" aria-hidden="true"></div>
+                    <div class="watch-body"><img src="/screens/pl/watch-meal-answer.png" width="454" height="454" alt="Decyzja opiekuna po otwarciu powiadomienia na Wear OS" loading="lazy" decoding="async"></div>
+                  </div>
+                  <figcaption>Odpowiedź na zegarku dziecka</figcaption>
+                </figure>
+                <figure class="story-watch">
+                  <div class="watch-meal-device">
+                    <div class="watch-strap" aria-hidden="true"></div>
+                    <div class="watch-body"><img src="/screens/pl/watch-meal-waiting.png" width="454" height="454" alt="Zegarek pokazuje odliczanie do posiłku" loading="lazy" decoding="async"></div>
+                  </div>
+                  <figcaption>Odliczanie na zegarku</figcaption>
+                </figure>
+              </div>
+            </div>
+          </article>
+          <article class="chapter" id="watch-meal-ready">
+            <span class="story-anchor" id="watch-meal-eating"></span>
+            <div class="chapter-copy">
+              <p class="story-role">Dziecko</p>
+              <h3>„Możesz już jeść”.</h3>
+              <p>Po zakończeniu odliczania dziecko dostaje powiadomienie na telefonie. Gdy zacznie jeść, zegarek pokazuje posiłek w trakcie.</p>
+            </div>
+            <div class="chapter-visual scene-2" data-story-visual>
+              <div class="story-phone-watch">
+                <figure>
+                  <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-ready-notification.png" width="780" height="1644" alt="Powiadomienie „Możesz już jeść” nad kartą posiłku z ukończonym bolusem i odliczaniem 00:00" loading="lazy" decoding="async"></div></div>
+                  <figcaption>Powiadomienie na telefonie</figcaption>
+                </figure>
+                <figure class="story-watch">
+                  <div class="watch-meal-device">
+                    <div class="watch-strap" aria-hidden="true"></div>
+                    <div class="watch-body"><img src="/screens/pl/watch-meal-eating.png" width="454" height="454" alt="Zegarek pokazuje posiłek w trakcie" loading="lazy" decoding="async"></div>
+                  </div>
+                  <figcaption>Posiłek w trakcie</figcaption>
+                </figure>
+              </div>
+            </div>
+          </article>
+          <article class="chapter" id="scene-4-portions">
+            <div class="chapter-copy">
+              <p class="story-role">Dziecko</p>
+              <h3>Zostało pół kanapki.</h3>
+              <p>Dziecko zapisuje półtorej kanapki i zaznacza niską pewność, bo uzupełnia porcję z pamięci.</p>
+            </div>
+            <div class="chapter-visual scene-3" data-story-visual>
+              <figure>
+                <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-portion-confidence.png" width="780" height="1644" alt="Zapis półtorej kanapki z niską pewnością ilości" loading="lazy" decoding="async"></div></div>
+                <figcaption>Szacowana porcja</figcaption>
+              </figure>
+            </div>
+          </article>
+          <article class="chapter" id="scene-4-shortfall">
+            <div class="chapter-copy">
+              <p class="story-role">Dziecko i opiekun</p>
+              <h3>O 10 g węglowodanów mniej niż w planie.</h3>
+              <p>Dziecko widzi podgląd korekty węglowodanów dla AAPS, a opiekun może porównać porcję z planu z zapisaną po śniadaniu.</p>
+            </div>
+            <div class="chapter-visual scene-3" data-story-visual>
+              <div class="story-phone-pair">
+                <figure>
+                  <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-shortfall-child.png" width="780" height="1644" alt="Proponowana korekta −10 g" loading="lazy" decoding="async"></div></div>
+                  <figcaption>Dziecko · podgląd korekty</figcaption>
+                </figure>
+                <figure>
+                  <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-shortfall-caregiver.png" width="780" height="1644" alt="40 g w planie i 30 g po posiłku" loading="lazy" decoding="async"></div></div>
+                  <figcaption>Opiekun · plan i zjedzona porcja</figcaption>
+                </figure>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+      <details class="demo-details">
+        <summary>Gdzie opiekun widzi wysłaną odpowiedź?</summary>
+        <div class="detail-gallery">
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/decision-answered.png?v=28" width="780" height="1644" alt="Opiekun · odpowiedź wysłana" loading="lazy" decoding="async"></div></div>
+            <figcaption>Opiekun · odpowiedź wysłana</figcaption>
+          </figure>
+        </div>
+      </details>
+      <div class="demo-return"><a href="#demo-topics"><span aria-hidden="true">↑</span> Wszystkie tematy</a></div>
+    </section>
+
+    <section class="meal-analysis-section shell" id="analysis" aria-labelledby="meal-analysis">
+      <div class="meal-analysis-panel" id="analysis-title">
+        <div class="meal-analysis-copy reveal">
+          <p class="story-role">Wieczorem · opcjonalna analiza AI</p>
+          <h2 id="meal-analysis">Porównanie glikemii po posiłkach</h2>
+          <p>Porównaj zapis z poprzednim śniadaniem. Tym razem glikemia rosła już przed pierwszym kęsem, a zjedzoną porcję oszacowano po czasie.</p>
+          <p class="analysis-note">Przykład na fikcyjnych danych. Przed zapisaniem porównaj wynik analizy z historią posiłku.</p>
+        </div>
+        <div class="meal-analysis-screens reveal">
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-ai-glucose.png?v=24" width="780" height="1644" alt="Wykres glikemii przed śniadaniem i po nim" loading="lazy" decoding="async"></div></div>
+            <figcaption>Wykres posiłku</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-ai-comparison.png?v=25" width="780" height="1644" alt="Analiza AI porównująca przebieg glikemii i pewność porcji" loading="lazy" decoding="async"></div></div>
+            <figcaption>Porównanie w analizie AI</figcaption>
+          </figure>
+        </div>
+      </div>
+      <div class="demo-return"><a href="#demo-topics"><span aria-hidden="true">↑</span> Wszystkie tematy</a></div>
+    </section>
+
+    <section class="meal-alternative shell reveal" id="scene-4-add-on-request" aria-labelledby="meal-alternative-title">
+      <div class="meal-alternative-panel">
+        <header class="feature-copy">
+          <p class="kicker">Inny scenariusz</p>
+          <h2 id="meal-alternative-title">A jeśli była dokładka?</h2>
+          <p>Dziecko dopisuje dodatkową kanapkę i widzi, ile węglowodanów przekazuje do kalkulatora AAPS. Opiekun widzi nowy stan posiłku.</p>
+        </header>
+        <div class="detail-gallery">
+        <figure>
+          <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-add-on.png" width="780" height="1644" alt="Trzy kanapki łącznie z dokładką" loading="lazy" decoding="async"></div></div>
+          <figcaption>Większa porcja</figcaption>
+        </figure>
+        <figure>
+          <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-add-on-request-child.png?v=22" width="780" height="1644" alt="Dodatkowe 20 g węglowodanów w zgłoszeniu do kalkulatora" loading="lazy" decoding="async"></div></div>
+          <figcaption>Dziecko · dodatkowe węglowodany</figcaption>
+        </figure>
+        <figure>
+          <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-add-on-request-caregiver.png?v=22" width="780" height="1644" alt="Stan oczekiwania na bolus" loading="lazy" decoding="async"></div></div>
+          <figcaption>Opiekun · stan posiłku</figcaption>
+        </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="family-section" id="family" aria-labelledby="family-title">
+      <div class="shell family-layout">
+        <div class="family-copy reveal">
+          <h2 id="family-title">Kontakt z dzieckiem w szkole</h2>
+          <p>„Masz przy sobie drugie śniadanie?” Opiekun podsuwa odpowiedzi, a dziecko wybiera jedną bez pisania, także na zgodnym zegarku Wear OS.</p>
+          <p>Jeśli szkoła pozwala dziecku korzystać z telefonu, ustaw na Androidzie czas zajęć szkolnych w Google Family Link. Możesz zostawić dostęp do DiaBeatThis i innych potrzebnych aplikacji, a ograniczyć gry i komunikatory społecznościowe. Na zgodnych telefonach i w obsługiwanych aplikacjach można też osobno ograniczyć połączenia i SMS-y do zatwierdzonych kontaktów. <a href="https://support.google.com/families/answer/15938652?hl=pl">Jak ustawić czas zajęć szkolnych</a>.</p>
+        </div>
+        <div class="family-art wrist-art reveal">
+              <div class="family-ring" aria-hidden="true"></div>
+              <div class="phone wrist-phone"><div class="phone-screen"><img src="/screens/pl/chat-compose.png?v=10" width="780" height="1644" alt="Opiekun tworzy pytanie z trzema odpowiedziami" loading="lazy" decoding="async"></div></div>
+              <div class="wrist-watch"><div class="watch-strap" aria-hidden="true"></div><div class="watch-body"><img src="/screens/pl/watch-question.png?v=10" width="454" height="454" alt="Rzeczywiste przyciski szybkich odpowiedzi na zegarku Wear OS" loading="lazy" decoding="async"></div><span class="watch-badge">Odpowiedź jednym dotknięciem</span></div>
+              <div class="watch-notification"><div class="watch-strap" aria-hidden="true"></div><div class="watch-body"><img src="/screens/pl/watch-notification.png?v=10" width="454" height="454" alt="Otrzymane powiadomienie z pytaniem opiekuna" loading="lazy"></div><span class="notification-caption">Powiadomienie</span></div><p class="family-caption">Rzeczywisty ekran telefonu i podgląd systemowych odpowiedzi Wear OS · fikcyjne dane</p>
+            </div>
+      </div>
+      <div class="shell family-tools">
+        <article class="family-tool reveal">
+          <div>
+            <h3>Ulubione pytania pod ręką.</h3>
+            <p>Zapisz pytanie i odpowiedzi, np. o śniadanie czy samopoczucie. Potem wyślij je ze skrótów do rozmowy z dzieckiem lub do rodziny.</p>
+          </div>
+          <div class="family-tool-screens">
+            <figure>
+              <div class="phone"><div class="phone-screen"><img src="/screens/pl/chat-shortcuts.png?v=10" width="780" height="1644" alt="Menu zapisanych pytań" loading="lazy" decoding="async"></div></div>
+              <figcaption>Zapisane pytania</figcaption>
+            </figure>
+            <figure>
+              <div class="phone"><div class="phone-screen"><img src="/screens/pl/chat-child.png?v=10" width="780" height="1644" alt="Dziecko widzi sugerowane odpowiedzi w rozmowie" loading="lazy" decoding="async"></div></div>
+              <figcaption>Rozmowa dziecka</figcaption>
+            </figure>
+          </div>
+        </article>
+        <article class="family-tool reveal" id="decisions" aria-labelledby="communication-title">
+          <div>
+            <h3 id="communication-title">Przejąłeś prośbę, ale coś wypadło?</h3>
+            <p>Przekaż konsultację drugiemu opiekunowi. Dziecko widzi, kto zajmuje się jego prośbą.</p>
+          </div>
+          <div class="family-tool-screens">
+            <figure>
+              <div class="phone"><div class="phone-screen"><img src="/screens/pl/decision-delegate.png?v=28" width="780" height="1644" alt="Opiekun przekazuje konsultację" loading="lazy" decoding="async"></div></div>
+              <figcaption>Opiekun · przekazanie</figcaption>
+            </figure>
+            <figure>
+              <div class="phone"><div class="phone-screen"><img src="/screens/pl/decision-taken.png?v=28" width="780" height="1644" alt="Dziecko widzi opiekuna obsługującego prośbę" loading="lazy" decoding="async"></div></div>
+              <figcaption>Dziecko · aktualny status</figcaption>
+            </figure>
+          </div>
+        </article>
+      </div>
+      <p class="shell family-note">Połączenie rodziny wymaga zatwierdzonego zaproszenia, internetu i zgodnej konfiguracji. Ekrany pokazują fikcyjne dane.</p>
+      <div class="shell demo-return"><a href="#demo-topics"><span aria-hidden="true">↑</span> Wszystkie tematy</a></div>
+    </section>
+
+    <section class="food-section" id="food" aria-labelledby="features-title">
+      <div class="shell">
+        <header class="section-intro">
+          <h2 id="features-title">Jak dodajesz posiłek?</h2>
+          <p>Korzystaj z zapisanych porcji, zacznij od zdjęcia albo wróć do dania, które już znasz.</p>
+        </header>
+        <article class="catalog-panel reveal">
+          <div class="feature-copy">
+            <h3>Znajdź produkt po nazwie lub kodzie.</h3>
+            <p>Szukaj po nazwie wśród własnych składników i we wspólnym katalogu w chmurze. Po zeskanowaniu kodu kreskowego aplikacja wyszuka zapisany produkt lub sprawdzi go w bazie Open Food Facts.</p>
+            <p>Gdy dodajesz własny produkt, możesz zeskanować jego kod i zapisać wagę porcji. Później dziecko skanuje ten sam kod i wybiera np. dwa wafle ryżowe albo dwie łyżeczki dżemu. DiaBeatThis przelicza zapisane porcje na gramy.</p>
+          </div>
+          <div class="catalog-screens detail-gallery detail-pair">
+            <figure>
+              <div class="phone"><div class="phone-screen"><img src="/screens/pl/barcode.png?v=10" width="780" height="1644" alt="Wyszukiwanie produktu po kodzie kreskowym" loading="lazy" decoding="async"></div></div>
+              <figcaption>Skanowanie kodu</figcaption>
+            </figure>
+            <figure>
+              <div class="phone"><div class="phone-screen"><img src="/screens/pl/barcode-portion.png?v=10" width="780" height="1644" alt="Wybór dwóch sztuk z zapisaną wagą" loading="lazy" decoding="async"></div></div>
+              <figcaption>Wybór zapisanej porcji</figcaption>
+            </figure>
+          </div>
+        </article>
+
+        <article class="photo-panel reveal" id="photo" aria-labelledby="photo-title">
+          <header class="feature-copy">
+            <h3 id="photo-title">Zapisywanie posiłku ze zdjęcia</h3>
+            <p>Opcjonalna AI proponuje opis i szacunek. Zdjęcie menu lub opis składników może uzupełnić kontekst.</p>
+          </header>
+          <div class="photo-paths">
+            <figure class="photo-start">
+              <div class="entry-phone">
+                <div class="phone"><div class="phone-screen"><img src="/screens/pl/photo-capture.png?v=10" width="780" height="1644" alt="Formularz dodawania zdjęcia posiłku" loading="lazy" decoding="async"></div></div>
+                <img class="entry-food" src="/screens/demo-meal-photo.png?v=10" width="480" height="638" alt="Przykładowy obiad" loading="lazy">
+              </div>
+              <figcaption>Dodaj zdjęcie</figcaption>
+            </figure>
+            <span class="photo-path-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span>
+            <div class="photo-choices">
+              <p>Wybierz sposób zapisu</p>
+              <div class="photo-choice-pair">
+                <figure>
+                  <div class="phone"><div class="phone-screen"><img src="/screens/pl/photo-whole.png?v=10" width="780" height="1644" alt="Propozycja zapisu całego talerza" loading="lazy" decoding="async"></div></div>
+                  <figcaption>Całe danie do ponownego użycia</figcaption>
+                </figure>
+                <span class="photo-or">lub</span>
+                <figure>
+                  <div class="phone"><div class="phone-screen"><img src="/screens/pl/photo-parts.png?v=10" width="780" height="1644" alt="Rozpoznane składniki dopasowane do katalogu" loading="lazy" decoding="async"></div></div>
+                  <figcaption>Składniki z Twojej bazy</figcaption>
+                </figure>
+              </div>
+            </div>
+          </div>
+          <p class="photo-estimate">Ze zdjęcia otrzymujesz orientacyjny szacunek. Sprawdź składniki, porcje i wartości przed zapisaniem. Wartości na ekranach są fikcyjne.</p>
+        </article>
+
+        <article class="restaurant-panel reveal" id="restaurant" aria-labelledby="restaurant-title">
+          <div class="feature-copy">
+            <h3 id="restaurant-title">Wracasz do tej samej restauracji?</h3>
+            <p>Zapisz danie referencyjne z szacunkowymi węglowodanami, eCarbs, białkiem i tłuszczem. Przy kolejnej wizycie zobacz poprzedni zapis i dostosuj wartości, które możesz zweryfikować.</p>
+          </div>
+          <div class="detail-gallery restaurant-screens">
+            <figure>
+              <div class="phone"><div class="phone-screen"><img src="/screens/pl/reference-edit.png?v=10" width="780" height="1644" alt="Szacunkowe Carbs, eCarbs, białko i tłuszcz w referencji" loading="lazy" decoding="async"></div></div>
+              <figcaption>Wartości referencyjne</figcaption>
+            </figure>
+            <figure>
+              <div class="phone"><div class="phone-screen"><img src="/screens/pl/summary.png?v=10" width="780" height="1644" alt="Podsumowanie wcześniejszego posiłku w restauracji" loading="lazy" decoding="async"></div></div>
+              <figcaption>Zapis z poprzedniej wizyty</figcaption>
+            </figure>
+            <figure id="restaurant-chart">
+              <div class="phone"><div class="phone-screen"><img src="/screens/pl/summary-chart.png?v=11" width="780" height="1644" alt="Wykres glikemii po fikcyjnym posiłku restauracyjnym" loading="lazy" decoding="async"></div></div>
+              <figcaption>Glikemia po posiłku</figcaption>
+            </figure>
+          </div>
+        </article>
+      </div>
+      <div class="shell demo-return"><a href="#demo-topics"><span aria-hidden="true">↑</span> Wszystkie tematy</a></div>
+    </section>
+
+    <section class="activity-section shell" id="activity" aria-labelledby="activity-title">
+      <header class="section-intro">
+        <h2 id="activity-title">Aktywność i cele na ekranie Start</h2>
+        <p>Zaplanuj trening i zobacz, co dziecko ma pod ręką przed zajęciami i po ich zakończeniu.</p>
+        <p class="story-example">Zrzuty z aplikacji · fikcyjne ustawienia i wartości</p>
+        <p class="mobile-gallery-note">Przesuń zrzuty w bok, aby zobaczyć kolejne.</p>
+      </header>
+      <article class="activity-feature activity-feature-plan reveal" id="activity-planning">
+        <div class="feature-copy">
+          <h3>Zaplanuj trening raz lub co tydzień.</h3>
+          <p>Zaplanuj pojedynczy termin lub wybierz dni, w które trening powtarza się co tydzień. Opiekun może potwierdzić, przełożyć lub pominąć termin w planach rodziny.</p>
+          <p>Potwierdzony trening pojawia się na ekranie Start dziecka do 90 minut przed rozpoczęciem. Karta pokazuje, ile zostało do startu i jak długo potrwają zajęcia.</p>
+        </div>
+        <div class="detail-gallery">
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/activity-definition.png" width="780" height="1644" alt="Tworzenie aktywności z czasem trwania i ustawieniami posiłków" loading="lazy" decoding="async"></div></div>
+            <figcaption>Czas trwania i procent bolusa</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/activity-recurrence.png" width="780" height="1644" alt="Cykl tygodniowy treningu z wybranymi dniami" loading="lazy" decoding="async"></div></div>
+            <figcaption>Tygodniowy plan treningów</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/activity-caregiver-plan.png" width="780" height="1644" alt="Potwierdzenie lub przełożenie terminu w planach rodziny" loading="lazy" decoding="async"></div></div>
+            <figcaption>Potwierdzenie u opiekuna</figcaption>
+          </figure>
+        </div>
+      </article>
+      <article class="activity-feature activity-feature-targets reveal" id="target-reminders">
+        <div class="feature-copy">
+          <h3>Za godzinę trening. Czas na przypomnienie.</h3>
+          <p>Dla potwierdzonych zajęć monitor harmonogramu może pokazać przypomnienie o Target Activity od 90 minut przed startem.</p>
+          <p>Monitor posiłku może przypomnieć o Target Meal w oknie 50–20 minut przed planowanym jedzeniem, jeśli odczyty spełniają warunki i tymczasowy cel nie jest już aktywny.</p>
+        </div>
+        <div class="detail-gallery detail-pair">
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/activity-target-reminder.png?v=2" width="780" height="1644" alt="Przypomnienie o celu i karta treningu za 60 minut na ekranie Start dziecka" loading="lazy" decoding="async"></div></div>
+            <figcaption>Przypomnienie o Target Activity</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/meal-target-reminder.png?v=2" width="780" height="1644" alt="Przypomnienie o ręcznym ustawieniu celu przed posiłkiem na ekranie Start dziecka" loading="lazy" decoding="async"></div></div>
+            <figcaption>Przypomnienie o Target Meal</figcaption>
+          </figure>
+        </div>
+      </article>
+      <article class="activity-feature activity-feature-targets reveal" id="dashboard-targets">
+        <div class="feature-copy">
+          <h3>Od razu widać, do czego jest ustawiony cel.</h3>
+          <p>Na ekranie Start dziecko widzi aktywny cel tymczasowy i czas do jego końca. Target Meal można połączyć z&nbsp;zaplanowanym posiłkiem. Target Activity widać przy karcie treningu.</p>
+        </div>
+        <div class="detail-gallery detail-pair">
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/dashboard-meal-target.png" width="780" height="1644" alt="Karta kanapki przed treningiem połączona z celem tymczasowym posiłku" loading="lazy" decoding="async"></div></div>
+            <figcaption>Cel połączony z posiłkiem</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/dashboard-activity-target.png" width="780" height="1644" alt="Karta treningu połączona z celem aktywności na ekranie Start dziecka" loading="lazy" decoding="async"></div></div>
+            <figcaption>Cel przy zaplanowanym treningu</figcaption>
+          </figure>
+        </div>
+      </article>
+      <article class="activity-feature reveal" id="activity-timer">
+        <div class="feature-copy">
+          <h3>Po treningu zapis zamyka się sam.</h3>
+          <p>Gdy Target Activity już działa, wybierz „Podepnij aktywność”, wskaż trening i&nbsp;godzinę rozpoczęcia.</p>
+          <p>Jeśli trening ma ustawione 45 minut, po tym czasie aplikacja zapisze jego koniec. Na ekranie Start pojawi się „Zakończona” i&nbsp;przycisk „Podsumuj”.</p>
+        </div>
+        <div class="detail-gallery detail-pair">
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/activity-target-attach.png" width="780" height="1644" alt="Panel Podepnij aktywność z wybranym treningiem piłki nożnej na 45 minut" loading="lazy" decoding="async"></div></div>
+            <figcaption>Podpięcie treningu do aktywnego celu</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/dashboard-activity-completed.png" width="780" height="1644" alt="Trening oznaczony jako zakończony z przyciskiem Podsumuj" loading="lazy" decoding="async"></div></div>
+            <figcaption>Trening gotowy do podsumowania</figcaption>
+          </figure>
+        </div>
+      </article>
+      <article class="activity-feature activity-feature-meals reveal" id="activity-meals">
+        <div class="feature-copy">
+          <h3>Procent dawki z planu treningu.</h3>
+          <p>Przy tworzeniu aktywności zapisujesz osobny procent bolusa dla posiłków przed treningiem i po nim. Domyślne okna to do 60 minut przed startem i do 120 minut po zakończeniu. Możesz je zmienić w ustawieniach.</p>
+          <p>Przy posiłku i w oknie PiP DiaBeatThis pokazuje odpowiedni procent dawki wyliczanej przez kalkulator AAPS. Obliczenie i zatwierdzenie dawki odbywa się w AAPS.</p>
+        </div>
+        <div class="detail-gallery detail-pair">
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/activity-meal-before.png?v=2" width="780" height="1644" alt="Procent dawki zapisany dla posiłku przed treningiem" loading="lazy" decoding="async"></div></div>
+            <figcaption>Posiłek przed treningiem</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/activity-meal-after.png?v=2" width="780" height="1644" alt="Procent dawki zapisany dla posiłku po treningu" loading="lazy" decoding="async"></div></div>
+            <figcaption>Posiłek po treningu</figcaption>
+          </figure>
+        </div>
+      </article>
+      <div class="demo-return"><a href="#demo-topics"><span aria-hidden="true">↑</span> Wszystkie tematy</a></div>
+    </section>
+
+    <section class="day-section shell" id="day-review" aria-labelledby="day-title">
+      <header class="section-intro">
+        <h2 id="day-title">Historia dnia</h2>
+        <p>Zobacz, co działo się między posiłkami i co zostało zapisane później.</p>
+      </header>
+      <div class="day-grid">
+        <article class="day-card reveal" id="scene-3">
+          <div>
+            <h3>Wróć do przebiegu treningu.</h3>
+            <p>Otwórz zapis treningu. W karcie „Przebieg” widać wykres glikemii i zdarzenia zapisane podczas zajęć.</p>
+          </div>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/activity-course.png" width="780" height="1644" alt="Karta Przebieg z wykresem glikemii i zdarzeniami podczas treningu" loading="lazy" decoding="async"></div></div>
+            <figcaption>Wykres i zdarzenia podczas treningu</figcaption>
+          </figure>
+        </article>
+        <article class="day-card reveal" id="scene-4">
+          <div>
+            <h3>Zapomniałeś czegoś wpisać?</h3>
+            <p>Uzupełnij posiłek lub aktywność z rzeczywistą godziną i powiąż je z istniejącymi zdarzeniami Nightscout, jeśli są dostępne.</p>
+          </div>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/day.png?v=10" width="780" height="1644" alt="Glikemia i zdarzenia na osi dnia" loading="lazy" decoding="async"></div></div>
+            <figcaption>Glikemia i zdarzenia na osi dnia</figcaption>
+          </figure>
+        </article>
+        <article class="day-card reveal" id="day-analysis">
+          <div>
+            <h3>Analiza dnia</h3>
+            <p>Po zatwierdzeniu podsumowania dnia możesz przejrzeć, jak opcjonalna analiza AI łączy glikemię, posiłki i aktywności.</p>
+          </div>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/day-ai.png?v=22" width="780" height="1644" alt="Zapisana analiza AI dnia" loading="lazy" decoding="async"></div></div>
+            <figcaption>Zapisana analiza AI dnia</figcaption>
+          </figure>
+        </article>
+      </div>
+      <article class="day-low reveal" id="low-treatment">
+        <div class="feature-copy">
+          <h3>Jak dosłodzenie trafia do historii?</h3>
+          <p>Opiekun może wskazać konkretny produkt z katalogu. Po potwierdzeniu w rozmowie zapis trafia do historii, gdzie widać, co i kiedy zostało dojedzone.</p>
+        </div>
+        <div class="detail-gallery detail-pair">
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/low-form.png?v=10" width="780" height="1644" alt="Opiekun wybiera produkt do prośby o dosłodzenie" loading="lazy" decoding="async"></div></div>
+            <figcaption>Wybór produktu</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><div class="phone-screen"><img src="/screens/pl/low.png?v=10" width="780" height="1644" alt="W rozmowie zapisano potwierdzenie tabletki glukozy" loading="lazy" decoding="async"></div></div>
+            <figcaption>Potwierdzenie w rozmowie</figcaption>
+          </figure>
+        </div>
+      </article>
+      <p class="section-note">Ekrany aplikacji · fikcyjne dane</p>
+      <div class="demo-return"><a href="#demo-topics"><span aria-hidden="true">↑</span> Wszystkie tematy</a></div>
+    </section>
+
+    <section class="integration-section shell" id="integration" aria-labelledby="integration-title">
+      <article class="integration-card handoff-card reveal">
+        <div class="feature-copy">
+          <p class="kicker">AAPS · Android</p>
+          <h2 id="integration-title">Współpraca z AAPS</h2>
+          <p>Po potwierdzeniu przejścia do kalkulatora przy posiłku DiaBeatThis automatycznie otwiera AAPS. Przy włączonym PiP nad jego ekranem widać małe okno z ilością węglowodanów i&nbsp;eCarbs oraz ustawieniami powiązanej aktywności.</p>
+          <p>Gdy DiaBeatThis wykryje pasujący wpis w&nbsp;AAPS, automatycznie zaznacza odpowiednią pozycję w&nbsp;oknie PiP znakiem ✓.</p>
+          <p class="integration-disclaimer">Obliczenie i zatwierdzenie dawki odbywa się w AAPS, zgodnie z indywidualnym planem leczenia.</p>
+        </div>
+        <figure class="handoff-diagram">
+          <div class="phone handoff-device">
+            <div class="phone-screen">
+              <img class="aaps-screen" src="/screens/aaps-overview.png" width="500" height="794" alt="Ekran główny AAPS, zrzut z oficjalnej dokumentacji" loading="lazy" decoding="async">
+              <div class="handoff-pip"><img src="/screens/pl/pip-checked.png" width="625" height="284" alt="Okno PiP DiaBeatThis z zaznaczoną pozycją Carbs i niezaznaczoną pozycją E-carbs" loading="lazy" decoding="async"></div>
+            </div>
+          </div>
+          <figcaption>
+            ✓ przy rozpoznanym wpisie · przykładowe dane<br>
+            <a href="https://androidaps.readthedocs.io/en/latest/DailyLifeWithAaps/AapsScreens.html#the-main-screen">Zrzut z dokumentacji AAPS</a> · <a href="/screens/aaps-documentation-license.txt">AGPL-3.0</a>
+          </figcaption>
+        </figure>
+      </article>
+      <div class="demo-return"><a href="#demo-topics"><span aria-hidden="true">↑</span> Wszystkie tematy</a></div>
+    </section>
+
+  </main>
+  <footer class="landing-footer"><div class="shell footer-layout"><div><a class="landing-brand" href="/"><img src="/icon.png?v=10" width="36" height="36" alt=""><span>Dia<span class="brand-accent">Beat</span>This<span class="brand-dot">.</span></span></a></div><nav aria-label="Stopka"><a href="/privacy/">Polityka prywatności</a><a href="https://github.com/njmo/diabeatthis">Kod źródłowy</a><a href="https://github.com/njmo/diabeatthis/wiki">Poradniki</a></nav></div></footer>
+</body>
+</html>

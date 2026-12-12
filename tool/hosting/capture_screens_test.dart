@@ -207,8 +207,8 @@ void seed(CaregiverAuditFixture fixture, bool pl) {
     });
   }
   for (final (i, ingredient, amount) in [
-    (21, 2, 65.0),
-    (22, 6, 25.0),
+    (21, 2, 67.6),
+    (22, 6, 28.4),
     (23, 1, 100.0),
   ]) {
     add('mealIngredients', i, {

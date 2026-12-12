@@ -94,7 +94,7 @@ MealDmlDocument previewMealEvidence(
   String mealName,
   List<Glucose> currentReadings,
 ) {
-  final previousAt = mealAt.subtract(const Duration(days: 3));
+  final previousAt = mealAt.subtract(const Duration(days: 1));
   final sections = <String, Map<String, Object?>>{};
   void addMeal(
     String id,
@@ -217,8 +217,8 @@ void main() {
         MealAiResult.sectionNames,
         {
           'overview': translate(
-            'Po tych samych kanapkach glikemia wzrosła bardziej niż trzy dni wcześniej, mimo mniejszej zapisanej porcji. Tym razem rosła już przed pierwszym kęsem.',
-            'Glucose rose more after the same sandwiches than three days earlier, even with a smaller recorded portion. This time it was already rising before the first bite.',
+            'Po tych samych kanapkach glikemia wzrosła bardziej niż wczoraj, mimo mniejszej zapisanej porcji. Tym razem rosła już przed pierwszym kęsem.',
+            'Glucose rose more after the same sandwiches than the day before, even with a smaller recorded portion. This time it was already rising before the first bite.',
           ),
           'before': translate(
             'W ciągu 20 minut przed jedzeniem glikemia wzrosła ze 101 do 124 mg/dl. Przy poprzednim posiłku była w tym czasie niemal płaska, około 118 mg/dl.',
