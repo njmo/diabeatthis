@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/language.dart';
+import '../../privacy/data_consent.dart';
+import '../../privacy/data_consent_dialog.dart';
 import '../../../core/drift/family_sync/import_child_mirror_restore.dart';
 import '../solo_mirror_backup_provider.dart';
 import '../solo_mirror_snapshot.dart';
@@ -65,6 +67,9 @@ class _SoloBackupPanelState extends ConsumerState<SoloBackupPanel> {
   Future<void> backup() async {
     final service = ref.read(soloMirrorBackupProvider);
     if (service == null || busy || !available || deleteOnly) return;
+    if (!await ensureDataConsent(context, DataConsentScope.backup) || !mounted) {
+      return;
+    }
     final expected = head;
     final confirmed = await showDialog<bool>(
       context: context,

@@ -2,16 +2,43 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../common/meal_advisor/meal_decision_answer.dart';
+import '../../../common/privacy/data_consent.dart';
 import '../../family_chat/data/firestore_family_chat_writer.dart';
 import '../domain/family_request.dart';
 import '../domain/family_request_database.dart';
 
 final class FirestoreFamilyRequestDatabase implements FamilyRequestDatabase {
-  const FirestoreFamilyRequestDatabase(this.firestore);
+  const FirestoreFamilyRequestDatabase(
+    this.firestore, {
+    this.currentUid,
+    this.hasFamilyConsent,
+  });
 
   final FirebaseFirestore firestore;
+  final String? Function()? currentUid;
+  final Future<bool> Function(String uid)? hasFamilyConsent;
+
+  String? _signedInUid() {
+    final resolveUid = currentUid;
+    return resolveUid != null
+        ? resolveUid()
+        : FirebaseAuth.instanceFor(app: firestore.app).currentUser?.uid;
+  }
+
+  Future<bool> _allowsDecisionResponse(String uid) async {
+    if (_signedInUid() != uid) return false;
+    final allowed =
+        await (hasFamilyConsent?.call(uid) ??
+            DataConsentStore.instance.has(
+              DataConsentScope.family,
+              subject: uid,
+              fresh: true,
+            ));
+    return allowed && _signedInUid() == uid;
+  }
 
   DocumentReference<Map<String, dynamic>> _document(
     FamilyRequestAddress address,
@@ -183,52 +210,62 @@ final class FirestoreFamilyRequestDatabase implements FamilyRequestDatabase {
     FamilyRequestAddress address,
     FamilyRequestStatus status, {
     Map<String, Object?>? result,
-  }) => firestore.runTransaction((tx) async {
-    final document = _document(address);
-    final previous = (await tx.get(document)).data();
-    if (previous == null || previous['type'] != 'mealDecision') {
-      throw StateError('Meal decision request unavailable');
-    }
-    if (previous['status'] == status.name) {
-      final prior = previous['result'] as Map?;
-      if (result == null && prior == null ||
-          result != null &&
-              prior?.length == result.length &&
-              result.entries.every(
-                (entry) => prior?[entry.key] == entry.value,
-              )) {
-        return;
+  }) async {
+    final uid = _signedInUid();
+    if (uid == null) throw StateError('Family consent required');
+    await firestore.runTransaction((tx) async {
+      if (!await _allowsDecisionResponse(uid)) {
+        throw StateError('Family consent required');
       }
-    }
-    if (previous['status'] != 'pending') {
-      throw StateError('Meal decision request was already resolved');
-    }
-    final eligible = previous['eligibleCaregiverKeys'];
-    final assignOnRejection =
-        status == FamilyRequestStatus.rejected &&
-        previous['claimedByUid'] == null &&
-        eligible is List &&
-        eligible.length == 1;
-    tx.update(document, {
-      'status': status.name,
-      'resolvedAt': FieldValue.serverTimestamp(),
-      if (assignOnRejection) ...{
-        'claimedByUid': previous['recipientUid'],
-        'claimedByEpoch': previous['recipientEpoch'],
-      },
-      if (result != null) 'result': result,
+      final document = _document(address);
+      final previous = (await tx.get(document)).data();
+      if (previous == null || previous['type'] != 'mealDecision') {
+        throw StateError('Meal decision request unavailable');
+      }
+      if (previous['status'] == status.name) {
+        final prior = previous['result'] as Map?;
+        if (result == null && prior == null ||
+            result != null &&
+                prior?.length == result.length &&
+                result.entries.every(
+                  (entry) => prior?[entry.key] == entry.value,
+                )) {
+          return;
+        }
+      }
+      if (previous['status'] != 'pending') {
+        throw StateError('Meal decision request was already resolved');
+      }
+      final eligible = previous['eligibleCaregiverKeys'];
+      final assignOnRejection =
+          status == FamilyRequestStatus.rejected &&
+          previous['claimedByUid'] == null &&
+          eligible is List &&
+          eligible.length == 1;
+      if (!await _allowsDecisionResponse(uid)) {
+        throw StateError('Family consent required');
+      }
+      tx.update(document, {
+        'status': status.name,
+        'resolvedAt': FieldValue.serverTimestamp(),
+        if (assignOnRejection) ...{
+          'claimedByUid': previous['recipientUid'],
+          'claimedByEpoch': previous['recipientEpoch'],
+        },
+        if (result != null) 'result': result,
+      });
+      tx.set(
+        firestore.doc(
+          'familyNotificationEvents/decision-response:${address.familyId}:${address.requestId}',
+        ),
+        {
+          'type': 'decisionResponse',
+          'familyId': address.familyId,
+          'requestId': address.requestId,
+        },
+      );
     });
-    tx.set(
-      firestore.doc(
-        'familyNotificationEvents/decision-response:${address.familyId}:${address.requestId}',
-      ),
-      {
-        'type': 'decisionResponse',
-        'familyId': address.familyId,
-        'requestId': address.requestId,
-      },
-    );
-  });
+  }
 
   @override
   Future<DateTime> reserveDecisionAcceptance(
@@ -420,6 +457,7 @@ final class FirestoreFamilyRequestDatabase implements FamilyRequestDatabase {
     required FamilyRequestDetails details,
     required FamilyRequestChatDelivery delivery,
     List<String> eligibleCaregiverKeys = const [],
+    Future<bool> Function()? permitted,
   }) async {
     final document = _document(address);
     final (type, payload) = switch (details) {
@@ -456,6 +494,9 @@ final class FirestoreFamilyRequestDatabase implements FamilyRequestDatabase {
     };
     final chatWriter = FirestoreFamilyChatWriter(firestore);
     await firestore.runTransaction((transaction) async {
+      if (await permitted?.call() == false) {
+        throw StateError('Family request unavailable');
+      }
       final previous = (await transaction.get(document)).data();
       if (previous != null) {
         final oldDetails = previous['details'] as Map;
@@ -491,6 +532,9 @@ final class FirestoreFamilyRequestDatabase implements FamilyRequestDatabase {
         if (profile?['enabled'] != false && profile?['epoch'] is String) {
           participants[uid] = profile!['epoch'] as String;
         }
+      }
+      if (await permitted?.call() == false) {
+        throw StateError('Family request unavailable');
       }
       transaction.set(document, {
         'type': type,

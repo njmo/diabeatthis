@@ -46,13 +46,19 @@ class FirestoreFamilyQuickTreatment {
     required int expectedRevision,
     required List<Map<String, Object?>> items,
     required bool Function() isCurrent,
+    required Future<bool> Function() hasConsent,
   }) => firestore.runTransaction((tx) async {
-    if (!isCurrent()) throw StateError('Family changed');
+    if (!isCurrent() || !await hasConsent() || !isCurrent()) {
+      throw StateError('Family changed');
+    }
     final previous = (await tx.get(_document)).data();
     final revision = previous?['sourceId'] == source
         ? previous!['revision'] as int
         : 0;
-    if (!isCurrent() || revision != expectedRevision) {
+    if (revision != expectedRevision ||
+        !isCurrent() ||
+        !await hasConsent() ||
+        !isCurrent()) {
       throw StateError('Quick treatment settings changed');
     }
     tx.set(_document, {

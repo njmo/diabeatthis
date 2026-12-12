@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../common/auth/google_authentication_providers.dart';
 import '../../../common/family_sync/active_child_device_guard.dart';
 import '../../../common/platform/network_connection_provider.dart';
+import '../../../common/privacy/data_consent.dart';
 import '../../../core/data/provider/initial_configuration_provider.dart';
 import '../../../core/data/provider/shared_prefs_provider.dart';
 import '../data/family_chat_database.dart';
@@ -231,6 +232,10 @@ class FamilyChatRuntime extends ChangeNotifier with WidgetsBindingObserver {
 final familyChatRuntimeProvider = Provider<FamilyChatRuntime>((ref) {
   ref.listen(privateChatCleanupProvider, (_, _) {});
   final firestore = ref.watch(familyChatDatabaseProvider);
+  final localAdmission = Firebase.apps.isEmpty
+      ? null
+      : ref.watch(familyLocalDeviceAdmissionProvider);
+  final consents = ref.watch(dataConsentStoreProvider);
   final runtime = FamilyChatRuntime(
     ref.watch(familyChatLocalStoreProvider),
     chatReader: firestore == null
@@ -245,9 +250,11 @@ final familyChatRuntimeProvider = Provider<FamilyChatRuntime>((ref) {
     deviceAdmission: Firebase.apps.isEmpty
         ? null
         : ref.watch(familyDeviceAdmissionProvider),
-    localDeviceAdmission: Firebase.apps.isEmpty
+    localDeviceAdmission: localAdmission == null
         ? null
-        : ref.watch(familyLocalDeviceAdmissionProvider),
+        : (uid) async =>
+              await localAdmission(uid) &&
+              await consents.has(DataConsentScope.family, subject: uid),
   );
   ref.onDispose(runtime.dispose);
   if (Firebase.apps.isEmpty) return runtime;
@@ -290,6 +297,15 @@ final familyChatRuntimeProvider = Provider<FamilyChatRuntime>((ref) {
       unawaited(runtime.update(uid, false));
       return;
     }
+    final consent = ref.read(dataConsentProvider(DataConsentScope.family));
+    if (consent.isLoading) {
+      runtime.suspendIdentity();
+      return;
+    }
+    if (consent.asData?.value?.isCurrent != true) {
+      unawaited(runtime.update(uid, false));
+      return;
+    }
     if (settings?.controller.uid == uid && settings!.allowSession) {
       final controller = settings!.controller;
       final confirmed = controller.confirmed;
@@ -326,6 +342,7 @@ final familyChatRuntimeProvider = Provider<FamilyChatRuntime>((ref) {
   ref.listen(sharedPrefsProvider, (_, _) => update());
   ref.listen(familyChatPreferencesProvider, (_, _) => update());
   ref.listen(initialConfigurationDoneProvider, (_, _) => update());
+  ref.listen(dataConsentProvider(DataConsentScope.family), (_, _) => update());
   ref.listen(familyChatSettingsRuntimeProvider, (_, next) => bind(next));
   bind(ref.read(familyChatSettingsRuntimeProvider));
   ref.onDispose(() => settings?.removeListener(update));

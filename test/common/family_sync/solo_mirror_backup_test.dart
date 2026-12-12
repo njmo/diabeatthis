@@ -156,6 +156,37 @@ void main() {
   });
 
   test(
+    'a fresh install restores its own backup before consenting to uploads again',
+    () async {
+      final head = await backup.backup(
+        uid: uid,
+        expectedHead: null,
+        userConfirmed: true,
+      );
+      final withoutConsent = SoloMirrorBackup(
+        db: db,
+        store: store,
+        currentUid: () => signedInUid,
+        backupDirectoryProvider: () async => backupDirectory,
+        hasCloudConsent: (_) async => false,
+      );
+      await withoutConsent.restore(
+        uid: uid,
+        expectedHead: head,
+        userConfirmed: true,
+      );
+      await expectLater(
+        withoutConsent.backup(
+          uid: uid,
+          expectedHead: head,
+          userConfirmed: true,
+        ),
+        throwsA(anything),
+      );
+    },
+  );
+
+  test(
     'restore binds the owner but leaves family destination, lease and generation absent',
     () async {
       final head = await backup.backup(
