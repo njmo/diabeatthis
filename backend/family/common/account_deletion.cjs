@@ -14,9 +14,11 @@ const USER_DOCUMENTS = [
 /**
  * Erases a user's cloud data and Firebase Auth account (GDPR art. 17).
  *
+ * Run by the administrator on a verified request (tools/delete_account.cjs).
  * A caregiver leaves the family first, so the child's shared data stays with
- * the child. A child may delete the account only after every caregiver has
- * left (a child cannot remove a parent); the whole family is then deleted.
+ * the child. Deleting a child deletes the whole family; while caregivers are
+ * still linked this needs deleteFamilyWithCaregivers, used when a parent or
+ * legal guardian asks for the child's data to be erased.
  */
 function createAccountDeletion({store, auth, family, recursiveDelete}) {
   const read = async (tx, ref) => (await tx.get(ref)).data();
@@ -40,18 +42,21 @@ function createAccountDeletion({store, auth, family, recursiveDelete}) {
     for (const inviteId of ids) await deleteWhere('pairingCodeIndex', 'inviteId', inviteId);
   }
 
-  async function deleteChildFamily(uid, familyId) {
+  async function deleteChildFamily(uid, familyId, deleteFamilyWithCaregivers) {
     const memberUids = await store.runTransaction(async tx => {
       const data = await read(tx, store.doc(`families/${familyId}`));
       if (!data || data.childUid !== uid) fail('permission-denied');
-      if ((data.managerUids ?? []).length > 0) {
-        fail('failed-precondition', 'Caregivers must leave the family first');
+      if ((data.managerUids ?? []).length > 0 && !deleteFamilyWithCaregivers) {
+        fail('failed-precondition', 'Caregivers are still linked to the family');
       }
       return data.memberUids ?? [];
     });
-    // Remaining non-manager members lose their membership with the family.
+    // Other members lose their membership and this family's notification slots.
     for (const member of memberUids.filter(id => id !== uid)) {
       await store.runTransaction(async tx => {
+        const slots = await tx.get(store.collection(`familyPushDevices/${member}/slots`)
+          .where('familyId', '==', familyId).limit(100));
+        for (const slot of slots.docs) tx.delete(slot.ref);
         tx.delete(store.doc(familyMembershipPath(member)));
         tx.delete(store.doc(`familyAccounts/${member}`));
       });
@@ -60,13 +65,13 @@ function createAccountDeletion({store, auth, family, recursiveDelete}) {
     await recursiveDelete(store.doc(`families/${familyId}`));
   }
 
-  async function deleteAccount(uid, data) {
-    exact(data ?? {}, []);
+  async function deleteAccount(uid, options = {}) {
+    exact(options, ['deleteFamilyWithCaregivers']);
     const account = await store.runTransaction(async tx =>
       await read(tx, store.doc(familyMembershipPath(uid)))
         ?? await read(tx, store.doc(`familyAccounts/${uid}`)));
     if (account?.role === 'child') {
-      await deleteChildFamily(uid, account.familyId);
+      await deleteChildFamily(uid, account.familyId, options.deleteFamilyWithCaregivers === true);
     } else if (account?.familyId) {
       await family.disconnect(uid, {memberId: 'self'});
       await recursiveDelete(store.doc(`families/${account.familyId}/chatRetentionQueue/${uid}`));

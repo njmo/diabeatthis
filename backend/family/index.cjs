@@ -12,7 +12,6 @@ const pairingHmacKey = defineSecret('PAIRING_HMAC_KEY');
 const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {requireGoogle, profile, FamilyError} = require('./common/security.cjs');
 const {createFamilyService} = require('./common/family_service.cjs');
-const {createAccountDeletion} = require('./common/account_deletion.cjs');
 const {createChatNotificationContext} = require('./common/chat_notification_context.cjs');
 const {createChatNotifications} = require('./common/chat_notifications.cjs');
 initializeApp();
@@ -21,13 +20,11 @@ const notifications = createDecisionNotifications({store: getFirestore(), messag
 const chat = createChatNotificationContext({store: getFirestore()});
 const chatNotifications = createChatNotifications({store: getFirestore(), chat, messaging: getMessaging()});
 const familyMembership = createFamilyService({store: getFirestore(), auth});
-const accountDeletion = createAccountDeletion({
-  store: getFirestore(), auth, family: familyMembership,
-  recursiveDelete: ref => getFirestore().recursiveDelete(ref),
-});
-function familyCallable(handler, options = {}) {
-  return onCall({secrets: [pairingHmacKey], region: 'europe-west1', enforceAppCheck: true, maxInstances: 4, concurrency: 20, timeoutSeconds: 20,
-    ...options,
+for (const [name, operation] of Object.entries({
+  createFamilyInviteV2: 'createInvite', requestFamilyJoinV2: 'requestJoin', decideFamilyJoinV2: 'decide',
+  disconnectFamilyMemberV2: 'disconnect',
+})) {
+  exports[name] = onCall({secrets: [pairingHmacKey], region: 'europe-west1', enforceAppCheck: true, maxInstances: 4, concurrency: 20, timeoutSeconds: 20,
   }, async request => {
     try {
       const uid = requireGoogle(request);
@@ -37,7 +34,7 @@ function familyCallable(handler, options = {}) {
       const verified = await auth.verifyIdToken(bearer.slice(7), true);
       if (verified.uid !== uid) throw new FamilyError('unauthenticated');
       profile(await auth.getUser(uid));
-      return await handler(uid, request.data);
+      return await familyMembership[operation](uid, request.data);
     } catch (error) {
       if (error instanceof FamilyError) throw new HttpsError(error.code, error.message, error.details);
       // Never return tokens, profiles, credentials or backend exception details.
@@ -45,15 +42,6 @@ function familyCallable(handler, options = {}) {
     }
   });
 }
-for (const [name, operation] of Object.entries({
-  createFamilyInviteV2: 'createInvite', requestFamilyJoinV2: 'requestJoin', decideFamilyJoinV2: 'decide',
-  disconnectFamilyMemberV2: 'disconnect',
-})) {
-  exports[name] = familyCallable((uid, data) => familyMembership[operation](uid, data));
-}
-// GDPR erasure: the user's cloud data and Firebase Auth account.
-exports.deleteAccountV1 = familyCallable(
-  (uid, data) => accountDeletion.deleteAccount(uid, data), {maxInstances: 2, timeoutSeconds: 120});
 const dispatchFamilyNotification = createFamilyNotificationDispatcher({
   store: getFirestore(), chatNotifications, decisionNotifications: notifications,
   messaging: getMessaging(),

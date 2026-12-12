@@ -38,7 +38,6 @@ class AuthenticatedCallableTransport {
     'requestFamilyJoinV2',
     'decideFamilyJoinV2',
     'disconnectFamilyMemberV2',
-    'deleteAccountV1',
   };
   Future<Map<String, dynamic>> call(
     String function,

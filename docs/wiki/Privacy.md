@@ -124,7 +124,7 @@ Zanim dane o zdrowiu trafią do chmury lub do AI, aplikacja prosi o wyraźną zg
 W **Ustawienia → Twoje dane** widać, kiedy udzielono zgody, i można ją cofnąć.
 Bez zgody na AI te funkcje nic nie wysyłają. Cofnięcie zgody na chmurę blokuje
 ponowne włączenie udostępniania i kopii. Dane już zapisane usuwasz, wyłączając
-udostępnianie, usuwając kopię albo konto.
+udostępnianie, usuwając kopię albo prosząc o usunięcie konta.
 
 ## Jak usunąć dane
 
@@ -137,7 +137,7 @@ udostępnianie, usuwając kopię albo konto.
 | Historia czatu | **Czat → Wyczyść moją historię** albo krótszy okres wygasania |
 | Dostęp opiekuna | Odłącz konto w ustawieniach rodziny. Opiekun traci dostęp, ale dane już wyświetlone na jego telefonie zostają na tym telefonie |
 | Klucz AI | **Ustawienia AI → Usuń zapisany klucz** lub **Odłącz ChatGPT** |
-| Konto i wszystkie dane w Firebase | **Ustawienia → Konto Google → Usuń konto i dane z chmury**. Dziecko może usunąć konto po odłączeniu się wszystkich opiekunów; usuwa wtedy całą rodzinę. Bez dostępu do aplikacji: napisz do administratora (kontakt w [polityce prywatności](https://diabeatthis.app/privacy/#delete-account)) |
+| Konto i wszystkie dane w Firebase | Napisz na **kontakt@diabeatthis.app** z adresu konta. Gotową wiadomość otworzysz w **Ustawienia → Konto Google → Poproś o usunięcie konta**. Usuwamy w ciągu miesiąca. Przy koncie dziecka usuwamy całą rodzinę; prosi o to rodzic lub opiekun prawny. Szczegóły w [polityce prywatności](https://diabeatthis.app/privacy/#delete-account) |
 
 Przed usunięciem możesz zapisać kopię danych: **Ustawienia → Baza danych →
 Eksportuj do pliku** (format JSON). Plik eksportu i logi zawierają dane

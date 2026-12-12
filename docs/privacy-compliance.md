@@ -13,17 +13,27 @@ wymagania, i zawiera kroki, które trzeba wykonać poza kodem.
 | Wyraźna zgoda na dane o zdrowiu (art. 9 ust. 2 lit. a) | `lib/common/privacy/data_consent*.dart`. Zakres `cloud`: przed zatwierdzeniem opiekuna, włączeniem synchronizacji rodzinnej i utworzeniem prywatnej kopii. Zakres `ai`: przy pierwszym żądaniu AI z danymi posiłku, dnia lub zdjęcia (`ConsentGatedAiService` w `aiServiceProvider`) |
 | Rozliczalność zgody (art. 7 ust. 1) | Zapis wersji tekstu i czasu udzielenia na urządzeniu; widoczny w Ustawienia → Twoje dane. Zmiana treści zgody: podnieś `currentDataConsentVersion` |
 | Cofnięcie zgody (art. 7 ust. 3) | Ustawienia → Twoje dane: przełącznik AI, „Cofnij zgodę” dla chmury |
-| Prawo do usunięcia (art. 17) | Ustawienia → Konto Google → Usuń konto i dane z chmury; callable `deleteAccountV1` (`backend/family/common/account_deletion.cjs`) |
+| Prawo do usunięcia (art. 17) | Na prośbę na kontakt@diabeatthis.app; w aplikacji Ustawienia → Konto Google → Poproś o usunięcie konta otwiera gotowy e-mail z ID konta. Administrator wykonuje `backend/family/tools/delete_account.cjs` |
 | Prawo do przenoszenia (art. 20) | Ustawienia → Baza danych → Eksportuj do pliku (JSON) |
 | Minimalizacja | Glukoza i insulina nie trafiają do Firebase; token Nightscout zostaje na telefonie; eksport do AI bez identyfikatorów Nightscout i danych konta |
 
-### Zasady usuwania konta
+### Obsługa prośby o usunięcie konta
 
-- **Opiekun:** odłącza się od rodziny (jak `disconnectFamilyMemberV2`), potem usuwane
-  są jego dokumenty i konto Firebase Auth. Dane dziecka zostają.
-- **Dziecko:** dozwolone dopiero, gdy nie ma opiekunów zarządzających (dziecko nie
-  może usunąć rodzica). Usuwana jest cała rodzina `families/{id}` z podkolekcjami,
-  zaproszenia i członkostwa.
+1. Sprawdź, czy prośba przyszła z adresu konta (albo zweryfikuj nadawcę). O dane
+   dziecka prosi rodzic lub opiekun prawny.
+2. W `backend/family`, z uprawnieniami administratora projektu
+   (`gcloud auth application-default login`), uruchom podgląd:
+   `node tools/delete_account.cjs PROJECT_ID EMAIL`.
+3. Wykonaj: dodaj `--apply`. Dla konta dziecka z podłączonymi opiekunami dodaj też
+   `--delete-family-with-caregivers` (usuwa całą rodzinę i członkostwa opiekunów).
+4. Odpowiedz z potwierdzeniem. Termin: bez zbędnej zwłoki, najpóźniej miesiąc.
+
+Co usuwa skrypt:
+
+- **Opiekun:** odłącza się od rodziny (jak `disconnectFamilyMemberV2`), potem
+  usuwane są jego dokumenty i konto Firebase Auth. Dane dziecka zostają.
+- **Dziecko:** cała rodzina `families/{id}` z podkolekcjami, zaproszenia,
+  członkostwa i sloty powiadomień pozostałych członków dla tej rodziny.
 - Zawsze: `users/{uid}`, `soloMirrors/{uid}`, sygnały, preferencje, sloty
   powiadomień, zgłoszenia dołączenia z profilem Google, konto Auth.
 - Nie są usuwane: dane lokalne, Nightscout, wiadomości opiekuna w czacie rodzinnym
@@ -34,12 +44,8 @@ wymagania, i zawiera kroki, które trzeba wykonać poza kodem.
 
 ### Wdrożenie
 
-1. Funkcja usuwania konta: w `backend/family` uruchom
-   `firebase deploy --only functions:deleteAccountV1`. Bez tego przycisk w
-   aplikacji zwróci błąd.
-2. Strona: w `hosting/` uruchom `firebase deploy --only hosting`.
-3. Adres kontaktowy w polityce: zamień prywatny adres na dedykowany (np.
-   `privacy@diabeatthis.app`) w obu wersjach językowych.
+1. Strona: w `hosting/` uruchom `firebase deploy --only hosting`.
+2. Skrzynka kontakt@diabeatthis.app musi działać i być sprawdzana.
 
 ### Konsola Firebase / Google Cloud
 
@@ -61,7 +67,8 @@ wymagania, i zawiera kroki, które trzeba wykonać poza kodem.
 - Zbieranie danych: tak. Udostępnianie stronom trzecim: nie (Google działa jako
   usługodawca; wysyłka do OpenAI następuje na żądanie użytkownika jego kluczem).
 - Szyfrowanie w transmisji: tak. Możliwość usunięcia danych: tak.
-- URL usuwania konta: `https://diabeatthis.app/privacy/#delete-account`.
+- URL usuwania konta: `https://diabeatthis.app/privacy/#delete-account`
+  (prośba e-mailem; w aplikacji przycisk „Poproś o usunięcie konta”).
 
 | Typ danych | Zbierane | Cel | Opcjonalne |
 |---|---|---|---|
@@ -83,7 +90,10 @@ insulinie — to samo zastrzeżenie jest w README i opisie sklepu.
 
 - Etykiety prywatności: te same kategorie co w Data safety (Health, Contact Info,
   User ID, Photos, Other User Content, Device ID), „nie służą do śledzenia”.
-- Wymóg usuwania konta w aplikacji (wytyczna 5.1.1(v)) jest spełniony.
+- Wytyczna 5.1.1(v) wymaga możliwości zainicjowania usunięcia konta w aplikacji.
+  Przycisk „Poproś o usunięcie konta” to inicjuje, ale Apple woli pełne usunięcie
+  bez kontaktu z obsługą — przy odrzuceniu w recenzji trzeba wrócić do usuwania
+  w aplikacji (logika jest w `account_deletion.cjs`).
 
 ## Poza RODO: wyrób medyczny
 

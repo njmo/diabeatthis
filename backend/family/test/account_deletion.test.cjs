@@ -50,12 +50,22 @@ test('caregiver deletion leaves the family and erases only their own data', asyn
   assert.deepEqual(store.values.get(`families/${familyId}`).managerUids, []);
 });
 
-test('child cannot delete the account while a caregiver is linked', async () => {
+test('child deletion with linked caregivers needs an explicit guardian request', async () => {
   const {store, family, deletion, deletedUsers} = fixture();
   await pair(family, 'child', 'parent');
   await assert.rejects(deletion.deleteAccount('child', {}), {code: 'failed-precondition'});
   assert.deepEqual(deletedUsers, []);
   assert.ok(store.values.has('users/child/family/current'));
+
+  const familyId = store.values.get('users/child/family/current').familyId;
+  store.values.set('familyPushDevices/parent/slots/a', {familyId});
+  store.values.set('familyPushDevices/parent/slots/b', {familyId: 'other'});
+  await deletion.deleteAccount('child', {deleteFamilyWithCaregivers: true});
+  assert.deepEqual(deletedUsers, ['child']);
+  assert.ok(!keys(store).some(key => key.startsWith(`families/${familyId}`)));
+  assert.equal(store.values.has('users/parent/family/current'), false);
+  assert.equal(store.values.has('familyPushDevices/parent/slots/a'), false);
+  assert.ok(store.values.has('familyPushDevices/parent/slots/b'));
 });
 
 test('child deletion after caregivers leave removes the whole family', async () => {
