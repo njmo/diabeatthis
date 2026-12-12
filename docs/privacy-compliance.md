@@ -1,0 +1,93 @@
+# Prywatność i RODO — zgodność i lista kroków
+
+Opis dla użytkowników jest w [wiki: Prywatność i dane](wiki/Privacy.md), a formalna
+polityka w [`hosting/public/privacy`](../hosting/public/privacy/index.html)
+(https://diabeatthis.app/privacy/). Ten dokument opisuje, jak aplikacja realizuje
+wymagania, i zawiera kroki, które trzeba wykonać poza kodem.
+
+## Co jest w kodzie
+
+| Wymaganie | Realizacja |
+|---|---|
+| Informacja o przetwarzaniu (art. 13) | Arkusz „Jak przechowujemy Twoje dane” w pierwszym kroku konfiguracji i w Ustawieniach (`lib/common/privacy/privacy_info_sheet.dart`), link do polityki na stronie |
+| Wyraźna zgoda na dane o zdrowiu (art. 9 ust. 2 lit. a) | `lib/common/privacy/data_consent*.dart`. Zakres `cloud`: przed zatwierdzeniem opiekuna, włączeniem synchronizacji rodzinnej i utworzeniem prywatnej kopii. Zakres `ai`: przy pierwszym żądaniu AI z danymi posiłku, dnia lub zdjęcia (`ConsentGatedAiService` w `aiServiceProvider`) |
+| Rozliczalność zgody (art. 7 ust. 1) | Zapis wersji tekstu i czasu udzielenia na urządzeniu; widoczny w Ustawienia → Twoje dane. Zmiana treści zgody: podnieś `currentDataConsentVersion` |
+| Cofnięcie zgody (art. 7 ust. 3) | Ustawienia → Twoje dane: przełącznik AI, „Cofnij zgodę” dla chmury |
+| Prawo do usunięcia (art. 17) | Ustawienia → Konto Google → Usuń konto i dane z chmury; callable `deleteAccountV1` (`backend/family/common/account_deletion.cjs`) |
+| Prawo do przenoszenia (art. 20) | Ustawienia → Baza danych → Eksportuj do pliku (JSON) |
+| Minimalizacja | Glukoza i insulina nie trafiają do Firebase; token Nightscout zostaje na telefonie; eksport do AI bez identyfikatorów Nightscout i danych konta |
+
+### Zasady usuwania konta
+
+- **Opiekun:** odłącza się od rodziny (jak `disconnectFamilyMemberV2`), potem usuwane
+  są jego dokumenty i konto Firebase Auth. Dane dziecka zostają.
+- **Dziecko:** dozwolone dopiero, gdy nie ma opiekunów zarządzających (dziecko nie
+  może usunąć rodzica). Usuwana jest cała rodzina `families/{id}` z podkolekcjami,
+  zaproszenia i członkostwa.
+- Zawsze: `users/{uid}`, `soloMirrors/{uid}`, sygnały, preferencje, sloty
+  powiadomień, zgłoszenia dołączenia z profilem Google, konto Auth.
+- Nie są usuwane: dane lokalne, Nightscout, wiadomości opiekuna w czacie rodzinnym
+  (wygasają według retencji), dane już wyświetlone na innych telefonach,
+  zahaszowane liczniki limitów.
+
+## Do zrobienia poza kodem
+
+### Wdrożenie
+
+1. Funkcja usuwania konta: w `backend/family` uruchom
+   `firebase deploy --only functions:deleteAccountV1`. Bez tego przycisk w
+   aplikacji zwróci błąd.
+2. Strona: w `hosting/` uruchom `firebase deploy --only hosting`.
+3. Adres kontaktowy w polityce: zamień prywatny adres na dedykowany (np.
+   `privacy@diabeatthis.app`) w obu wersjach językowych.
+
+### Konsola Firebase / Google Cloud
+
+- [ ] Sprawdź lokalizację Firestore (Project settings → General → Default GCP
+  resource location). Jeśli jest poza UE, dopisz to w sekcji „Odbiorcy” polityki.
+- [ ] Zaakceptuj warunki przetwarzania danych: Google Cloud console → IAM & Admin
+  → Settings → Data processing terms (Cloud Data Processing Addendum).
+- [ ] Firebase AI Logic używa Gemini Developer API (`FirebaseAI.googleAI()`). Na
+  bezpłatnym poziomie Google może używać treści do ulepszania usług — przy danych
+  o zdrowiu wymagany jest plan płatny (Blaze, paid tier). Alternatywa: Vertex AI
+  Gemini API w regionie UE (`FirebaseAI.vertexAI(location: 'europe-west1')`).
+- [ ] Firebase Analytics i Crashlytics nie są używane — nie włączaj ich bez
+  aktualizacji polityki i formularza Data safety.
+
+### Google Play Console
+
+**Data safety**
+
+- Zbieranie danych: tak. Udostępnianie stronom trzecim: nie (Google działa jako
+  usługodawca; wysyłka do OpenAI następuje na żądanie użytkownika jego kluczem).
+- Szyfrowanie w transmisji: tak. Możliwość usunięcia danych: tak.
+- URL usuwania konta: `https://diabeatthis.app/privacy/#delete-account`.
+
+| Typ danych | Zbierane | Cel | Opcjonalne |
+|---|---|---|---|
+| Imię i nazwisko, adres e-mail, identyfikator użytkownika | tak | Zarządzanie kontem, działanie aplikacji | tak (logowanie) |
+| Informacje o zdrowiu (posiłki, notatki o stresie) | tak | Działanie aplikacji | tak (rodzina, kopia, AI) |
+| Informacje o aktywności fizycznej | tak | Działanie aplikacji | tak |
+| Wiadomości w aplikacji (czat rodzinny) | tak | Działanie aplikacji | tak |
+| Zdjęcia (etykiety, jedzenie — do AI) | tak, przetwarzane efemerycznie | Działanie aplikacji | tak |
+| Identyfikatory urządzenia (token FCM, App Check) | tak | Działanie aplikacji, ochrona przed nadużyciami | nie przy logowaniu |
+
+Glukoza i insulina z Nightscout/AAPS zostają na telefonie, ale trafiają do AI przy
+analizie dnia — to mieści się w „Informacjach o zdrowiu”.
+
+**Deklaracja aplikacji zdrowotnych:** zaznacz zarządzanie chorobą/stanem zdrowia
+(cukrzyca). Aplikacja nie jest wyrobem medycznym i nie podejmuje decyzji o
+insulinie — to samo zastrzeżenie jest w README i opisie sklepu.
+
+### App Store Connect
+
+- Etykiety prywatności: te same kategorie co w Data safety (Health, Contact Info,
+  User ID, Photos, Other User Content, Device ID), „nie służą do śledzenia”.
+- Wymóg usuwania konta w aplikacji (wytyczna 5.1.1(v)) jest spełniony.
+
+## Poza RODO: wyrób medyczny
+
+Oprogramowanie wspierające decyzje terapeutyczne w cukrzycy może podlegać
+rozporządzeniu MDR 2017/745 (reguła 11). Doradca posiłku z odpowiedziami typu
+„insulina i czekaj” jest blisko tej granicy. Przed szerszą dystrybucją warto
+skonsultować klasyfikację z prawnikiem.

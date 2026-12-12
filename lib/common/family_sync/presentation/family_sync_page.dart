@@ -15,6 +15,8 @@ import '../../app_mode/application_device_mode.dart';
 import '../../auth/google_authentication_providers.dart';
 import '../../family/family_providers.dart';
 import '../../l10n/language.dart';
+import '../../privacy/data_consent.dart';
+import '../../privacy/data_consent_dialog.dart';
 import '../enable_initial_family_sharing.dart';
 import '../family_mirror_integration.dart';
 import '../remote_database_provider.dart';
@@ -782,6 +784,13 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
                                       .asData
                                       ?.value !=
                                   ApplicationDeviceMode.patient) {
+                            return;
+                          }
+                          if (value &&
+                              !await ensureDataConsent(
+                                context,
+                                DataConsentScope.cloud,
+                              )) {
                             return;
                           }
                           final db = ref.read(databaseProvider);

@@ -15,6 +15,8 @@ import '../../../../common/l10n/language.dart';
 import '../../../../common/l10n/application_language.dart';
 import '../../../../common/location/residence_country_provider.dart';
 import '../../../../common/location/residence_country_settings_controller.dart';
+import '../../../../common/privacy/data_consent.dart';
+import '../../../../common/privacy/data_consent_dialog.dart';
 import '../../../../common/theme/application_theme_mode_controller.dart';
 import '../../../../common/meal_advisor/meal_decision_preferences.dart';
 import '../../../../common/meal_advisor/meal_decision_preferences_provider.dart';
@@ -457,6 +459,14 @@ class InitialConfigurationPage extends ConsumerWidget {
           },
           onSavePatient: (value) async {
             if (!await mayFinish(value)) return false;
+            if (value.shareData &&
+                (!context.mounted ||
+                    !await ensureDataConsent(
+                      context,
+                      DataConsentScope.cloud,
+                    ))) {
+              return false;
+            }
             final controller = ref.read(
               initialConfigurationControllerProvider.notifier,
             );

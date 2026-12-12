@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../l10n/language.dart';
+import '../../privacy/data_consent.dart';
+import '../../privacy/data_consent_dialog.dart';
 import '../../setup/domain/setup_feature.dart';
 import '../../widgets/scroll_to_widget_after_layout.dart';
 import '../family_pairing_invitation.dart';
@@ -339,9 +341,15 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
               key: approvalAnchor,
               request: pending,
               busy: busy,
-              onDecide: (approve) => run(
-                () => widget.repository.decide(pending.id, approve: approve),
-              ),
+              onDecide: (approve) async {
+                if (approve &&
+                    !await ensureDataConsent(context, DataConsentScope.cloud)) {
+                  return;
+                }
+                await run(
+                  () => widget.repository.decide(pending.id, approve: approve),
+                );
+              },
             ),
           const SizedBox(height: 16),
           Text(

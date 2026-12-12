@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "ios"],
+  "pl-PL": "Nowy ekran „Jak przechowujemy Twoje dane” w konfiguracji i Ustawieniach. Przed wysłaniem danych o zdrowiu do chmury lub AI aplikacja prosi o zgodę, którą można cofnąć w Ustawieniach. Konto i dane z chmury usuniesz w Ustawienia → Konto Google.",
+  "en-US": "New \"How we store your data\" screen in setup and Settings. The app now asks for consent before sending health data to the cloud or AI, and you can withdraw it in Settings. Delete your account and cloud data in Settings → Google account."
+}

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../../common/ai/consent_gated_ai_service.dart';
 import '../../../../common/l10n/language.dart';
 import '../../../../core/llm/llm_output_limit_exception.dart';
 import '../../../../core/llm/local_llm_client.dart';
@@ -12,6 +13,7 @@ class MealPhotoReviewError extends StatelessWidget {
   final Object error;
   @override
   Widget build(BuildContext context) => Text(switch (error) {
+    AiConsentRequiredException() => context.lang.dataConsentAiRequired,
     LlmOutputLimitException() => context.lang.mealPhotoResponseIncomplete,
     FormatException() => context.lang.mealPhotoResponseInvalid,
     TimeoutException() => context.lang.mealPhotoRequestTimeout,

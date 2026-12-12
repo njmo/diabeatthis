@@ -7,6 +7,7 @@ import '../../../../common/auth/widgets/google_account_settings_row.dart';
 import '../../../../common/auth/widgets/google_brand_mark.dart';
 import '../../../../common/auth/widgets/google_sign_in_button.dart';
 import '../../../../common/l10n/language.dart';
+import '../../../../common/privacy/delete_account_button.dart';
 import '../../../../common/widgets/settings_section_card.dart';
 import '../../../../common/widgets/settings_section_leading.dart';
 
@@ -61,6 +62,7 @@ class GoogleAccountSettingsSection extends HookConsumerWidget {
           Text(context.lang.setupGoogleUnavailablePlatform),
         if (failed.value || account.hasError)
           Text(context.lang.setupGoogleSignInFailed),
+        if (signedIn != null && !working) const DeleteAccountButton(),
       ],
     );
   }

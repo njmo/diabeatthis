@@ -111,6 +111,21 @@ identyfikatorów Nightscout. Zawierają jednak dane zdrowotne: przebieg glukozy,
 insulinę, posiłki i aktywność z analizowanego okresu. Jeśli nie chcesz ich
 wysyłać, nie używaj analizy AI. Pozostałe funkcje działają bez niej.
 
+## Zgody
+
+Zanim dane o zdrowiu trafią do chmury lub do AI, aplikacja prosi o wyraźną zgodę:
+
+- **Chmura** — przed pierwszym włączeniem udostępniania rodzinie, zatwierdzeniem
+  opiekuna albo utworzeniem prywatnej kopii.
+- **AI** — przed pierwszym użyciem analizy posiłku, analizy dnia lub rozpoznawania
+  zdjęć. Podpowiedzi ikon składników i test połączenia nie wymagają zgody, bo nie
+  wysyłają danych o zdrowiu.
+
+W **Ustawienia → Twoje dane** widać, kiedy udzielono zgody, i można ją cofnąć.
+Bez zgody na AI te funkcje nic nie wysyłają. Cofnięcie zgody na chmurę blokuje
+ponowne włączenie udostępniania i kopii. Dane już zapisane usuwasz, wyłączając
+udostępnianie, usuwając kopię albo konto.
+
 ## Jak usunąć dane
 
 | Co | Jak |
@@ -122,7 +137,7 @@ wysyłać, nie używaj analizy AI. Pozostałe funkcje działają bez niej.
 | Historia czatu | **Czat → Wyczyść moją historię** albo krótszy okres wygasania |
 | Dostęp opiekuna | Odłącz konto w ustawieniach rodziny. Opiekun traci dostęp, ale dane już wyświetlone na jego telefonie zostają na tym telefonie |
 | Klucz AI | **Ustawienia AI → Usuń zapisany klucz** lub **Odłącz ChatGPT** |
-| Konto i wszystkie dane w Firebase | Napisz do administratora (kontakt w [polityce prywatności](https://diabeatthis.app/privacy/)) z adresu konta używanego w aplikacji |
+| Konto i wszystkie dane w Firebase | **Ustawienia → Konto Google → Usuń konto i dane z chmury**. Dziecko może usunąć konto po odłączeniu się wszystkich opiekunów; usuwa wtedy całą rodzinę. Bez dostępu do aplikacji: napisz do administratora (kontakt w [polityce prywatności](https://diabeatthis.app/privacy/#delete-account)) |
 
 Przed usunięciem możesz zapisać kopię danych: **Ustawienia → Baza danych →
 Eksportuj do pliku** (format JSON). Plik eksportu i logi zawierają dane

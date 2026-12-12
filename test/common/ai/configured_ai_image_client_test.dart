@@ -20,6 +20,7 @@ import 'helpers/fixed_ai_image_settings.dart';
 import 'helpers/recording_ai_client_factory.dart';
 import 'helpers/recording_ai_credential_store.dart';
 import 'helpers/recording_ai_image_client.dart';
+import '../../helpers/granted_data_consents.dart';
 
 void main() {
   test(
@@ -179,6 +180,7 @@ void main() {
     );
     final container = ProviderContainer(
       overrides: [
+        grantedDataConsentsOverride,
         aiSettingsControllerProvider.overrideWith(
           () => FixedAiImageSettings(
             const AiConfiguration(provider: AiProviderKind.chatGpt),
@@ -209,6 +211,7 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          grantedDataConsentsOverride,
           aiSettingsControllerProvider.overrideWith(
             () => FixedAiImageSettings(
               const AiConfiguration(provider: AiProviderKind.openAi),
@@ -245,6 +248,7 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          grantedDataConsentsOverride,
           aiSettingsControllerProvider.overrideWith(
             () => FixedAiImageSettings(
               const AiConfiguration(
