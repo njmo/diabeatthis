@@ -51,7 +51,9 @@ class DataConsentSettings extends ConsumerWidget {
       final record = ref.watch(dataConsentProvider(scope)).asData?.value;
       final given = record != null && record.isCurrent;
       final texts = consentTexts(lang, scope);
-      return ListTile(
+      // Same switch rows as the rest of Settings: turning one on asks for the
+      // consent, turning it off asks to confirm the withdrawal.
+      return SwitchListTile.adaptive(
         key: ValueKey('data-consent-row-${scope.name}'),
         contentPadding: EdgeInsets.zero,
         title: Text(texts.label),
@@ -64,20 +66,12 @@ class DataConsentSettings extends ConsumerWidget {
                 )
               : lang.consentNotGiven,
         ),
-        trailing: given
-            ? TextButton(
-                key: ValueKey('data-consent-revoke-${scope.name}'),
-                onPressed: () => revoke(scope),
-                child: Text(lang.dataConsentRevoke),
-              )
-            : TextButton(
-                key: ValueKey('data-consent-grant-${scope.name}'),
-                onPressed: () async {
-                  await ensureDataConsent(context, scope, store: store);
-                  ref.invalidate(dataConsentProvider(scope));
-                },
-                child: Text(lang.dataConsentGrant),
-              ),
+        value: given,
+        onChanged: (on) async {
+          if (!on) return revoke(scope);
+          await ensureDataConsent(context, scope, store: store);
+          ref.invalidate(dataConsentProvider(scope));
+        },
       );
     }
 

@@ -133,7 +133,7 @@ wysyłane.
   marka). Bez tej zgody ikony nie są dobierane automatycznie.
 
 W **Ustawienia → Twoje dane** (zaraz pod kontem Google) widać każdą zgodę z datą
-i można ją cofnąć lub wyrazić. Bez zgody na rodzinę nowe dane nie są wysyłane do
+i przełącznik, którym ją wyrazisz albo cofniesz. Bez zgody na rodzinę nowe dane nie są wysyłane do
 rodziny — czekają na telefonie. Dane już zapisane w chmurze usuwasz, usuwając
 kopię albo prosząc o usunięcie konta.
 
