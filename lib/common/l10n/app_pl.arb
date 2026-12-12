@@ -5287,5 +5287,9 @@
   "deleteAccountEmailFailed": "Nie udało się otworzyć poczty. Napisz na {address} z adresu tego konta.",
   "@deleteAccountEmailFailed": {"placeholders": {"address": {"type": "String"}}},
   "medicalDeviceNoticeTitle": "To nie jest wyrób medyczny",
-  "medicalDeviceNoticeBody": "DiaBeatThis pomaga organizować posiłki, aktywność i przeglądać dane. Nie jest wyrobem medycznym, nie oblicza dawek insuliny i nie podejmuje decyzji o leczeniu. Nie zastępuje glukometru, CGM, AAPS ani porady lekarza. Decyzje o terapii należą do Ciebie, opiekuna i zespołu medycznego."
+  "medicalDeviceNoticeBody": "DiaBeatThis pomaga organizować posiłki, aktywność i przeglądać dane. Nie jest wyrobem medycznym, nie oblicza dawek insuliny i nie podejmuje decyzji o leczeniu. Nie zastępuje glukometru, CGM, AAPS ani porady lekarza. Decyzje o terapii należą do Ciebie, opiekuna i zespołu medycznego.",
+  "familySharingEnabledTitle": "Udostępnianie rodzinie włączone",
+  "familySharingEnabledShared": "Zatwierdzeni członkowie rodziny widzą teraz Twoje posiłki, aktywności, składniki, plany i notatki. Dane są zapisywane w Firebase (Google).",
+  "familySharingEnabledNotShared": "Glukoza i insulina nie trafiają do Firebase. Opiekun widzi je tylko wtedy, gdy sam ma dostęp do Twojego Nightscout.",
+  "familySharingEnabledTurnOff": "Udostępnianie wyłączysz tym przełącznikiem, a zgodę cofniesz w Ustawienia → Twoje dane."
 }

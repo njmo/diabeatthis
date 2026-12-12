@@ -17,6 +17,7 @@ import '../../family/family_providers.dart';
 import '../../l10n/language.dart';
 import '../../privacy/data_consent.dart';
 import '../../privacy/data_consent_dialog.dart';
+import '../../privacy/family_sharing_enabled_dialog.dart';
 import '../enable_initial_family_sharing.dart';
 import '../family_mirror_integration.dart';
 import '../remote_database_provider.dart';
@@ -869,6 +870,9 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
                               enabled = value;
                               if (!value) conflictState = null;
                             });
+                          }
+                          if (mounted && value) {
+                            unawaited(FamilySharingEnabledDialog.show(context));
                           }
                           if (mounted && (value || typedTransport)) {
                             unawaited(

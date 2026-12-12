@@ -4795,5 +4795,9 @@
   "deleteAccountEmailFailed": "Could not open email. Write to {address} from this account's address.",
   "@deleteAccountEmailFailed": {"placeholders": {"address": {"type": "String"}}},
   "medicalDeviceNoticeTitle": "This is not a medical device",
-  "medicalDeviceNoticeBody": "DiaBeatThis helps organize meals and activity and review data. It is not a medical device, does not calculate insulin doses and makes no treatment decisions. It does not replace a glucose meter, CGM, AAPS or medical advice. Therapy decisions belong to you, your caregiver and your care team."
+  "medicalDeviceNoticeBody": "DiaBeatThis helps organize meals and activity and review data. It is not a medical device, does not calculate insulin doses and makes no treatment decisions. It does not replace a glucose meter, CGM, AAPS or medical advice. Therapy decisions belong to you, your caregiver and your care team.",
+  "familySharingEnabledTitle": "Family sharing is on",
+  "familySharingEnabledShared": "Approved family members can now see your meals, activities, ingredients, plans and notes. The data is stored in Firebase (Google).",
+  "familySharingEnabledNotShared": "Glucose and insulin are not sent to Firebase. A caregiver sees them only with their own access to your Nightscout.",
+  "familySharingEnabledTurnOff": "Turn sharing off with this switch, and withdraw consent in Settings → Your data."
 }
