@@ -48,7 +48,7 @@ void main() {
       await expectLater(
         service.recordOccurrenceHistory(
           occurrence.id,
-          saveActivity: () async => throw StateError('Could not save'),
+          saveActivity: (_) async => throw StateError('Could not save'),
         ),
         throwsStateError,
       );

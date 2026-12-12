@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../common/l10n/language.dart';
+import '../../../ingredients/data/drafts/ingredient_draft.dart';
 import '../../../ingredients/data/providers/ingredient_photo_scan_capture_provider.dart';
 import '../../../ingredients/data/providers/ingredient_provider.dart';
 import '../../../ingredients/presentation/controllers/ingredient_photo_scan_controller.dart';
@@ -26,9 +27,17 @@ class AddMealIngredientActions extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final isSearch = stage == AddMealIngredientStage.ingredientSearch;
-    final isPortionSearch =
-        stage == AddMealIngredientStage.definedPortionsSearch ||
-        stage == AddMealIngredientStage.portionAddNewSearch;
+    final canChooseGrams = switch (stage) {
+      AddMealIngredientStage.definedPortionsSearch => true,
+      AddMealIngredientStage.portionAddNewSearch => ref.watch(
+        mealIngredientsDraftProvider.select((draft) {
+          final ingredient = draft.ingredient;
+          return ingredient.getIngredientIdOrNull() == null &&
+              (ingredient.barcode?.trim().isNotEmpty ?? false);
+        }),
+      ),
+      _ => false,
+    };
     final isPhotoScan = stage == AddMealIngredientStage.ingredientPhotoScan;
     final scanState = ref.watch(ingredientPhotoScanControllerProvider);
     final photos = ref.watch(ingredientPhotoScanCaptureControllerProvider);
@@ -67,7 +76,7 @@ class AddMealIngredientActions extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
         ],
-        if (isPortionSearch && allowGramAmounts) ...[
+        if (allowGramAmounts && canChooseGrams) ...[
           const Divider(),
           Text(
             lang.ingredientWithoutPortion,
