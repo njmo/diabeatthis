@@ -1,0 +1,141 @@
+# Prywatność i dane
+
+Ta strona opisuje, jakie dane przetwarza DiaBeatThis, gdzie są zapisywane, kto
+ma do nich dostęp i jak je usunąć. Formalna polityka prywatności jest na
+[diabeatthis.pl/privacy](https://diabeatthis.pl/privacy/).
+
+## W skrócie
+
+- Dane o glukozie, insulinie, posiłkach i aktywności dotyczą zdrowia. Traktujemy
+  je jako dane wrażliwe.
+- **Bez logowania i bez funkcji AI dane zostają na telefonie.** Aplikacja
+  pobiera je z Twojego Nightscout albo z AAPS na tym samym telefonie.
+- Do chmury (Firebase, Google) trafiają tylko dane funkcji, które sam włączasz:
+  rodziny, prywatnej kopii w chmurze i ustawień konta.
+- Funkcje AI wysyłają dane wybranemu dostawcy tylko wtedy, gdy klikniesz daną
+  akcję.
+- Nie ma reklam, analityki, śledzenia ani sprzedaży danych. Aplikacja nie
+  zawiera Firebase Analytics ani Crashlytics.
+
+## Dane na telefonie
+
+Lokalna baza aplikacji (SQLite) zawiera:
+
+| Rodzaj danych | Skąd pochodzą |
+|---|---|
+| Odczyty glukozy, status pompy i urządzeń | Nightscout, AAPS lub xDrip |
+| Bolusy, wpisy kalkulatora, węglowodany i eCarbs, cele tymczasowe | Nightscout lub AAPS |
+| Posiłki, składniki, porcje, szablony posiłków | Wpisujesz sam |
+| Aktywności, harmonogramy, dosładzanie | Wpisujesz sam |
+| Zdarzenia stresu z notatkami | Wpisujesz sam |
+| Zaakceptowane wyniki analiz AI | Zapisane po Twojej akceptacji |
+
+Na telefonie są też ustawienia, adres i token Nightscout, zdjęcie profilowe
+wybrane w aplikacji oraz plik logów. Klucz API dostawcy AI jest w zaszyfrowanym
+magazynie systemu (Android Keystore / iOS Keychain).
+
+Aplikacja może też zapisywać dane w Twoim Nightscout: cele tymczasowe i wpisy
+dosładzania, jeśli włączysz te opcje. Dane w Nightscout podlegają ustawieniom
+Twojej instancji.
+
+Uprawnienie „Aktywność fizyczna” jest potrzebne Androidowi do działania usługi
+w tle. Aplikacja nie liczy kroków i nie odczytuje danych z Google Fit ani Health
+Connect.
+
+### Kopia zapasowa Androida
+
+Jeśli w telefonie jest włączona kopia zapasowa Google, Android może dołączyć do
+niej lokalną bazę i ustawienia aplikacji. Ta kopia trafia na Twoje konto Google,
+a nie do autora aplikacji. Klucze z zaszyfrowanego magazynu i lokalna baza czatu
+są z niej wyłączone. Kopią zarządzasz w ustawieniach systemu.
+
+## Dane w chmurze (Firebase)
+
+Firebase to usługa Google. Funkcje serwerowe działają w regionie `europe-west1`
+(Belgia). Dane w chmurze pojawiają się dopiero po zalogowaniu kontem Google.
+
+### Konto
+
+Przy logowaniu Google aplikacja otrzymuje identyfikator konta, adres e-mail,
+nazwę i zdjęcie profilu. Służą one do logowania, parowania rodziny i kontroli
+dostępu. Aplikacja nie prosi o dostęp do kontaktów, Gmaila ani Dysku.
+
+Na koncie zapisywane są:
+
+- język, motyw i kraj (kraj wynika z ustawień telefonu, można go usunąć),
+- ustawienia synchronizacji: adres Nightscout i wybrane źródła danych.
+  Token Nightscout nie jest wysyłany do chmury.
+
+### Funkcje rodzinne
+
+Po sparowaniu dziecka z opiekunem telefon dziecka udostępnia rodzinie:
+
+- posiłki, ich składniki, przebieg i historię,
+- katalog składników, porcje i szablony posiłków,
+- aktywności, harmonogramy i ich historię,
+- listę szybkich produktów do dosładzania,
+- wyniki doradcy posiłku,
+- zdarzenia stresu z notatkami, wyłącznie po osobnej zgodzie dziecka.
+
+W chmurze są też dane działania rodziny: członkostwo, zaproszenia, plany od
+opiekuna, prośby o decyzję i dosładzanie, wiadomości czatu oraz tokeny
+powiadomień urządzeń.
+
+**Glukoza i insulina nie są wysyłane do Firebase.** Opiekun widzi je
+bezpośrednio z Nightscout, po wpisaniu adresu i tokenu na własnym telefonie.
+
+Dostęp do danych rodziny mają tylko zatwierdzeni członkowie. Pilnują tego
+reguły bezpieczeństwa Firestore po stronie serwera. Samo zaproszenie nie
+udostępnia historii.
+
+Wiadomości czatu wygasają po okresie ustawionym dla rodziny: 1 dzień, 7 dni
+(domyślnie), 30 dni albo bez wygasania.
+
+### Prywatna kopia w chmurze
+
+Opcjonalna kopia historii dostępna tylko dla Twojego konta. Obejmuje te same
+rodzaje danych co udostępnianie rodzinie. Powstaje tylko na Twoje polecenie.
+
+## Usługi zewnętrzne
+
+| Usługa | Kiedy | Co otrzymuje |
+|---|---|---|
+| Google Firebase | Po zalogowaniu | Dane opisane w sekcji o chmurze |
+| Google Gemini (przez Firebase AI) | Gdy uruchomisz funkcję AI z tym dostawcą | Zdjęcie etykiety lub jedzenia, dane posiłku albo dnia do analizy |
+| OpenAI / ChatGPT | Gdy wybierzesz tego dostawcę i uruchomisz funkcję AI | Jak wyżej. Łączysz się własnym kluczem API lub kontem ChatGPT |
+| Open Food Facts | Gdy zeskanujesz kod kreskowy | Sam numer kodu kreskowego |
+| Twój Nightscout | Zawsze, gdy jest skonfigurowany | Zapytania o dane i zapisy wybranych wpisów |
+
+Dane wysyłane do analizy AI nie zawierają imienia, adresu e-mail ani
+identyfikatorów Nightscout. Zawierają jednak dane zdrowotne: przebieg glukozy,
+insulinę, posiłki i aktywność z analizowanego okresu. Jeśli nie chcesz ich
+wysyłać, nie używaj analizy AI. Pozostałe funkcje działają bez niej.
+
+## Jak usunąć dane
+
+| Co | Jak |
+|---|---|
+| Historia posiłków, aktywności i analiz na telefonie | **Ustawienia → Baza danych → Wyczyść historię i posiłki**. Składniki, porcje i szablony zostają |
+| Pojedyncze wpisy | Usuń wpis w historii posiłków, aktywności lub dosładzania |
+| Wszystkie dane na telefonie | Wyczyść dane aplikacji w ustawieniach Androida albo odinstaluj aplikację |
+| Prywatna kopia w chmurze | **Prywatna kopia w chmurze → Usuń prywatną kopię** |
+| Historia czatu | **Czat → Wyczyść moją historię** albo krótszy okres wygasania |
+| Dostęp opiekuna | Odłącz konto w ustawieniach rodziny. Opiekun traci dostęp, ale dane już wyświetlone na jego telefonie zostają na tym telefonie |
+| Klucz AI | **Ustawienia AI → Usuń zapisany klucz** lub **Odłącz ChatGPT** |
+| Konto i wszystkie dane w Firebase | Napisz do administratora (kontakt w [polityce prywatności](https://diabeatthis.pl/privacy/)) z adresu konta używanego w aplikacji |
+
+Przed usunięciem możesz zapisać kopię danych: **Ustawienia → Baza danych →
+Eksportuj do pliku** (format JSON). Plik eksportu i logi zawierają dane
+zdrowotne. Udostępniaj je ostrożnie.
+
+## Dzieci
+
+Funkcje rodzinne są przeznaczone dla dziecka z cukrzycą i jego opiekunów.
+Rodzinę i telefon dziecka powinien skonfigurować rodzic lub opiekun prawny. Po
+pierwszej konfiguracji dziecko nie może samo odłączyć rodzica.
+
+## Kontakt
+
+Pytania o dane i prośby o ich usunięcie kieruj do administratora wskazanego w
+[polityce prywatności](https://diabeatthis.pl/privacy/). Nie wysyłaj w
+wiadomości tokenów, haseł ani historii leczenia.
