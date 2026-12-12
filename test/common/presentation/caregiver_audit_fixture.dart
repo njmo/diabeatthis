@@ -8,11 +8,16 @@ import 'package:http/testing.dart';
 import 'family_collection_fixtures.dart';
 
 class CaregiverAuditFixture {
-  CaregiverAuditFixture() {
+  CaregiverAuditFixture({
+    bool usesTypedRecords = false,
+    bool activityHistory = false,
+  }) {
     family =
         FamilyPlanningController(
             () => uid,
             FamilyPlanSubmissionStore(db),
+            usesTypedRecords: usesTypedRecords,
+            activityHistory: activityHistory,
           )
           ..uid = uid
           ..owner = 'child'

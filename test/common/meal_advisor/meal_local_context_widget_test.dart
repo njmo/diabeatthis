@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:diabeatthis/common/family_sync/family_plan_submission_store.dart';
 import 'package:diabeatthis/common/family_sync/family_planning_controller.dart';
 import 'package:diabeatthis/common/l10n/language.dart';
@@ -25,10 +27,19 @@ void main() {
         addTearDown(() => LanguageStrings.setSelectedLocale(null));
         final db = DatabaseImpl(NativeDatabase.memory());
         addTearDown(db.close);
+        final mirror = Completer<Map<String, dynamic>>();
         final family =
             FamilyPlanningController(
                 () => 'parent',
                 FamilyPlanSubmissionStore(db),
+                view: () => {'view': 'meal', 'mealId': 2, 'context': true},
+                readMirror: ({
+                  required account,
+                  required view,
+                  required after,
+                  required previousOwner,
+                  required previousSource,
+                }) => mirror.future,
               )
               ..uid = 'parent'
               ..owner = wrongChild ? 'child-b' : 'child-a'
@@ -111,8 +122,13 @@ void main() {
           expect(nightscout.deviceWindows, hasLength(1));
           expect(nightscout.treatmentWindows, hasLength(1));
           expect(find.text('102'), findsNothing);
-          family.source = 'source-b';
-          family.notifyListeners();
+          final refresh = family.refreshAndWait(mirrorOnly: true);
+          await tester.pump();
+          expect(family.complete, isTrue);
+          expect(find.widgetWithText(ListTile, 'Lunch'), findsOneWidget);
+
+          mirror.complete({'ownerUid': 'child-a', 'sourceId': 'source-b'});
+          await refresh;
           await tester.pumpAndSettle();
           expect(find.byType(CaregiverMealLocalContext), findsNothing);
         }

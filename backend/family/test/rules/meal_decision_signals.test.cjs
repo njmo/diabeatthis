@@ -3,6 +3,7 @@ const testAssert = require('node:assert/strict');
 const test=require('node:test');const fs=require('node:fs');
 const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
 const {doc,getDoc,setDoc,deleteDoc,runTransaction,serverTimestamp,getDocs,collection}=require('firebase/firestore');
+const {deleteField, Timestamp, updateDoc} = require('firebase/firestore');
 const {hash}=require('../../common/security.cjs');
 test('meal decision signals and push devices are account-scoped',async()=>{
   const env=await initializeTestEnvironment({projectId:`demo-decision-signals-${process.pid}`,firestore:{rules:fs.readFileSync('firestore.rules','utf8')}});
@@ -102,4 +103,73 @@ test('meal decision signals and push devices are account-scoped',async()=>{
     await assertFails(getDoc(doc(env.authenticatedContext('decision-parent',{email_verified:true,firebase:{sign_in_provider:'password'}}).firestore(),'familyMealDecisionSignals/decision-parent')));
     await assertFails(getDoc(doc(env.authenticatedContext('decision-stranger',claims).firestore(),'familyMealDecisionSignals/decision-stranger')));
   }finally{await env.cleanup();}
+});
+
+test('only the assigned caregiver can publish current meal decision presence', async () => {
+  const env = await initializeTestEnvironment({
+    projectId: `demo-decision-presence-${process.pid}`,
+    firestore: {rules: fs.readFileSync('firestore.rules', 'utf8')},
+  });
+  const familyId = 'presence-family';
+  const path = `families/${familyId}/requests/test-meal-presence`;
+  const epoch = hash(JSON.stringify(['', 0]));
+  const participants = {child: 'child', parent: 'managingCaregiver', other: 'managingCaregiver'};
+  const claims = {email_verified: true, firebase: {sign_in_provider: 'google.com'}};
+  const request = uid => doc(env.authenticatedContext(uid, claims).firestore(), path);
+  const presence = (uid, stage = 'context', present = true) => ({
+    uid, stage, present, updatedAt: serverTimestamp(),
+  });
+  try {
+    await env.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      await setDoc(doc(db, `families/${familyId}`), {
+        childUid: 'child', memberUids: Object.keys(participants), managerUids: ['parent', 'other'],
+      });
+      for (const [uid, role] of Object.entries(participants)) {
+        await setDoc(doc(db, `users/${uid}/family/current`), {familyId, role});
+        await setDoc(doc(db, `families/${familyId}/members/${uid}`), {role});
+        if (role === 'managingCaregiver') {
+          await setDoc(doc(db, `familyMealDecisionPreferences/${uid}`), {enabled: true});
+        }
+      }
+      await setDoc(doc(db, path), {
+        type: 'mealDecision', status: 'pending', details: {},
+        senderUid: 'child', senderEpoch: epoch, recipientUid: 'parent', recipientEpoch: epoch,
+        eligibleCaregiverKeys: [`parent:${epoch}`, `other:${epoch}`],
+        expiresAt: Timestamp.fromMillis(Date.now() + 120000),
+      });
+    });
+
+    const parent = request('parent');
+    const child = request('child');
+    const other = request('other');
+    await assertFails(updateDoc(parent, {decisionPresence: presence('parent')}));
+    await assertSucceeds(updateDoc(parent, {claimedByUid: 'parent', claimedByEpoch: epoch}));
+    await assertFails(updateDoc(child, {decisionPresence: presence('parent')}));
+    await assertFails(updateDoc(other, {decisionPresence: presence('parent')}));
+    await assertFails(updateDoc(parent, {decisionPresence: presence('other')}));
+    await assertFails(updateDoc(parent, {decisionPresence: presence('parent', 'invalid')}));
+    await assertFails(updateDoc(parent, {
+      decisionPresence: {...presence('parent'), updatedAt: Timestamp.fromMillis(Date.now() + 300000)},
+    }));
+    await assertFails(updateDoc(parent, {decisionPresence: presence('parent'), details: {changed: true}}));
+    await assertSucceeds(updateDoc(parent, {decisionPresence: presence('parent', 'decision')}));
+    const published = (await assertSucceeds(getDoc(child))).data().decisionPresence;
+    testAssert.equal(published.stage, 'decision');
+    testAssert.equal(published.present, true);
+    testAssert.ok(published.updatedAt instanceof Timestamp);
+    await assertSucceeds(updateDoc(parent, {decisionPresence: presence('parent', 'decision', false)}));
+    testAssert.equal((await getDoc(child)).data().decisionPresence.present, false);
+
+    await assertSucceeds(updateDoc(parent, {
+      claimedByUid: 'other', claimedByEpoch: epoch, handoverFromUid: 'parent',
+      decisionPresence: deleteField(),
+    }));
+    testAssert.equal((await getDoc(child)).data().decisionPresence, undefined);
+    await assertFails(updateDoc(parent, {decisionPresence: presence('parent')}));
+    await assertSucceeds(updateDoc(other, {decisionPresence: presence('other')}));
+    testAssert.equal((await getDoc(child)).data().decisionPresence.uid, 'other');
+  } finally {
+    await env.cleanup();
+  }
 });

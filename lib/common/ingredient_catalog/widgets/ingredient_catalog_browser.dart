@@ -6,6 +6,7 @@ import '../../l10n/language.dart';
 import '../../presentation/details/ingredient_details_view.dart';
 import '../../presentation/details/ingredient_preview_controller.dart';
 import '../../routing/form_route_guard.dart';
+import '../catalog_ingredient.dart';
 import '../ingredient_catalog_providers.dart';
 import '../ingredient_search_controller.dart';
 import 'ingredient_search_picker.dart';
@@ -16,11 +17,13 @@ class IngredientCatalogBrowser extends ConsumerStatefulWidget {
     required this.openSaved,
     this.routeGuard,
     this.isCurrent,
+    this.onCreate,
   });
 
   final Future<void> Function(int id) openSaved;
   final FormRouteGuard? routeGuard;
   final bool Function()? isCurrent;
+  final Future<void> Function(CatalogIngredient? ingredient)? onCreate;
 
   @override
   ConsumerState<IngredientCatalogBrowser> createState() =>
@@ -35,6 +38,7 @@ class _IngredientCatalogBrowserState
   Future<void> _browse() async {
     final isCurrent = widget.isCurrent;
     final openSaved = widget.openSaved;
+    final onCreate = widget.onCreate;
     bool current() => mounted && (isCurrent?.call() ?? true);
     if (!current()) return;
     final useCase = ref.read(unifiedIngredientSearchUseCaseProvider);
@@ -46,22 +50,31 @@ class _IngredientCatalogBrowserState
       _failed = false;
     });
     try {
+      var createManually = false;
       final item = await showIngredientSearchPicker(
         context,
         routeGuard: guard,
         useCase: useCase,
+        onCreate: onCreate == null ? null : () => createManually = true,
       );
-      if (!current() || item == null) return;
+      if (!current()) return;
+      if (item == null) {
+        if (createManually) await onCreate?.call(null);
+        return;
+      }
       if (item.localIngredientId case final id?) {
         await openSaved(id);
         return;
       }
       final food = await controller.loadProduct(item, languageCode: language);
       if (!mounted || !current()) return;
-      await showDialog<void>(
+      final createFromResult = await showDialog<bool>(
         context: context,
         builder: (context) => guard(
           IngredientCatalogPreview(
+            onCreate: onCreate == null
+                ? null
+                : () => Navigator.pop(context, true),
             data: IngredientDetailsData(
               ingredient: Ingredient(
                 id: 0,
@@ -84,6 +97,7 @@ class _IngredientCatalogBrowserState
           ),
         ),
       );
+      if (createFromResult == true && current()) await onCreate?.call(food);
     } catch (_) {
       if (current()) setState(() => _failed = true);
     } finally {
@@ -107,9 +121,14 @@ class _IngredientCatalogBrowserState
 }
 
 class IngredientCatalogPreview extends StatelessWidget {
-  const IngredientCatalogPreview({super.key, required this.data});
+  const IngredientCatalogPreview({
+    super.key,
+    required this.data,
+    this.onCreate,
+  });
 
   final IngredientDetailsData data;
+  final VoidCallback? onCreate;
 
   @override
   Widget build(BuildContext context) => Dialog.fullscreen(
@@ -122,6 +141,16 @@ class IngredientCatalogPreview extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
         ),
       ),
+      bottomNavigationBar: onCreate == null
+          ? null
+          : SafeArea(
+              minimum: const EdgeInsets.all(16),
+              child: FilledButton.icon(
+                onPressed: onCreate,
+                icon: const Icon(Icons.add),
+                label: Text(context.lang.addIngredientTitle),
+              ),
+            ),
       body: IngredientDetailsView(
         controller: IngredientPreviewController(
           data,

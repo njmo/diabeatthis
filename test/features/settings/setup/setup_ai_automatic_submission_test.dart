@@ -66,6 +66,7 @@ void main() {
       'Next tests AI before saving and advancing: failure=$failTest',
       (tester) async {
         final ai = AutomaticSetupAiController()..failTest = failTest;
+        var savedSetup = false;
         final draft = accountChoiceDraft()
           ..step = SetupStep.configuration.index
           ..nightscoutUrl = 'https://example.com'
@@ -80,6 +81,10 @@ void main() {
               home: SetupWizard(
                 initialState: draft,
                 availability: const DataSourceOptionAvailability.none(),
+                onSavePatient: (_) async {
+                  savedSetup = true;
+                  return true;
+                },
               ),
             ),
           ),
@@ -95,9 +100,28 @@ void main() {
         await tester.tap(nextAiButton());
         await tester.pumpAndSettle();
         expect(ai.calls, failTest ? ['test'] : ['test', 'save']);
-        expect(draft.currentStep, failTest ? SetupStep.configuration : SetupStep.summary);
+        expect(
+          draft.currentStep,
+          failTest ? SetupStep.configuration : SetupStep.summary,
+        );
         expect(draft.moduleIndex, index);
         expect(draft.configured.contains(SetupModule.ai), !failTest);
+
+        if (failTest) {
+          await tester.tap(find.text('Pomiń tę konfigurację'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Pomiń i kontynuuj'));
+          await tester.pumpAndSettle();
+
+          expect(draft.currentStep, SetupStep.summary);
+          expect(draft.selected, isNot(contains(SetupFeatureId.aiAssistance)));
+          expect(draft.selected, isNot(contains(SetupFeatureId.mealPhoto)));
+
+          await tester.tap(find.text('Zapisz konfigurację pacjenta'));
+          await tester.pumpAndSettle();
+          expect(savedSetup, isTrue);
+          expect(ai.calls, ['test']);
+        }
         expect(tester.takeException(), isNull);
       },
     );

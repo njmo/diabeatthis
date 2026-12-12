@@ -58,7 +58,8 @@ class MealDecisionCaregiverStatus extends StatelessWidget {
     final disabled = member['status'] == 'disabled';
     final responded = request.respondingCaregiverUid == member['uid'];
     final claimed = member['uid'] == request.claimedByUid;
-    final away = claimed && !responded && !request.present;
+    final away =
+        claimed && !responded && request.hasPresenceStatus && !request.present;
     final colors = Theme.of(context).colorScheme;
     final name = member['displayName'] as String? ?? '';
     final initials = name
@@ -95,6 +96,8 @@ class MealDecisionCaregiverStatus extends StatelessWidget {
         ? context.lang.mealDecisionRemotePending
         : away
         ? context.lang.mealDecisionStatusAway
+        : !request.hasPresenceStatus
+        ? context.lang.mealDecisionRemoteTaken
         : request.stage == 'decision'
         ? context.lang.mealDecisionStatusDecision
         : context.lang.mealDecisionStatusAnalysis;

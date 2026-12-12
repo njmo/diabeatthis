@@ -20,6 +20,7 @@ class FamilyPlannedActivityCard extends StatelessWidget {
     this.onRetry,
     this.onMove,
     this.onSkip,
+    this.onHistory,
   });
   final int startedAt;
   final String status;
@@ -34,6 +35,7 @@ class FamilyPlannedActivityCard extends StatelessWidget {
   final VoidCallback? onConfirm;
   final VoidCallback? onMove;
   final VoidCallback? onSkip;
+  final VoidCallback? onHistory;
   @override
   Widget build(BuildContext context) {
     final canChangeTime =
@@ -53,6 +55,7 @@ class FamilyPlannedActivityCard extends StatelessWidget {
                     ? context.lang.familyPlanPending
                     : familyPlanExecutionLabel(context, status)),
       onConfirm: locked || monitoring ? null : onConfirm,
+      onHistory: locked || monitoring ? null : onHistory,
       onSkip: canChangeTime ? onSkip : null,
       onMove: canChangeTime ? onMove : null,
     );

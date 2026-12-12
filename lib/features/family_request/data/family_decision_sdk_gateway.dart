@@ -168,6 +168,7 @@ class FamilyDecisionSdkGateway {
     };
     final shared = request.eligibleCaregiverKeys.isNotEmpty;
     final claimant = shared ? request.claimedByUid : request.recipient.uid;
+    final presence = request.decisionPresence;
     return {
       'id': request.address.requestId,
       'requestId': request.address.requestId,
@@ -192,6 +193,14 @@ class FamilyDecisionSdkGateway {
       'claimAvailable': status == 'waiting' && claimant == null,
       'claimedByUid': claimant,
       'handoverFromUid': request.handoverFromUid,
+      if (presence != null && presence.uid == claimant) ...{
+        'stage': presence.stage,
+        'presentUntil': presence.present
+            ? presence.updatedAt
+                  .add(const Duration(seconds: 45))
+                  .millisecondsSinceEpoch
+            : 0,
+      },
       'members': [
         for (final uid
             in shared
@@ -236,7 +245,12 @@ class FamilyDecisionSdkGateway {
           delegateTo: values['caregiverUid'] as String,
         );
       case 'heartbeat':
-        break;
+        await database.updateDecisionPresence(
+          address,
+          uid: uid,
+          stage: values['stage'] as String,
+          present: values['present'] as bool,
+        );
       case 'decline':
         await database.rejectDecision(address);
       case 'respond':

@@ -502,7 +502,11 @@ class ApplyFamilyPlanUseCase {
       }
       return id;
     }
-    if (['startActivity', 'logActivity'].contains(type)) {
+    if (const {
+      'startActivity',
+      'logActivity',
+      'recordActivityHistory',
+    }.contains(type)) {
       final start = v['startedAt'];
       final end = v['endedAt'];
       final immediate = type == 'startActivity';
@@ -516,6 +520,24 @@ class ApplyFamilyPlanUseCase {
         throw ArgumentError('Invalid activity interval');
       }
       final requested = DateTime.fromMillisecondsSinceEpoch(start);
+      if (type == 'recordActivityHistory') {
+        final occurrenceId = plan['targetId'] as int;
+        final saved = await service.recordOccurrenceHistory(
+          occurrenceId,
+          saveActivity: (occurrence) async => (await insertActivitySession(
+            db,
+            activityId: occurrence.activityId,
+            start: requested,
+            end: DateTime.fromMillisecondsSinceEpoch(end as int),
+          )).id,
+        );
+        if (!saved) {
+          throw const FormatException(
+            'Activity occurrence is no longer eligible',
+          );
+        }
+        return occurrenceId;
+      }
       if (immediate &&
           (clock.now().difference(requested).inMinutes >= 5 ||
               requested.isAfter(

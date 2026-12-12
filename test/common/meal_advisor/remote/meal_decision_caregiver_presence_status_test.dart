@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  for (final present in [false, true]) {
+  for (final present in [null, false, true]) {
     testWidgets('claimed caregiver presence icon: present=$present', (
       tester,
     ) async {
@@ -17,12 +17,14 @@ void main() {
           home: Scaffold(
             body: MealDecisionCaregiverStatus(
               request: MealDecisionRemoteRequest({
+                'requestStorage': 'sdk',
                 'claimedByUid': 'parent',
-                'presentUntil': present
-                    ? DateTime.now()
-                          .add(const Duration(minutes: 1))
-                          .millisecondsSinceEpoch
-                    : 0,
+                if (present != null)
+                  'presentUntil': present
+                      ? DateTime.now()
+                            .add(const Duration(minutes: 1))
+                            .millisecondsSinceEpoch
+                      : 0,
               }),
               member: const {'uid': 'parent', 'displayName': 'Alex'},
             ),
@@ -32,11 +34,13 @@ void main() {
       final icon = tester.widget<Icon>(find.byType(Icon));
       expect(
         icon.icon,
-        present ? Icons.check_circle_outline : Icons.warning_amber_rounded,
+        present == false
+            ? Icons.warning_amber_rounded
+            : Icons.check_circle_outline,
       );
       expect(
         icon.color,
-        present ? Colors.green.shade400 : Colors.amber.shade600,
+        present == false ? Colors.amber.shade600 : Colors.green.shade400,
       );
     });
   }

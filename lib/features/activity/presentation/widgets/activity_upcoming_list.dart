@@ -67,7 +67,7 @@ class ActivityUpcomingListState extends ConsumerState<ActivityUpcomingList> {
         .read(activityScheduleServiceProvider)
         .recordOccurrenceHistory(
           row.id,
-          saveActivity: () => saveActivityAction(ref, action),
+          saveActivity: (_) => saveActivityAction(ref, action),
         );
   });
 
@@ -136,7 +136,8 @@ class ActivityUpcomingListState extends ConsumerState<ActivityUpcomingList> {
                             );
                           }
                         }),
-                  onHistory: controller.permissions.canLogActivity
+                  onHistory:
+                      controller.canRecordHistory(row.status, row.startedAt)
                       ? () => recordHistory(row)
                       : null,
                   onDelete:

@@ -182,6 +182,30 @@ test(`the first typed export respects grant closure (consent during pairing: ${d
     }));
     await assertSucceeds(setDoc(doc(parent, occurrenceEditPath), occurrenceEdit));
     await assertSucceeds(setDoc(doc(child, occurrenceEditPath), {...occurrenceEdit, id: 1}));
+    const now = Date.now();
+    const missedStart = now - 60 * 60 * 1000;
+    const missedPath = `${entries}/activityOccurrences/2`;
+    const missed = {...activity, kind: 'activityOccurrences', id: '2', payload: {
+      id: 2, schedule_id: null, activity_id: 1, started_at: missedStart,
+      duration_minutes: 30, action_at: missedStart, confirmation_mode: 'before',
+      status: 'pending', asked_at: null, target_requested_at: null, activity_log_id: null,
+    }};
+    const historyPath = `${entries}/activityOccurrences/draft_12345678901234567890`;
+    const history = {...edit, kind: 'activityOccurrences', payload: {
+      edit: {id: 2, mirrorId: '2', changeToken: missed.changeToken},
+      action: 'recordActivityHistory', startedAt: missedStart, endedAt: now - 60000,
+    }};
+    await assertSucceeds(setDoc(doc(child, missedPath), missed));
+    await assertFails(setDoc(doc(parent, historyPath), history));
+    await assertSucceeds(setDoc(doc(child, missedPath), {
+      ...missed, payload: {...missed.payload, status: 'missed'},
+    }));
+    await assertFails(setDoc(doc(outsider, historyPath), {...history, authorUid: 'outsider'}));
+    await assertFails(setDoc(doc(parent, historyPath), {
+      ...history, payload: {...history.payload, endedAt: now + 600000},
+    }));
+    await assertSucceeds(setDoc(doc(parent, historyPath), history));
+    await assertSucceeds(setDoc(doc(child, historyPath), {...history, id: 2}));
     const mealPath = `${entries}/meals/1`;
     const meal = {...activity, kind: 'meals', payload: {
       id: 1, name: 'Test lunch', category: 'lunch', planned_at: 1000,

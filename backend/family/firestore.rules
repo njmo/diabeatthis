@@ -1766,6 +1766,10 @@ service cloud.firestore {
         let target = get(/databases/$(database)/documents/families/$(familyId)/entries/data/$(kind)/$(edit.mirrorId)).data;
         return target.kind == kind && target.deleted == false
           && (kind != 'meals' || target.payload.status == 'planned' && target.payload.purpose == 'meal')
+          && (kind != 'activityOccurrences' || value.payload.action != 'recordActivityHistory'
+            || target.payload.status == 'missed' && target.payload.get('activity_log_id', null) == null
+              && target.payload.started_at <= request.time.toMillis()
+              && target.payload.started_at >= request.time.toMillis() - 604800000)
           && target.id == string(edit.id) && target.sourceId == value.sourceId
           && target.consentRevision == value.consentRevision
           && target.changeToken == edit.changeToken;
@@ -1801,6 +1805,12 @@ service cloud.firestore {
               ? (payload.action == 'moveActivity'
                 ? payload.keys().hasOnly(['edit', 'action', 'startedAt'])
                   && payload.startedAt is int && payload.startedAt > 0
+                : payload.action == 'recordActivityHistory'
+                ? payload.keys().hasOnly(['edit', 'action', 'startedAt', 'endedAt'])
+                  && payload.startedAt is int && payload.startedAt > 0
+                  && payload.endedAt is int && payload.endedAt > payload.startedAt
+                  && payload.endedAt <= request.time.toMillis()
+                  && payload.endedAt - payload.startedAt <= 86400000
                 : payload.keys().hasOnly(['edit', 'action'])
                   && payload.action in ['confirmActivity', 'skipActivity'])
                 && validCaregiverEditTarget(edit, value)
@@ -1988,14 +1998,26 @@ service cloud.firestore {
         function assignDecision(before, after) {
           let actor = request.auth.uid;
           let key = after.claimedByUid + ':' + after.claimedByEpoch;
+          let changes = after.diff(before).affectedKeys();
           return 'eligibleCaregiverKeys' in before
             && before.status == 'pending' && before.expiresAt > request.time
-            && after.diff(before).affectedKeys().hasOnly(['claimedByUid', 'claimedByEpoch', 'handoverFromUid'])
+            && changes.hasOnly(['claimedByUid', 'claimedByEpoch', 'handoverFromUid', 'decisionPresence'])
+            && (!changes.hasAny(['decisionPresence']) || !('decisionPresence' in after))
             && key in before.eligibleCaregiverKeys && activeDecisionCaregiver(after)
             && (!('claimedByUid' in before) && after.claimedByUid == actor
                 && !('handoverFromUid' in after)
               || before.claimedByUid == actor && activeDecisionCaregiver(before)
                 && after.claimedByUid != actor && after.handoverFromUid == actor);
+        }
+        function updateDecisionPresence(before, after) {
+          let presence = after.get('decisionPresence', {});
+          return before.expiresAt > request.time
+            && request.auth.uid == before.get('claimedByUid', 'eligibleCaregiverKeys' in before ? '' : before.recipientUid)
+            && activeDecisionCaregiver(before)
+            && after.diff(before).affectedKeys().hasOnly(['decisionPresence'])
+            && presence.get('stage', '') in ['context', 'decision'] && presence.present is bool
+            && presence == {'uid': request.auth.uid, 'stage': presence.stage,
+              'present': presence.present, 'updatedAt': request.time};
         }
         function decisionSuggestion(value) {
           return value is map && (
@@ -2136,7 +2158,8 @@ service cloud.firestore {
         allow update: if request.auth != null && canReadChatFamilyMetadata(familyId)
           && resource.data.type == 'mealDecision'
           && (request.resource.data.status == resource.data.status && resource.data.status == 'pending'
-            ? assignDecision(resource.data, request.resource.data)
+            ? updateDecisionPresence(resource.data, request.resource.data)
+              || assignDecision(resource.data, request.resource.data)
             : request.resource.data.status in ['answered', 'rejected']
               ? answerDecision(resource.data, request.resource.data)
               : request.resource.data.status == 'expired'

@@ -120,7 +120,7 @@ class ApplicationPermissions {
     'createMeal' => canCreateMeal,
     'updateMeal' => canEditMeal,
     'planActivity' => canPlanActivity,
-    'logActivity' => canLogActivity,
+    'logActivity' || 'recordActivityHistory' => canLogActivity,
     'confirmActivity' ||
     'moveActivity' ||
     'skipActivity' => canManageActivityOccurrence,

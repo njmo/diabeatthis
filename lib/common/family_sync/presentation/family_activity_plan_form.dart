@@ -40,6 +40,7 @@ class FamilyActivityPlanForm extends HookWidget {
   final Future<void> Function(Map<String, dynamic>) onSubmit;
   @override
   Widget build(BuildContext context) {
+    final recordHistory = operation == 'recordActivityHistory';
     final schedule = useState<ActivityScheduleDraft?>(
       initial?['schedule'] is Map
           ? activityScheduleFromValues(initial!['schedule'] as Map)
@@ -104,17 +105,18 @@ class FamilyActivityPlanForm extends HookWidget {
                 permissionsForRoleProvider(ApplicationDeviceMode.caregiver),
               )
               .canStartActivity,
-          initialMode: operation == 'logActivity'
+          initialMode: operation == 'logActivity' || recordHistory
               ? ActivityEntryMode.historical
               : ActivityEntryMode.planned,
-          lockMode: moveOnly,
-          allowActivityChangeWhenLocked: !moveOnly,
-          allowClearDraftSelection: true,
+          lockMode: moveOnly || recordHistory,
+          allowActivityChangeWhenLocked: !moveOnly && !recordHistory,
+          allowClearDraftSelection: !recordHistory,
           showDuration: !moveOnly,
           requirePlannedDuration: true,
           maximumDuration: 1440,
           initialStart: DateTime.fromMillisecondsSinceEpoch(
             initial?['startedAt'] as int? ??
+                (recordHistory ? (occurrence?['started_at'] as int?) : null) ??
                 DateTime.now()
                     .add(const Duration(hours: 1))
                     .millisecondsSinceEpoch,
@@ -139,7 +141,12 @@ class FamilyActivityPlanForm extends HookWidget {
               familyPlanningFailureMessage(context.lang, error),
           onSubmit: (action) async {
             final storage = ref.read(planningRepositoryProvider);
-            if (moveOnly) {
+            if (recordHistory) {
+              await onSubmit({
+                'startedAt': action.startedAt.millisecondsSinceEpoch,
+                'endedAt': action.endedAt!.millisecondsSinceEpoch,
+              });
+            } else if (moveOnly) {
               if (targetId == null) throw StateError('Missing occurrence');
               await storage.moveActivity(targetId!, action.startedAt);
             } else {

@@ -10,6 +10,7 @@ import '../ingredient_catalog/ingredient_identity.dart';
 import '../planning/activity_schedule_values.dart';
 import '../planning/family_activity_reference.dart';
 import '../planning/family_ingredient_draft_values.dart';
+import '../planning/is_upcoming_activity_occurrence.dart';
 import 'apply_family_plan_use_case.dart';
 import 'typed_caregiver_ingredient_receiver.dart';
 
@@ -221,6 +222,7 @@ CaregiverDomainOperationHandler activityHandler(DatabaseImpl db, String type) {
             'confirmActivity',
             'skipActivity',
             'moveActivity',
+            'recordActivityHistory',
           }.contains(action) ||
           (action == 'moveActivity' && values['startedAt'] is! int)) {
         throw const FormatException('Invalid activity occurrence edit');
@@ -370,20 +372,32 @@ Future<int> _editPublishedRecord(
         }
       }
       if (operation.kind == 'activityOccurrences') {
-        final now = clock.now().millisecondsSinceEpoch;
+        final now = clock.now();
         final row = await (db.select(
           db.activityOccurrence,
         )..where((row) => row.id.equals(id))).getSingleOrNull();
-        if (row == null ||
-            row.startedAt <= now ||
-            !(type == 'confirmActivity'
-                ? row.status == 'pending'
-                : const {'pending', 'planned'}.contains(row.status)) ||
-            activityOccurrencePreparationStarted(
-              startedAt: row.startedAt,
-              targetRequestedAt: row.targetRequestedAt,
-              now: now,
-            )) {
+        final eligible =
+            row != null &&
+            (type == 'recordActivityHistory'
+                ? row.activityLogId == null &&
+                      canRecordMissedActivityOccurrence(
+                        status: row.status,
+                        startedAt: row.startedAt,
+                        now: now,
+                      )
+                : row.startedAt > now.millisecondsSinceEpoch &&
+                      (type == 'confirmActivity'
+                          ? row.status == 'pending'
+                          : const {
+                              'pending',
+                              'planned',
+                            }.contains(row.status)) &&
+                      !activityOccurrencePreparationStarted(
+                        startedAt: row.startedAt,
+                        targetRequestedAt: row.targetRequestedAt,
+                        now: now.millisecondsSinceEpoch,
+                      ));
+        if (!eligible) {
           throw const FormatException(
             'Activity occurrence is no longer eligible',
           );
