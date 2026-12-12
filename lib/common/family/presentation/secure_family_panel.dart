@@ -201,6 +201,12 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
         },
       );
     } else {
+      // Joining shares this caregiver's data with the family and shows them
+      // the child's health data, so consent comes first.
+      if (!await ensureDataConsent(context, DataConsentScope.cloud) ||
+          !mounted) {
+        return;
+      }
       final code = await Navigator.of(context).push<String>(
         MaterialPageRoute(builder: (_) => const FamilyQrScannerPage()),
       );
@@ -216,6 +222,10 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
   // Only the submission is busy work; typing the code must not show progress.
   Future<void> _enterCodeDialog(BuildContext context) async {
     if (busy) return;
+    if (!await ensureDataConsent(context, DataConsentScope.cloud) ||
+        !context.mounted) {
+      return;
+    }
     final code = await showFamilyPairingCodeDialog(context);
     if (code == null || !mounted) return;
     await run(() async {

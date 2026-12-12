@@ -43,7 +43,39 @@ void main() {
     await publisher.flush(scope);
     expect(sent, 1);
     expect(await store.pending(scope), isEmpty);
-    expect(owners, ['child', 'child']);
+    expect(owners.toSet(), {'child'});
+  });
+
+  test('withdrawing consent during a run stops the next write', () async {
+    final db = DatabaseImpl(NativeDatabase.memory());
+    addTearDown(db.close);
+    final source = await FamilyMirrorOutbox(db).bindOwner('child');
+    await db.customStatement(
+      'UPDATE family_sync_identity SET enabled=1, enabled_revision=1',
+    );
+    final scope = TypedFamilyMirrorScope(
+      ownerUid: 'child',
+      sourceId: source,
+      consentRevision: 1,
+    );
+    for (var i = 0; i < 3; i++) {
+      await db.into(db.meal).insert(MealCompanion.insert(name: 'Synthetic $i'));
+    }
+    final store = TypedFamilyMirrorStore(db);
+    var consented = true;
+    var sent = 0;
+    final publisher = TypedFamilyMirrorPublisher(
+      store: store,
+      publish: (_, _, {required permitted}) async {
+        sent++;
+        consented = false;
+      },
+      ownerConsented: (_) async => consented,
+    );
+    await publisher.flush(scope);
+    expect(sent, 1);
+    // The interrupted write is not confirmed, so it is retried with consent.
+    expect(await store.pending(scope), hasLength(3));
   });
 
   test(

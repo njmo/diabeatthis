@@ -30,7 +30,9 @@ async function main() {
   const user = account.includes('@')
     ? await auth.getUserByEmail(account)
     : {uid: account};
-  const membership = (await store.doc(familyMembershipPath(user.uid)).get()).data();
+  // Same lookup as the deletion itself: modern membership, then the legacy one.
+  const membership = (await store.doc(familyMembershipPath(user.uid)).get()).data()
+    ?? (await store.doc(`familyAccounts/${user.uid}`).get()).data();
   const family = membership?.familyId
     ? (await store.doc(`families/${membership.familyId}`).get()).data() : null;
   console.log(`Account: ${user.uid}`);

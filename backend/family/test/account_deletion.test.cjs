@@ -120,3 +120,47 @@ test('an interrupted child deletion can be rerun to completion', async () => {
   assert.deepEqual(deletedUsers, ['child']);
   assert.ok(!keys(store).some(key => key.startsWith('users/child')));
 });
+
+test('a pending applicant\'s approval copy is removed', async () => {
+  const {store, deletion} = fixture();
+  store.values.set('pairingInvites/inv1', {candidateUid: 'applicant', familyId: 'fam1'});
+  store.values.set('families/fam1/joinApprovals/inv1', {email: 'applicant@example.test'});
+  await deletion.deleteAccount('applicant', {});
+  assert.ok(!store.values.has('families/fam1/joinApprovals/inv1'));
+});
+
+test('a retried child deletion keeps a caregiver\'s newer family', async () => {
+  const {store, deletion} = fixture();
+  store.values.set('families/old', {childUid: 'child', memberUids: ['child', 'parent'], managerUids: ['parent']});
+  store.values.set('users/child/family/current', {familyId: 'old', role: 'child'});
+  // The caregiver already moved to another family before the retry.
+  store.values.set('users/parent/family/current', {familyId: 'new', role: 'managingCaregiver'});
+  await deletion.deleteAccount('child', {deleteFamilyWithCaregivers: true});
+  assert.equal(store.values.get('users/parent/family/current').familyId, 'new');
+});
+
+test('the account is disabled before its data is swept', async () => {
+  const {store, family, deletion} = fixture();
+  const calls = [];
+  const auth = {
+    updateUser: async (uid, change) => { calls.push(['disable', uid, change.disabled]); },
+    revokeRefreshTokens: async uid => { calls.push(['revoke', uid]); },
+    deleteUser: async uid => { calls.push(['delete', uid]); },
+  };
+  const ordered = createAccountDeletion({store, auth, family, recursiveDelete: async () => {}});
+  await ordered.deleteAccount('solo', {});
+  assert.deepEqual(calls.map(call => call[0]), ['disable', 'revoke', 'delete']);
+});
+
+test('a legacy-only caregiver leaves the family', async () => {
+  const {store, deletion} = fixture();
+  store.values.set('families/fam', {childUid: 'kid', memberUids: ['kid', 'old'], managerUids: ['old']});
+  store.values.set('families/fam/members/old', {role: 'managingCaregiver'});
+  store.values.set('familyAccounts/old', {familyId: 'fam', role: 'managingCaregiver'});
+  await deletion.deleteAccount('old', {});
+  const fam = store.values.get('families/fam');
+  assert.deepEqual(fam.memberUids, ['kid']);
+  assert.deepEqual(fam.managerUids, []);
+  assert.ok(!store.values.has('families/fam/members/old'));
+  assert.ok(!store.values.has('familyAccounts/old'));
+});

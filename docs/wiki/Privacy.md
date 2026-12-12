@@ -13,13 +13,15 @@ ma do nich dostęp i jak je usunąć. Formalna polityka prywatności jest na
 - Do chmury (Firebase, Google) trafiają tylko dane funkcji, które sam włączasz:
   rodziny, prywatnej kopii w chmurze i ustawień konta.
 - Do AI dane trafiają dopiero po osobnej zgodzie: przy funkcji AI, którą
-  uruchomisz, i same nazwy składników do doboru ikon.
+  uruchomisz, oraz nazwy i marki składników do doboru ikon.
 - Nie przeglądamy Twoich danych i nie wykorzystujemy ich do własnych celów:
   reklam, analityki, profilowania ani trenowania modeli. Nie sprzedajemy ich i nie
   przekazujemy dalej poza usługami opisanymi niżej. Aplikacja nie zawiera Firebase
   Analytics ani Crashlytics.
-- Do AI dane trafiają bez imienia, e-maila i identyfikatora konta. Dane w chmurze
-  nie są anonimowe — są powiązane z kontem, żeby działała rodzina i kopia.
+- W treści zapytań do AI nie ma imienia ani e-maila, ale przy Gemini (Firebase AI)
+  Google wie, z którego konta pochodzi zapytanie, a w danych mogą być Twoje
+  notatki. Dane w chmurze nie są anonimowe — są powiązane z kontem, żeby działała
+  rodzina i kopia.
 
 ## Dane na telefonie
 
@@ -49,7 +51,7 @@ Connect.
 ### Kopia zapasowa Androida
 
 Jeśli w telefonie jest włączona kopia zapasowa Google, Android może dołączyć do
-niej lokalną bazę i ustawienia aplikacji. Ta kopia trafia na Twoje konto Google,
+niej lokalną bazę i ustawienia aplikacji, w tym adres i token Nightscout. Ta kopia trafia na Twoje konto Google,
 a nie do autora aplikacji. Klucze z zaszyfrowanego magazynu i lokalna baza czatu
 są z niej wyłączone. Kopią zarządzasz w ustawieniach systemu.
 
@@ -85,7 +87,8 @@ W chmurze są też dane działania rodziny: członkostwo, zaproszenia, plany od
 opiekuna, prośby o decyzję i dosładzanie, wiadomości czatu oraz tokeny
 powiadomień urządzeń.
 
-**Glukoza i insulina nie są wysyłane do Firebase.** Opiekun widzi je
+**Glukoza i insulina nie są zapisywane w Firebase** (do AI trafiają tylko w
+analizie, którą uruchomisz). Opiekun widzi je
 bezpośrednio z Nightscout, po wpisaniu adresu i tokenu na własnym telefonie.
 
 Dostęp do danych rodziny mają tylko zatwierdzeni członkowie. Pilnują tego
@@ -93,7 +96,8 @@ reguły bezpieczeństwa Firestore po stronie serwera. Samo zaproszenie nie
 udostępnia historii.
 
 Wiadomości czatu wygasają po okresie ustawionym dla rodziny: 1 dzień, 7 dni
-(domyślnie), 30 dni albo bez wygasania.
+(domyślnie), 30 dni albo bez wygasania. Przy braku wygasania zostają w chmurze
+do usunięcia konta.
 
 ### Prywatna kopia w chmurze
 
@@ -123,7 +127,7 @@ Zanim dane o zdrowiu trafią do chmury lub do AI, aplikacja prosi o wyraźną zg
   opiekuna albo utworzeniem prywatnej kopii.
 - **AI** — przed pierwszym użyciem analizy posiłku, analizy dnia lub rozpoznawania
   zdjęć. Ta sama zgoda obejmuje automatyczny dobór ikon składników (wysyłana jest
-  sama nazwa). Bez niej ikony nie są dobierane przez AI.
+  nazwa i marka). Bez niej ikony nie są dobierane przez AI.
 
 W **Ustawienia → Twoje dane** widać, kiedy udzielono zgody, i można ją cofnąć.
 Bez zgody na AI nic nie trafia do dostawcy AI. Bez zgody na chmurę nowe dane
@@ -140,7 +144,7 @@ usunięcie konta.
 | Pojedyncze wpisy | Usuń wpis w historii posiłków, aktywności lub dosładzania |
 | Wszystkie dane na telefonie | Wyczyść dane aplikacji w ustawieniach Androida albo odinstaluj aplikację |
 | Prywatna kopia w chmurze | **Prywatna kopia w chmurze → Usuń prywatną kopię** |
-| Historia czatu | **Czat → Wyczyść moją historię** albo krótszy okres wygasania |
+| Historia czatu | Krótszy okres wygasania. **Czat → Wyczyść moją historię** tylko ukrywa wiadomości u Ciebie; z chmury znikają po okresie wygasania albo z usunięciem konta |
 | Dostęp opiekuna | Odłącz konto w ustawieniach rodziny. Opiekun traci dostęp, ale dane już wyświetlone na jego telefonie zostają na tym telefonie |
 | Klucz AI | **Ustawienia AI → Usuń zapisany klucz** lub **Odłącz ChatGPT** |
 | Konto i wszystkie dane w Firebase | Napisz na **kontakt@diabeatthis.app** z adresu konta. Gotową wiadomość otworzysz w **Ustawienia → Konto Google → Poproś o usunięcie konta**. Usuwamy w ciągu miesiąca. Przy koncie dziecka usuwamy całą rodzinę; prosi o to rodzic lub opiekun prawny. Szczegóły w [polityce prywatności](https://diabeatthis.app/privacy/#delete-account) |

@@ -48,7 +48,7 @@
           <li><a href="#retention">Retention and deletion</a></li>
           <li><a href="#delete-account">Deleting your account</a></li>
           <li><a href="#children">Children</a></li>
-          <li><a href="#not-medical">Not a medical device</a></li>
+          <li><a href="#not-medical">Not a certified medical device</a></li>
           <li><a href="#rights">Your rights and this website</a></li>
         </ul>
       </nav>
@@ -58,10 +58,10 @@
         <ul>
           <li>Glucose, insulin, meals, activity and stress notes are data concerning health (Article 9 GDPR). We treat them as specially protected data.</li>
           <li>Without signing in and without AI features, data stays on your phone. The controller does not receive it.</li>
-          <li>Only data of features you turn on goes to Firebase: family, private backup and account settings. Glucose and insulin are not sent to Firebase.</li>
-          <li>Data goes to the AI provider only after your separate consent: meal or day data or a photo when you run an AI feature, and ingredient names alone to pick icons.</li>
+          <li>Only data of features you turn on goes to Firebase: family, private backup and account settings. Glucose and insulin are not stored in Firebase.</li>
+          <li>Data goes to the AI provider only after your separate consent: meal or day data or a photo when you run an AI feature, and ingredient names and brands to pick icons.</li>
           <li>We do not look at your data or use it for our own purposes: ads, analytics, profiling or model training. We do not sell it or pass it on beyond the service providers described below. Administrator access to cloud data is used only to handle your requests and fix failures.</li>
-          <li>The AI provider receives data without your name, email address or account ID (pseudonymization). Cloud data is not anonymous: it is linked to your account so that family features and the backup work.</li>
+          <li>AI requests do not contain your name or email address. With Gemini (Firebase AI), however, Google knows which account a request comes from, and the data may include your notes. Cloud data is not anonymous: it is linked to your account so that family features and the backup work.</li>
         </ul>
       </section>
       <section id="contact">
@@ -72,7 +72,7 @@
         <h2>Data on your phone</h2>
         <p>The app reads data from the Nightscout instance you choose, or from AAPS or xDrip on the same phone: glucose readings, pump and device status, boluses, carbohydrates and temporary targets. It also stores what you enter yourself: meals, ingredients, portions, activities, low treatments and stress events with notes. All of this is kept in the app's local database.</p>
         <p>The phone also holds settings, the Nightscout address and token, a chosen profile photo and a log file. The AI provider API key is kept in the system's encrypted storage. If you enable these options, the app writes temporary targets and low treatment entries to your Nightscout.</p>
-        <p>Data kept only on the phone is not sent to the controller. If Android backup is on, the system may include app data in a backup in your Google account.</p>
+        <p>Data kept only on the phone is not sent to the controller. If Android backup is on, the system may include app data in a backup in your Google account, including settings with the Nightscout address and token.</p>
       </section>
       <section id="google">
         <h2>Google account</h2>
@@ -82,14 +82,14 @@
       <section id="family">
         <h2>Family features and private backup</h2>
         <p>After pairing, the child's phone shares with the family: meals with their progress and history, the ingredient catalog, portions, templates, activities and their history, quick low treatment items and meal advisor results. Stress events with notes are shared only after the child's separate consent. The cloud also holds family operation data: membership, invitations, caregiver plans, decision and low treatment requests, chat messages and notification tokens.</p>
-        <p>We do not send glucose or insulin to Firebase. Caregivers read them directly from Nightscout, after entering the address and token on their own phone.</p>
+        <p>We do not store glucose or insulin in Firebase (they reach AI only in an analysis you run). Caregivers read them directly from Nightscout, after entering the address and token on their own phone.</p>
         <p>Only approved family members have access, enforced by server-side security rules. An invitation alone does not share history.</p>
         <p>The private cloud backup covers the same kinds of data, is available only to your account and is created only when you ask for it.</p>
       </section>
       <section id="optional">
         <h2>AI and external services</h2>
         <ul>
-          <li><strong>Google Gemini (via Firebase AI)</strong> and <strong>OpenAI / ChatGPT</strong>: when you run an AI feature, the selected provider receives a photo of a label or food, or meal or day data, including the glucose course and insulin. The data does not include your name, email address or Nightscout identifiers. You connect to OpenAI with your own API key or ChatGPT account. With consent, the app also sends ingredient names alone (no other data) to pick their icons.</li>
+          <li><strong>Google Gemini (via Firebase AI)</strong> and <strong>OpenAI / ChatGPT</strong>: when you run an AI feature, the selected provider receives a photo of a label or food, or meal or day data, including the glucose course, insulin and your notes. The content does not include your name, email address or Nightscout identifiers; with Gemini the request is linked to your Firebase account. You connect to OpenAI with your own API key or ChatGPT account. With consent, the app also sends ingredient names and brands (no other data) to pick their icons.</li>
           <li><strong>Open Food Facts</strong>: receives only the barcode number when you scan a product.</li>
           <li><strong>Your Nightscout</strong>: data there is subject to that instance's settings.</li>
         </ul>
@@ -134,8 +134,8 @@
         <p>Family features support the care of a child with diabetes. A parent or legal guardian sets up the family and the child's phone and gives consent on behalf of a child under 16. After the initial setup, the child cannot disconnect the parent alone.</p>
       </section>
       <section id="not-medical">
-        <h2>This is not a medical device</h2>
-        <p>Diabeatthis helps organize meals and activity and review data. It is not a medical device under Regulation (EU) 2017/745 and carries no CE marking. It does not calculate insulin doses, makes no treatment decisions and does not replace a glucose meter, CGM system, AAPS or medical advice. AI results and suggestions may be wrong — check them before use. Therapy decisions belong to the user, the caregiver and the care team.</p>
+        <h2>This is not a certified medical device</h2>
+        <p>Diabeatthis helps organize meals and activity and review data. It is not a certified medical device under Regulation (EU) 2017/745 and carries no CE marking. It does not calculate insulin doses. Its suggestions, such as when to eat a meal, are only an aid and do not replace a glucose meter, CGM system, AAPS or medical advice. AI results and suggestions may be wrong — check them before use. Therapy decisions belong to the user, the caregiver and the care team. Before first use, the app asks you to confirm this notice.</p>
       </section>
       <section id="rights">
         <h2>Your rights and this website</h2>

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/language.dart';
 import 'data_consent.dart';
@@ -14,12 +15,21 @@ Future<bool> ensureDataConsent(
   final consents = store ?? DataConsentStore.instance;
   if (await consents.has(scope)) return true;
   if (!context.mounted) return false;
+  // Taken now: the caller may be gone when the dialog closes.
+  ProviderContainer? container;
+  try {
+    container = ProviderScope.containerOf(context, listen: false);
+  } catch (_) {
+    container = null;
+  }
   final accepted = await showDialog<bool>(
     context: context,
     builder: (_) => DataConsentDialog(scope: scope),
   );
   if (accepted != true) return false;
   await consents.grant(scope);
+  // Settings show the new consent and its withdraw button straight away.
+  container?.invalidate(dataConsentProvider(scope));
   return true;
 }
 
@@ -68,9 +78,9 @@ class _DataConsentDialogState extends State<DataConsentDialog> {
             onChanged: (value) => setState(() => checked = value ?? false),
             title: Text(
               lang.dataConsentCheckbox,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w500,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
             ),
           ),
         ],

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../l10n/language.dart';
 import 'data_consent.dart';
 import 'data_consent_dialog.dart';
+import 'withdraw_cloud_consent.dart';
 
 /// Shows when each consent was given and lets the user withdraw it as easily
 /// as it was given (GDPR art. 7(3)).
@@ -87,12 +88,23 @@ class DataConsentSettings extends ConsumerWidget {
                       ),
                     );
                     if (confirmed != true) return;
-                    await store.revoke(DataConsentScope.cloud);
+                    await withdrawCloudConsent(ref);
                     refresh(DataConsentScope.cloud);
                   },
                   child: Text(lang.dataConsentRevoke),
                 )
-              : null,
+              : TextButton(
+                  key: const ValueKey('data-consent-cloud-grant'),
+                  onPressed: () async {
+                    await ensureDataConsent(
+                      context,
+                      DataConsentScope.cloud,
+                      store: store,
+                    );
+                    refresh(DataConsentScope.cloud);
+                  },
+                  child: Text(lang.dataConsentGrant),
+                ),
         ),
       ],
     );

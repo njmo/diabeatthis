@@ -49,14 +49,13 @@ class TypedFamilyMirrorPublisher implements TypedFamilyMirrorUiPublisher {
   }) {
     final run = _run;
     final work = _tail.then((_) async {
+      // Consent is rechecked before every write, so withdrawal stops a run.
       Future<bool> canDispatch() async =>
           run == _run &&
           (permitted == null || await permitted()) &&
+          (ownerConsented == null || await ownerConsented!(scope.ownerUid)) &&
           run == _run;
 
-      if (ownerConsented != null && !await ownerConsented!(scope.ownerUid)) {
-        return;
-      }
       (TypedMirrorRecordRejected, StackTrace)? rejection;
       while (await canDispatch()) {
         final batch = await store.pending(

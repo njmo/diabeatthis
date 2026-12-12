@@ -13,7 +13,9 @@ import 'package:diabeatthis/common/family/secure_family_repository.dart';
 import 'package:diabeatthis/common/setup/domain/setup_feature.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:diabeatthis/common/privacy/data_consent.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -195,6 +197,10 @@ void main() {
   testWidgets('caregiver submits manual code through repository', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({
+      'data_consent_cloud_local_version': currentDataConsentVersion,
+      'data_consent_cloud_local_granted_at': 1,
+    });
     final repository = _ManualCodeRepository();
     await tester.pumpWidget(
       localizedMaterialApp(

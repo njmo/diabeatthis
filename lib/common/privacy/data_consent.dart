@@ -4,6 +4,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../auth/google_authentication_providers.dart';
+
 /// Processing that needs explicit consent for health data (GDPR art. 9(2)(a)).
 enum DataConsentScope {
   /// Family sharing and the private cloud backup in Firebase.
@@ -43,6 +45,12 @@ class DataConsentStore {
       'data_consent_${scope.name}_${subject}_version';
   static String _timeKey(DataConsentScope scope, String subject) =>
       'data_consent_${scope.name}_${subject}_granted_at';
+  static String _withdrawnKey(DataConsentScope scope, String subject) =>
+      'data_consent_${scope.name}_${subject}_withdrawn_at';
+
+  static void _saved(bool ok) {
+    if (!ok) throw StateError('Consent record could not be saved');
+  }
 
   /// [subject] defaults to the signed-in account. [fresh] rereads storage, for
   /// isolates that may have missed a change made on another one.
@@ -73,18 +81,27 @@ class DataConsentStore {
   Future<void> grant(DataConsentScope scope) async {
     final prefs = await _preferences();
     final who = _currentSubject();
-    await prefs.setInt(_versionKey(scope, who), currentDataConsentVersion);
-    await prefs.setInt(
-      _timeKey(scope, who),
-      clock.now().millisecondsSinceEpoch,
+    _saved(
+      await prefs.setInt(
+        _timeKey(scope, who),
+        clock.now().millisecondsSinceEpoch,
+      ),
     );
+    _saved(
+      await prefs.setInt(_versionKey(scope, who), currentDataConsentVersion),
+    );
+    await prefs.remove(_withdrawnKey(scope, who));
   }
 
+  /// Withdrawal keeps when consent was given and adds when it was withdrawn.
   Future<void> revoke(DataConsentScope scope) async {
     final prefs = await _preferences();
     final who = _currentSubject();
-    await prefs.remove(_versionKey(scope, who));
-    await prefs.remove(_timeKey(scope, who));
+    _saved(await prefs.remove(_versionKey(scope, who)));
+    await prefs.setInt(
+      _withdrawnKey(scope, who),
+      clock.now().millisecondsSinceEpoch,
+    );
   }
 }
 
@@ -106,6 +123,8 @@ final dataConsentStoreProvider = Provider<DataConsentStore>(
 
 /// Current consent record per scope; invalidate after granting or revoking.
 final dataConsentProvider =
-    FutureProvider.family<DataConsentRecord?, DataConsentScope>(
-      (ref, scope) => ref.watch(dataConsentStoreProvider).read(scope),
-    );
+    FutureProvider.family<DataConsentRecord?, DataConsentScope>((ref, scope) {
+      // Rebuilt for the account now signed in.
+      ref.watch(googleAccountProvider);
+      return ref.watch(dataConsentStoreProvider).read(scope);
+    });
