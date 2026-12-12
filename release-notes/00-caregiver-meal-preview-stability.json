@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "ios"],
+  "pl-PL": "Podgląd posiłku opiekuna otwiera się poprawnie z Historii i rozmowy oraz zachowuje wybraną zakładkę podczas ładowania wykresu.",
+  "en-US": "The caregiver meal preview opens correctly from History and chat and keeps the selected tab while the chart loads."
+}

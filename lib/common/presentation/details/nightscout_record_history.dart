@@ -20,11 +20,13 @@ class NightscoutRecordHistory<T> extends HookConsumerWidget {
     this.refreshKey,
     this.keepPreviousDuringRefresh = false,
     this.showFallbackOnEmpty = false,
+    this.showLoadingWithFallback = true,
   });
   final Object recordKey;
   final Object? refreshKey;
   final bool keepPreviousDuringRefresh;
   final bool showFallbackOnEmpty;
+  final bool showLoadingWithFallback;
   final Widget? fallback;
   final Widget? errorFallback;
   final bool expandFallback;
@@ -86,6 +88,7 @@ class NightscoutRecordHistory<T> extends HookConsumerWidget {
       if (keepPreviousDuringRefresh && retained.isNotEmpty) {
         return builder(retained.single);
       }
+      if (!showLoadingWithFallback && fallback != null) return fallback!;
       const status = Center(
         child: Padding(
           padding: EdgeInsets.all(24),

@@ -1,0 +1,5 @@
+{
+  "platforms": ["ios"],
+  "pl-PL": "Naprawiono awarię aplikacji po przekroczeniu czasu transakcji synchronizacji.",
+  "en-US": "Fixed an app crash after a sync transaction timed out."
+}
