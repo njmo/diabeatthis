@@ -10,6 +10,7 @@ import '../family/family_providers.dart';
 import '../l10n/language.dart';
 import 'data_consent.dart';
 import 'data_consent_dialog.dart';
+import 'withdraw_family_consent.dart';
 
 /// Accounts that were already in a family before consent was recorded are
 /// asked once per launch, until consent is given or they leave: a patient
@@ -54,11 +55,24 @@ final existingCloudConsentPromptProvider = FutureProvider<void>((ref) async {
     store: store,
   );
   ref.invalidate(dataConsentProvider(DataConsentScope.family));
-  if (!granted && context.mounted) {
+  if (granted) return;
+  // Declining stops sharing at once, as withdrawing would.
+  if (mode == ApplicationDeviceMode.patient && store.currentSubject == uid) {
+    await stopFamilySharingFor(
+      ref.read(databaseProvider),
+      ref.read(patientAppDatabaseProvider),
+      uid,
+    );
+  }
+  if (context.mounted) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
         duration: const Duration(seconds: 10),
-        content: Text(context.lang.dataConsentExistingDeclined),
+        content: Text(
+          mode == ApplicationDeviceMode.patient
+              ? context.lang.dataConsentExistingDeclined
+              : context.lang.dataConsentExistingDeclinedCaregiver,
+        ),
       ),
     );
   }

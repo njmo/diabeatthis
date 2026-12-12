@@ -27,10 +27,10 @@ ThemeData applicationThemeData({
     brightness: brightness,
   );
   // Buttons, links and checkboxes need WCAG AA contrast: #0369A1 with white
-  // text (5.9:1) in light mode, #38BDF8 with dark text in dark mode. The
-  // brighter brand blue stays for the seed and decorative accents.
+  // text (5.9:1) in light mode, the brand blue with dark text in dark mode,
+  // where it stays distinct from the lighter secondary.
   final colors = seeded.copyWith(
-    primary: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0369A1),
+    primary: isDark ? const Color(0xFF00A3FF) : const Color(0xFF0369A1),
     onPrimary: isDark ? const Color(0xFF0F172A) : Colors.white,
     primaryContainer: isDark
         ? const Color(0xFF00A3FF).withValues(alpha: 0.20)

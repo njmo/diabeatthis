@@ -6,56 +6,80 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/data_sources/firestore/firestore_provider.dart';
+import '../../core/drift/providers/database_provider.dart';
 import '../../core/logger/logger.dart';
 import '../auth/google_authentication_providers.dart';
+import 'consent_events.dart';
 import 'data_consent.dart';
 import 'medical_disclaimer_gate.dart';
+import 'withdraw_family_consent.dart';
 
-/// Document names under users/{uid}/consents, one per confirmation.
-const consentRecordKinds = ['family', 'backup', 'ai', 'icons', 'medicalNotice'];
-
-/// One confirmation as stored on the account: what version of the text was
-/// confirmed, the date and time on the phone, any withdrawal, and the server
-/// time it was recorded.
-Map<String, Object?> consentRecordDocument(ConsentHistory history) => {
+/// One confirmation or withdrawal as stored on the account. The client may
+/// add events but never change or delete them.
+Map<String, Object?> consentEventDocument(ConsentEvent event) => {
   'schemaVersion': 1,
-  'version': history.version,
-  'grantedAt': Timestamp.fromDate(history.grantedAt),
-  'withdrawnAt': history.withdrawnAt == null
-      ? null
-      : Timestamp.fromDate(history.withdrawnAt!),
+  'kind': event.kind,
+  'action': event.action.name,
+  'version': event.version,
+  'at': Timestamp.fromDate(event.at),
+  if (event.revision > 0) 'revision': event.revision,
   'recordedAt': FieldValue.serverTimestamp(),
 };
 
-/// Copies the signed-in account's confirmations to Firebase, so they survive
-/// reinstalling the app and can be shown on request. The phone keeps its own
-/// copy; a failed upload is retried at the next launch or change.
+ConsentEvent? consentEventFromDocument(Map<String, dynamic> data) {
+  final kind = data['kind'];
+  final action = ConsentAction.values.asNameMap()[data['action']];
+  final version = data['version'];
+  final at = data['at'];
+  final revision = data['revision'] ?? 0;
+  if (kind is! String ||
+      !consentEventKinds.contains(kind) ||
+      action == null ||
+      version is! int ||
+      revision is! int ||
+      revision < 0 ||
+      at is! Timestamp) {
+    return null;
+  }
+  return ConsentEvent(
+    kind: kind,
+    action: action,
+    version: version,
+    at: at.toDate(),
+    revision: revision,
+  );
+}
+
+/// Keeps the account's confirmation history the same on every phone: uploads
+/// events recorded here, then takes over those recorded elsewhere, so a
+/// withdrawal on one phone also stops processing on the others.
 class ConsentRecordSync {
   ConsentRecordSync({
     required this.firestore,
     required this.uid,
     required this.currentUid,
+    this.onFamilyWithdrawn,
     DataConsentStore? store,
     Future<SharedPreferences> Function()? preferences,
+    Future<bool> Function(String uid)? applyMedicalNotice,
   }) : store = store ?? DataConsentStore.instance,
-       _preferences = preferences ?? SharedPreferences.getInstance;
+       _preferences = preferences ?? SharedPreferences.getInstance,
+       _applyMedicalNotice = applyMedicalNotice ?? applyMedicalNoticeHistory;
 
   final FirebaseFirestore firestore;
   final String uid;
   final String? Function() currentUid;
+  final Future<void> Function()? onFamilyWithdrawn;
   final DataConsentStore store;
   final Future<SharedPreferences> Function() _preferences;
+  final Future<bool> Function(String uid) _applyMedicalNotice;
   Future<void>? _running;
   bool _again = false;
 
-  static String _syncedKey(String uid, String kind) =>
-      'consent_record_synced_${uid}_$kind';
+  String get _syncedKey => 'consent_events_synced_$uid';
+  static const _networkTimeout = Duration(seconds: 15);
 
-  Future<ConsentHistory?> _history(String kind) => kind == 'medicalNotice'
-      ? medicalNoticeHistory(uid)
-      : store.history(DataConsentScope.values.byName(kind), subject: uid);
-
-  /// Runs one upload at a time; a change during an upload runs another.
+  /// Runs one pass at a time; a change during a pass runs another.
   Future<void> sync() {
     if (_running != null) {
       _again = true;
@@ -74,23 +98,63 @@ class ConsentRecordSync {
   }
 
   Future<void> _syncOnce() async {
+    if (currentUid() != uid) return;
+    try {
+      await _applyHistory();
+    } finally {
+      await _syncEvents();
+    }
+  }
+
+  Future<void> _stopSharingIfWithdrawn() async {
+    if (currentUid() == uid &&
+        await store.isWithdrawn(DataConsentScope.family, uid) &&
+        currentUid() == uid) {
+      await onFamilyWithdrawn?.call();
+    }
+  }
+
+  Future<void> _syncEvents() async {
+    if (currentUid() != uid) return;
     final prefs = await _preferences();
-    for (final kind in consentRecordKinds) {
+    final synced = {...?prefs.getStringList(_syncedKey)};
+    final collection = firestore.collection('users/$uid/consentEvents');
+    for (final event in await store.events.read(uid)) {
+      if (synced.contains(event.id)) continue;
       if (currentUid() != uid) return;
-      final history = await _history(kind);
-      if (history == null) continue;
-      if (prefs.getString(_syncedKey(uid, kind)) == history.fingerprint) {
-        continue;
-      }
-      await firestore
-          .doc('users/$uid/consents/$kind')
-          .set(consentRecordDocument(history));
-      await prefs.setString(_syncedKey(uid, kind), history.fingerprint);
+      await collection
+          .doc(event.id)
+          .set(consentEventDocument(event))
+          .timeout(_networkTimeout);
+      synced.add(event.id);
+      await prefs.setStringList(_syncedKey, synced.toList());
+    }
+
+    final remote = await collection.get().timeout(_networkTimeout);
+    if (currentUid() != uid) return;
+    final events = [
+      for (final doc in remote.docs) ?consentEventFromDocument(doc.data()),
+    ];
+    final added = await store.events.merge(uid, events);
+    if (added.isNotEmpty) {
+      synced.addAll(added.map((event) => event.id));
+      await prefs.setStringList(_syncedKey, synced.toList());
+      await _applyHistory();
+    }
+  }
+
+  Future<void> _applyHistory() async {
+    if (currentUid() != uid) return;
+    if (await store.applyHistory(uid)) consentRecordChanges.add(null);
+    await _stopSharingIfWithdrawn();
+    if (currentUid() == uid && await _applyMedicalNotice(uid)) {
+      consentRecordChanges.add(null);
     }
   }
 }
 
-/// Watched by the app: uploads confirmations after sign-in and after changes.
+/// Watched by the app: syncs confirmations after sign-in, after changes and
+/// every half hour while the app runs.
 final consentRecordSyncProvider = Provider<void>((ref) {
   final uid = ref.watch(googleAccountProvider).asData?.value?.uid;
   final firestore = ref.watch(firestoreProvider);
@@ -99,16 +163,28 @@ final consentRecordSyncProvider = Provider<void>((ref) {
     firestore: firestore,
     uid: uid,
     currentUid: () => FirebaseAuth.instance.currentUser?.uid,
+    onFamilyWithdrawn: () async {
+      if (!ref.mounted) return;
+      await stopFamilySharingFor(
+        ref.read(databaseProvider),
+        ref.read(patientAppDatabaseProvider),
+        uid,
+      );
+    },
   );
   Future<void> run() async {
     try {
       await sync.sync();
     } catch (error) {
-      Log.w('Privacy', 'Could not record consents on the account: $error');
+      Log.w('Privacy', 'Could not sync consent records: $error');
     }
   }
 
   unawaited(run());
   final subscription = consentRecordChanges.stream.listen((_) => run());
-  ref.onDispose(subscription.cancel);
+  final timer = Timer.periodic(const Duration(minutes: 30), (_) => run());
+  ref.onDispose(() {
+    subscription.cancel();
+    timer.cancel();
+  });
 });

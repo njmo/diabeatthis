@@ -5246,7 +5246,7 @@
   "privacyInfoLocalTitle": "Na telefonie",
   "privacyInfoLocalBody": "Historię zapisujemy w aplikacji. Dane pobieramy z Twojego Nightscout, AAPS lub xDrip. Kopia zapasowa Androida może objąć dane aplikacji.",
   "privacyInfoCloudTitle": "Udostępnianie rodzinie",
-  "privacyInfoCloudBody": "Za Twoją zgodą zapisujemy posiłki, składniki, aktywności, plany i notatki w chmurze Google. Widzą je zatwierdzeni opiekunowie, a stres — po osobnej zgodzie. Glukozy i insuliny tam nie kopiujemy.",
+  "privacyInfoCloudBody": "Za Twoją zgodą zapisujemy posiłki, składniki, aktywności, plany, notatki i wpisy o stresie w chmurze Google. Widzą je zatwierdzeni opiekunowie, a stres — dopiero po osobnej zgodzie. Glukozy i insuliny tam nie kopiujemy.",
   "privacyInfoAiTitle": "Funkcje AI",
   "privacyInfoAiBody": "Za Twoją zgodą wybrane dane trafiają do dostawcy AI. Przed pierwszym użyciem pokażemy, co i komu wysyłamy.",
   "privacyInfoNoTrackingTitle": "Nie sprzedajemy danych",
@@ -5266,7 +5266,7 @@
   "deleteAccountBody": "Aby usunąć konto i jego dane z chmury, wyślij wiadomość na {email} z adresu używanego do logowania. Zrobimy to najpóźniej w ciągu miesiąca i potwierdzimy odpowiedzią.",
   "deleteAccountFamily": "Konto opiekuna odłączymy od rodziny, a dane dziecka zostaną. Przy koncie dziecka usuniemy grupę rodzinną i udostępnione w niej dane; o to prosi rodzic lub opiekun prawny.",
   "deleteAccountLocal": "Dane na tym telefonie zostają. Wyczyścisz je w Ustawienia → Baza danych. Przygotujemy wiadomość z adresem i identyfikatorem konta — wyślesz ją w aplikacji pocztowej.",
-  "dataConsentExistingDeclined": "Bez zgody nowe dane nie trafiają do rodziny. Zgodę wyrazisz w Ustawienia → Twoje dane; możesz też wyłączyć udostępnianie albo poprosić o usunięcie konta.",
+  "dataConsentExistingDeclined": "Bez zgody dane nie trafiają do rodziny. Na telefonie dziecka wyłączyliśmy udostępnianie; włączysz je ponownie w Synchronizacja rodziny, a zgodę wyrazisz w Ustawienia → Twoje dane.",
   "@deleteAccountBody": {"placeholders": {"email": {"type": "String"}}},
   "deleteAccountSendEmail": "Otwórz wiadomość e-mail",
   "deleteAccountEmailSubject": "Usunięcie konta DiaBeatThis",
@@ -5289,7 +5289,7 @@
   "consentQToWhom": "Komu?",
   "consentQController": "Kto odpowiada za dane?",
   "consentFamilyTitle": "Udostępnianie danych rodzinie",
-  "consentFamilyWhat": "Posiłki, składniki, aktywności, plany i notatki. Wpisy o stresie — tylko po osobnej zgodzie.",
+  "consentFamilyWhat": "Posiłki, składniki, aktywności, plany i notatki. Wpisy o stresie z notatkami też zapisujemy w chmurze, ale opiekunowie widzą je dopiero po Twojej osobnej zgodzie.",
   "consentCloudWhere": "W chmurze Google (Firebase). Glukozy i insuliny z Nightscout ani AAPS tam nie kopiujemy.",
   "consentFamilyCheckbox": "Zgadzam się na przechowywanie i udostępnianie rodzinie opisanych danych o zdrowiu — moich lub mojego dziecka.",
   "consentBackupTitle": "Prywatna kopia w chmurze",
@@ -5316,7 +5316,7 @@
   "@consentWithdrawnOn": {"placeholders": {"date": {"type": "String"}}},
   "consentRevokeBack": "Wróć",
   "consentRevokeFamilyTitle": "Cofnąć zgodę na udostępnianie rodzinie?",
-  "consentRevokeFamilyBody": "Zatrzymamy wysyłanie nowych danych z tego telefonu i wyłączymy udostępnianie. Po połączeniu z serwerem opiekunowie stracą dostęp do historii w chmurze. Dane, które już pobrali, mogą zostać na ich telefonach. Historia na tym telefonie zostaje.",
+  "consentRevokeFamilyBody": "Zatrzymamy wysyłanie nowych danych z tego telefonu i wyłączymy udostępnianie. Po połączeniu z serwerem opiekunowie stracą dostęp do historii w chmurze. Dane, które już pobrali, mogą zostać na ich telefonach. Dane zapisane w chmurze usuniemy na Twoją prośbę: Ustawienia → Konto Google albo kontakt@diabeatthis.app.",
   "consentRevokeBackupTitle": "Cofnąć zgodę na prywatną kopię?",
   "consentRevokeBackupBody": "Nowej kopii nie utworzysz. Istniejącą usuniesz w ustawieniach kopii albo prosząc o usunięcie konta.",
   "consentRevokeAiTitle": "Cofnąć zgodę na analizę przez AI?",
@@ -5336,5 +5336,6 @@
   "medicalDisclaimerDataBody": "Odczyty z Nightscout i AAPS mogą być opóźnione. Aplikacja nie zastępuje glukometru, CGM ani porady lekarza.",
   "medicalDisclaimerEmergencyLead": "Jeśli źle się czujesz",
   "medicalDisclaimerEmergencyBody": "Postępuj według zaleceń zespołu medycznego. W nagłym zagrożeniu zdrowia lub życia dzwoń pod 112.",
-  "deleteAccountCopyAddress": "Kopiuj adres"
+  "deleteAccountCopyAddress": "Kopiuj adres",
+  "dataConsentExistingDeclinedCaregiver": "Bez zgody nie dodasz danych dziecka do rodziny. Zgodę wyrazisz w Ustawienia → Twoje dane."
 }

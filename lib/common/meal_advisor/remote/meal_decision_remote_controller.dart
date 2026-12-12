@@ -20,6 +20,7 @@ import 'create_sdk_meal_decision.dart';
 import 'firestore_meal_decision_inbox.dart';
 import 'meal_decision_edit_lock.dart';
 import 'meal_decision_remote_request.dart';
+import '../../privacy/data_consent.dart';
 
 class MealDecisionRemoteInbox {
   const MealDecisionRemoteInbox({
@@ -285,8 +286,16 @@ class MealDecisionRemoteController extends Notifier<MealDecisionRemoteInbox> {
       gateway: gateway,
       uid: uid,
       values: values,
+      // Asking a caregiver shares the meal with the family: only with consent.
       allowRequest: () async =>
-          ref.mounted && version == generation && gateway.currentUid() == uid,
+          ref.mounted &&
+          version == generation &&
+          gateway.currentUid() == uid &&
+          await DataConsentStore.instance.has(
+            DataConsentScope.family,
+            subject: uid,
+            fresh: true,
+          ),
     );
     if (row == null) {
       throw const MealDecisionCreationRejected('No eligible caregiver');

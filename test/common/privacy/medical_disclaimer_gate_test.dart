@@ -52,6 +52,9 @@ void main() {
       currentMedicalDisclaimerVersion,
     );
     expect(prefs.getInt('medical_disclaimer_local_accepted_at'), isNotNull);
+    expect(prefs.getStringList('consent_events_local'), [
+      startsWith('medicalNotice|granted|$currentMedicalDisclaimerVersion|'),
+    ]);
   });
 
   testWidgets('an older accepted version asks again', (tester) async {
@@ -77,6 +80,9 @@ void main() {
       expect(find.byKey(const ValueKey('medical-disclaimer')), findsNothing);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getInt('medical_disclaimer_parent_accepted_at'), 1000);
+      expect(prefs.getStringList('consent_events_parent'), [
+        'medicalNotice|granted|$currentMedicalDisclaimerVersion|1000',
+      ]);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(_app(uid: 'other'));

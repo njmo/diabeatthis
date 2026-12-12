@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../auth/google_authentication_providers.dart';
 import '../l10n/language.dart';
 import '../widgets/application_backdrop.dart';
+import 'consent_events.dart';
 import 'data_consent.dart';
 
 /// Raise when the notice text changes in substance, so everyone accepts again.
@@ -19,59 +20,84 @@ const _localClaimKey = 'medical_disclaimer_local_claimed_by';
 /// before sign-in). The first account to sign in on this phone takes over
 /// the acceptance given before sign-in; any other account confirms again.
 final medicalDisclaimerAcceptedProvider = FutureProvider<bool>((ref) async {
+  // Re-read after an acceptance arrives from another phone of the account.
+  ref.watch(consentRevisionProvider);
   final uid = ref.watch(googleAccountProvider).asData?.value?.uid;
   final subject = uid ?? localConsentSubject;
   final prefs = await SharedPreferences.getInstance();
   bool accepted(String who) =>
       (prefs.getInt(_versionKey(who)) ?? 0) >= currentMedicalDisclaimerVersion;
   if (accepted(subject)) return true;
+  final localTime = prefs.getInt(_timeKey(localConsentSubject));
   if (uid != null &&
       accepted(localConsentSubject) &&
+      localTime != null &&
       (prefs.getString(_localClaimKey) ?? uid) == uid) {
-    await prefs.setInt(
-      _versionKey(uid),
+    await _recordAcceptance(
+      prefs,
+      uid,
       prefs.getInt(_versionKey(localConsentSubject))!,
+      DateTime.fromMillisecondsSinceEpoch(localTime),
     );
-    await prefs.setInt(
-      _timeKey(uid),
-      prefs.getInt(_timeKey(localConsentSubject)) ??
-          clock.now().millisecondsSinceEpoch,
-    );
-    await prefs.setString(_localClaimKey, uid);
-    consentRecordChanges.add(null);
     return true;
   }
   return false;
 });
 
-Future<void> acceptMedicalDisclaimer(String subject) async {
-  final prefs = await SharedPreferences.getInstance();
-  if (!await prefs.setInt(
-        _timeKey(subject),
-        clock.now().millisecondsSinceEpoch,
-      ) ||
-      !await prefs.setInt(
-        _versionKey(subject),
-        currentMedicalDisclaimerVersion,
-      )) {
+/// Saves the time before the version, so an interrupted save never counts as
+/// accepted without a time, and adds the acceptance to the history.
+Future<void> _recordAcceptance(
+  SharedPreferences prefs,
+  String subject,
+  int version,
+  DateTime at,
+) async {
+  await ConsentEventLog.instance.add(
+    subject,
+    ConsentEvent(
+      kind: medicalNoticeKind,
+      action: ConsentAction.granted,
+      version: version,
+      at: at,
+    ),
+  );
+  if (!await prefs.setInt(_timeKey(subject), at.millisecondsSinceEpoch) ||
+      !await prefs.setInt(_versionKey(subject), version) ||
+      (subject != localConsentSubject &&
+          !await prefs.setString(_localClaimKey, subject))) {
     throw StateError('Notice acceptance could not be saved');
-  }
-  if (subject != localConsentSubject) {
-    await prefs.setString(_localClaimKey, subject);
   }
   consentRecordChanges.add(null);
 }
 
-/// When [subject] accepted the notice, for the account record.
-Future<ConsentHistory?> medicalNoticeHistory(String subject) async {
-  final prefs = await SharedPreferences.getInstance();
-  final version = prefs.getInt(_versionKey(subject));
-  final time = prefs.getInt(_timeKey(subject));
-  if (version == null || time == null) return null;
-  return ConsentHistory(
-    version: version,
-    grantedAt: DateTime.fromMillisecondsSinceEpoch(time),
+const medicalNoticeKind = 'medicalNotice';
+
+Future<void> acceptMedicalDisclaimer(String subject) async => _recordAcceptance(
+  await SharedPreferences.getInstance(),
+  subject,
+  currentMedicalDisclaimerVersion,
+  clock.now(),
+);
+
+/// Takes over an acceptance recorded on another phone of the same account.
+Future<bool> applyMedicalNoticeHistory(String subject) async {
+  final latest = latestConsentEvent(
+    await ConsentEventLog.instance.read(subject),
+    medicalNoticeKind,
   );
+  if (latest == null) return false;
+  final prefs = await SharedPreferences.getInstance();
+  if ((prefs.getInt(_versionKey(subject)) ?? 0) >= latest.version) {
+    return false;
+  }
+  if (!await prefs.setInt(
+        _timeKey(subject),
+        latest.at.millisecondsSinceEpoch,
+      ) ||
+      !await prefs.setInt(_versionKey(subject), latest.version)) {
+    throw StateError('Notice acceptance could not be saved');
+  }
+  return true;
 }
 
 /// Covers the app until the user accepts that it is not a medical device.
@@ -83,22 +109,26 @@ class MedicalDisclaimerGate extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accepted = ref.watch(medicalDisclaimerAcceptedProvider);
-    if (accepted.asData?.value != false) return child;
+    if (accepted.asData?.value == true) return child;
+    // Still loading: cover the app without asking yet. A failed read asks.
+    final waiting = accepted.isLoading && !accepted.hasValue;
     return Stack(
       children: [
         ExcludeSemantics(child: child),
         Positioned.fill(
           // Screens are transparent in the app theme: paint an opaque backdrop.
           child: ApplicationBackdrop(
-            child: MedicalDisclaimerScreen(
-              onAccepted: () async {
-                await acceptMedicalDisclaimer(
-                  ref.read(googleAccountProvider).asData?.value?.uid ??
-                      localConsentSubject,
-                );
-                ref.invalidate(medicalDisclaimerAcceptedProvider);
-              },
-            ),
+            child: waiting
+                ? const SizedBox.expand()
+                : MedicalDisclaimerScreen(
+                    onAccepted: () async {
+                      await acceptMedicalDisclaimer(
+                        ref.read(googleAccountProvider).asData?.value?.uid ??
+                            localConsentSubject,
+                      );
+                      ref.invalidate(medicalDisclaimerAcceptedProvider);
+                    },
+                  ),
           ),
         ),
       ],

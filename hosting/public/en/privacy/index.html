@@ -57,11 +57,11 @@
         <h2>Summary</h2>
         <ul>
           <li>Glucose, insulin, meals, activity and stress notes are data concerning health (Article 9 GDPR). We treat them as specially protected data.</li>
-          <li>Without signing in and without AI features, data stays on your phone. The controller does not receive it.</li>
+          <li>Without signing in and without AI features, the controller does not receive your data. It stays on your phone; it goes only to your Nightscout if you enable writes, and to Android backup if it is on.</li>
           <li>Only data of features you turn on goes to Firebase: family, private backup and account settings. Glucose and insulin are not stored in Firebase.</li>
           <li>Data goes to the AI provider only after your separate consent: meal or day data or a photo when you run an AI feature, and ingredient names and brands to pick icons.</li>
           <li>We do not look at your data or use it for our own purposes: ads, analytics, profiling or model training. We do not sell it or pass it on beyond the service providers described below. Administrator access to cloud data is used only to handle your requests and fix failures.</li>
-          <li>AI requests do not contain your name or email address. With Gemini (Firebase AI), however, Google knows which account a request comes from, and the data may include your notes. Cloud data is not anonymous: it is linked to your account so that family features and the backup work.</li>
+          <li>We do not add your name or email address to AI requests, but they may appear in your notes. With Gemini (Firebase AI), however, Google knows which account a request comes from, and the data may include your notes. Cloud data is not anonymous: it is linked to your account so that family features and the backup work.</li>
         </ul>
       </section>
       <section id="contact">
@@ -72,7 +72,7 @@
         <h2>Data on your phone</h2>
         <p>The app reads data from the Nightscout instance you choose, or from AAPS or xDrip on the same phone: glucose readings, pump and device status, boluses, carbohydrates and temporary targets. It also stores what you enter yourself: meals, ingredients, portions, activities, low treatments and stress events with notes. All of this is kept in the app's local database.</p>
         <p>The phone also holds settings, the Nightscout address and token, a chosen profile photo and a log file. The AI provider API key is kept in the system's encrypted storage. If you enable these options, the app writes temporary targets and low treatment entries to your Nightscout.</p>
-        <p>Data kept only on the phone is not sent to the controller. If Android backup is on, the system may include app data in a backup in your Google account, including settings with the Nightscout address and token.</p>
+        <p>Data kept only on the phone is not sent to the controller. The local history is shared by all accounts signed in on the phone, so one phone should be used by one person. If Android backup is on, the system may include app data in a backup in your Google account, including settings with the Nightscout address and token.</p>
       </section>
       <section id="google">
         <h2>Google account</h2>
@@ -89,7 +89,7 @@
       <section id="optional">
         <h2>AI and external services</h2>
         <ul>
-          <li><strong>Google Gemini (via Firebase AI)</strong> and <strong>OpenAI / ChatGPT</strong>: when you run an AI feature, the selected provider receives a photo of a label or food, or meal or day data, including the glucose course, insulin and your notes. The content does not include your name, email address or Nightscout identifiers; with Gemini the request is linked to your Firebase account. You connect to OpenAI with your own API key or ChatGPT account. With consent, the app also sends ingredient names and brands (no other data) to pick their icons.</li>
+          <li><strong>Google Gemini (via Firebase AI)</strong> and <strong>OpenAI / ChatGPT</strong>: when you run an AI feature, the selected provider receives a photo of a label or food, or meal or day data, including the glucose course, insulin and your notes. We do not add your name, email address or Nightscout identifiers, but notes are sent unchanged; with Gemini the request is linked to your Firebase account. You connect to OpenAI with your own API key or ChatGPT account. With consent, the app also sends ingredient names and brands (no other data) to pick their icons.</li>
           <li><strong>Open Food Facts</strong>: receives only the barcode number when you scan a product.</li>
           <li><strong>Your Nightscout</strong>: data there is subject to that instance's settings.</li>
         </ul>
@@ -100,7 +100,7 @@
         <ul>
           <li>Account, pairing, family features, backup and notifications: providing the service you request (Article 6(1)(b) GDPR).</li>
           <li>Health data in the cloud and in AI features: your explicit consent (Article 6(1)(a) and Article 9(2)(a) GDPR). The app asks for four separate consents: family sharing, the private backup, AI analysis and AI ingredient icons. Each can be given or withdrawn on its own in Settings → Your data. Withdrawal does not affect earlier processing.</li>
-          <li>Confirmations: each person confirms the consents and the notice that the app is not a medical device themselves. We record the text version and the date and time of each confirmation or withdrawal — on the phone and, after sign-in, also on your Firebase account, so the consent can be demonstrated (Article 7(1) GDPR). These records are deleted with the account.</li>
+          <li>Confirmations: each person confirms the consents and the notice that the app is not a medical device themselves. Each confirmation and withdrawal is kept as a separate entry with the text version, date and time — on the phone and, after sign-in, also on your Firebase account, so the consent can be demonstrated (Article 7(1) GDPR). A withdrawal on one phone also applies on the account's other phones once they sync. The entries are deleted with the account. After a withdrawal we stop sending new data and delete data already stored in the cloud at your request.</li>
           <li>Security and abuse prevention (e.g. rate limits, Firebase App Check): legitimate interest (Article 6(1)(f) GDPR).</li>
         </ul>
         <p>We make no automated decisions with legal effects. The app does not make insulin decisions.</p>
@@ -140,7 +140,7 @@
       </section>
       <section id="rights">
         <h2>Your rights and this website</h2>
-        <p>You have the right to access, rectify, erase, restrict and port your data, to object, and to withdraw consent. You can save a copy of the data on your phone in the app: Settings → Database → Export to file. You can lodge a complaint with the Polish supervisory authority (Prezes Urzędu Ochrony Danych Osobowych, ul. Stawki 2, 00-193 Warsaw) or another competent authority.</p>
+        <p>You have the right to access, rectify, erase, restrict and port your data, to object, and to withdraw consent. You can save a copy of the data on your phone in the app: Settings → Database → Export to file. You can lodge a complaint with the Polish supervisory authority (Prezes Urzędu Ochrony Danych Osobowych, ul. Moniuszki 1A, 00-014 Warsaw) or another competent authority.</p>
         <p>This website is served by Firebase Hosting. It requires no sign-in, uses no tracking cookies and shows no family or medical data.</p>
       </section>
       </article>

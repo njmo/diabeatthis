@@ -57,11 +57,11 @@
         <h2>W skrócie</h2>
         <ul>
           <li>Glukoza, insulina, posiłki, aktywność i notatki o stresie to dane dotyczące zdrowia (art. 9 RODO). Traktujemy je jako dane szczególnie chronione.</li>
-          <li>Bez logowania i bez funkcji AI dane zostają na telefonie. Administrator ich nie otrzymuje.</li>
+          <li>Bez logowania i bez funkcji AI administrator nie otrzymuje Twoich danych. Zostają na telefonie; trafiają tylko do Twojego Nightscout, jeśli włączysz zapisy, i do kopii zapasowej Androida, jeśli jest włączona.</li>
           <li>Do chmury Firebase trafiają tylko dane funkcji, które włączasz: rodziny, prywatnej kopii i ustawień konta. Glukoza i insulina nie są zapisywane w Firebase.</li>
           <li>Do dostawcy AI dane trafiają tylko po wyrażeniu osobnej zgody: dane posiłku, dnia lub zdjęcie, gdy uruchomisz funkcję AI, oraz nazwy i marki składników do doboru ikon.</li>
           <li>Nie przeglądamy Twoich danych i nie wykorzystujemy ich do własnych celów: reklam, analityki, profilowania ani trenowania modeli. Nie sprzedajemy ich i nie przekazujemy dalej poza usługodawcami opisanymi niżej. Dostęp administratora do danych w chmurze służy wyłącznie obsłudze Twoich próśb i usuwaniu awarii.</li>
-          <li>W treści zapytań do AI nie ma imienia ani adresu e-mail. Przy Gemini (Firebase AI) Google wie jednak, z którego konta pochodzi zapytanie, a w danych mogą być Twoje notatki. Dane w chmurze nie są anonimowe: są powiązane z Twoim kontem, żeby działała rodzina i kopia.</li>
+          <li>Do zapytań do AI nie dodajemy imienia ani adresu e-mail, ale mogą się one znaleźć w Twoich notatkach. Przy Gemini (Firebase AI) Google wie jednak, z którego konta pochodzi zapytanie, a w danych mogą być Twoje notatki. Dane w chmurze nie są anonimowe: są powiązane z Twoim kontem, żeby działała rodzina i kopia.</li>
         </ul>
       </section>
       <section id="contact">
@@ -72,7 +72,7 @@
         <h2>Dane na telefonie</h2>
         <p>Aplikacja pobiera dane z wybranej przez Ciebie instancji Nightscout albo z AAPS lub xDrip na tym samym telefonie: odczyty glukozy, status pompy i urządzeń, bolusy, węglowodany i cele tymczasowe. Do tego dochodzą dane, które wpisujesz sam: posiłki, składniki, porcje, aktywności, dosładzanie i zdarzenia stresu z notatkami. Wszystko to jest zapisywane w lokalnej bazie aplikacji.</p>
         <p>Na telefonie są też ustawienia, adres i token Nightscout, wybrane zdjęcie profilowe i plik logów. Klucz API dostawcy AI jest w zaszyfrowanym magazynie systemu. Jeśli włączysz te opcje, aplikacja zapisuje w Twoim Nightscout cele tymczasowe i wpisy dosładzania.</p>
-        <p>Dane przechowywane wyłącznie na telefonie nie są przekazywane administratorowi. Jeśli masz włączoną kopię zapasową Androida, system może dołączyć do niej dane aplikacji na Twoim koncie Google, w tym ustawienia z adresem i tokenem Nightscout.</p>
+        <p>Dane przechowywane wyłącznie na telefonie nie są przekazywane administratorowi. Lokalna historia jest wspólna dla wszystkich kont zalogowanych na tym telefonie, dlatego jeden telefon powinien służyć jednej osobie. Jeśli masz włączoną kopię zapasową Androida, system może dołączyć do niej dane aplikacji na Twoim koncie Google, w tym ustawienia z adresem i tokenem Nightscout.</p>
       </section>
       <section id="google">
         <h2>Konto Google</h2>
@@ -89,7 +89,7 @@
       <section id="optional">
         <h2>AI i usługi zewnętrzne</h2>
         <ul>
-          <li><strong>Google Gemini (przez Firebase AI)</strong> i <strong>OpenAI / ChatGPT</strong>: gdy uruchomisz funkcję AI, wybrany dostawca otrzymuje zdjęcie etykiety lub jedzenia albo dane posiłku lub dnia, w tym przebieg glukozy, insulinę i Twoje notatki. Treść nie zawiera imienia, adresu e-mail ani identyfikatorów Nightscout; przy Gemini zapytanie jest powiązane z kontem Firebase. Z OpenAI łączysz się własnym kluczem API lub kontem ChatGPT. Po wyrażeniu zgody aplikacja wysyła też nazwy i marki składników (bez innych danych), żeby dobrać im ikony.</li>
+          <li><strong>Google Gemini (przez Firebase AI)</strong> i <strong>OpenAI / ChatGPT</strong>: gdy uruchomisz funkcję AI, wybrany dostawca otrzymuje zdjęcie etykiety lub jedzenia albo dane posiłku lub dnia, w tym przebieg glukozy, insulinę i Twoje notatki. Nie dodajemy imienia, adresu e-mail ani identyfikatorów Nightscout, ale notatki wysyłamy bez zmian; przy Gemini zapytanie jest powiązane z kontem Firebase. Z OpenAI łączysz się własnym kluczem API lub kontem ChatGPT. Po wyrażeniu zgody aplikacja wysyła też nazwy i marki składników (bez innych danych), żeby dobrać im ikony.</li>
           <li><strong>Open Food Facts</strong>: przy skanowaniu kodu kreskowego otrzymuje sam numer kodu.</li>
           <li><strong>Twój Nightscout</strong>: dane w nim podlegają ustawieniom tej instancji.</li>
         </ul>
@@ -100,7 +100,7 @@
         <ul>
           <li>Konto, parowanie, funkcje rodzinne, kopia i powiadomienia: świadczenie usługi, o którą prosisz (art. 6 ust. 1 lit. b RODO).</li>
           <li>Dane o zdrowiu w chmurze i w funkcjach AI: Twoja wyraźna zgoda (art. 6 ust. 1 lit. a i art. 9 ust. 2 lit. a RODO). Aplikacja prosi o cztery osobne zgody: na udostępnianie rodzinie, na prywatną kopię, na analizę AI i na dobór ikon składników przez AI. Każdą można wyrazić lub cofnąć niezależnie w Ustawienia → Twoje dane. Cofnięcie nie wpływa na wcześniejsze przetwarzanie.</li>
-          <li>Potwierdzenia: każda osoba sama potwierdza zgody i informację, że aplikacja nie jest wyrobem medycznym. Zapisujemy wersję tekstu oraz datę i godzinę potwierdzenia lub cofnięcia — na telefonie, a po zalogowaniu także na Twoim koncie w Firebase, żeby można było wykazać zgodę (art. 7 ust. 1 RODO). Te zapisy usuwamy razem z kontem.</li>
+          <li>Potwierdzenia: każda osoba sama potwierdza zgody i informację, że aplikacja nie jest wyrobem medycznym. Każde potwierdzenie i cofnięcie zapisujemy jako osobny wpis z wersją tekstu, datą i godziną — na telefonie, a po zalogowaniu także na Twoim koncie w Firebase, żeby można było wykazać zgodę (art. 7 ust. 1 RODO). Cofnięcie zgody na jednym telefonie obowiązuje też na innych telefonach tego konta, gdy się zsynchronizują. Wpisy usuwamy razem z kontem. Po cofnięciu zgody przestajemy wysyłać nowe dane, a dane już zapisane w chmurze usuniemy na Twoją prośbę.</li>
           <li>Bezpieczeństwo i ochrona przed nadużyciami (np. limity zapytań, Firebase App Check): prawnie uzasadniony interes (art. 6 ust. 1 lit. f RODO).</li>
         </ul>
         <p>Nie podejmujemy zautomatyzowanych decyzji wywołujących skutki prawne. Aplikacja nie podejmuje decyzji o insulinie.</p>
@@ -140,7 +140,7 @@
       </section>
       <section id="rights">
         <h2>Twoje prawa i ta strona</h2>
-        <p>Masz prawo dostępu do danych, ich sprostowania, usunięcia, ograniczenia przetwarzania i przeniesienia, prawo sprzeciwu oraz prawo cofnięcia zgody. Kopię danych z telefonu zapiszesz w aplikacji: Ustawienia → Baza danych → Eksportuj do pliku. Możesz złożyć skargę do Prezesa Urzędu Ochrony Danych Osobowych (ul. Stawki 2, 00-193 Warszawa) lub innego właściwego organu.</p>
+        <p>Masz prawo dostępu do danych, ich sprostowania, usunięcia, ograniczenia przetwarzania i przeniesienia, prawo sprzeciwu oraz prawo cofnięcia zgody. Kopię danych z telefonu zapiszesz w aplikacji: Ustawienia → Baza danych → Eksportuj do pliku. Możesz złożyć skargę do Prezesa Urzędu Ochrony Danych Osobowych (ul. Moniuszki 1A, 00-014 Warszawa) lub innego właściwego organu.</p>
         <p>Ta strona jest udostępniana przez Firebase Hosting. Nie wymaga logowania, nie używa plików cookie do śledzenia i nie wyświetla danych rodzinnych ani medycznych.</p>
       </section>
       </article>

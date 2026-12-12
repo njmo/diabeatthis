@@ -215,12 +215,13 @@ class SoloMirrorBackup {
     if (!expectedHead.matches(await store.readHead(uid))) {
       throw StateError('Solo backup changed; check again');
     }
+    // Restoring brings the user's own backup back to the phone at their
+    // explicit request; only uploads need the backup consent, so a fresh
+    // install can restore before consenting again.
     final records = await store.download(
       uid: uid,
       head: expectedHead,
-      permitted: () async =>
-          await _localPermitted(uid) &&
-          (hasCloudConsent == null || await hasCloudConsent!(uid)),
+      permitted: () => _localPermitted(uid),
     );
     expectedHead.verify(records);
     if (!await _localPermitted(uid))

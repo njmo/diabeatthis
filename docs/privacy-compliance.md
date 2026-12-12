@@ -11,7 +11,7 @@ wymagania, i zawiera kroki, które trzeba wykonać poza kodem.
 |---|---|
 | Informacja o przetwarzaniu (art. 13) | Arkusz „Jak przechowujemy Twoje dane” w pierwszym kroku konfiguracji i w Ustawieniach (`lib/common/privacy/privacy_info_sheet.dart`), link do polityki na stronie |
 | Wyraźna zgoda na dane o zdrowiu (art. 9 ust. 2 lit. a), osobna dla każdego celu | `lib/common/privacy/data_consent*.dart`, `DataConsentScope`: `family` (zatwierdzenie opiekuna, dołączenie, włączenie synchronizacji rodzinnej), `backup` (prywatna kopia), `ai` (analiza posiłku, dnia, zdjęcia), `icons` (dobór ikon). AI sprawdza zakres per cel w `ConsentGatedAiService` |
-| Rozliczalność zgody (art. 7 ust. 1) | Każde konto potwierdza samo. Wersja tekstu, data i godzina udzielenia i cofnięcia: na telefonie (per konto) i w `users/{uid}/consents/{kind}` (`consent_record_sync.dart`, reguły w `firestore.rules`, test `test/rules/account_consents.test.cjs`). To samo dla informacji o wyrobie medycznym (`medicalNotice`). Zmiana treści: podnieś `currentDataConsentVersion` / `currentMedicalDisclaimerVersion` |
+| Rozliczalność zgody (art. 7 ust. 1) | Każde konto potwierdza samo. Wersja tekstu, data i godzina udzielenia i cofnięcia: na telefonie (per konto) i w `users/{uid}/consentEvents/{kind-action-ms}`, tylko dopisywanie (`consent_events.dart`, `consent_record_sync.dart`, reguły w `firestore.rules`, test `test/rules/account_consents.test.cjs`). To samo dla informacji o wyrobie medycznym (`medicalNotice`). Zmiana treści: podnieś `currentDataConsentVersion` / `currentMedicalDisclaimerVersion` |
 | Cofnięcie zgody (art. 7 ust. 3) | Ustawienia → Twoje dane (pod kontem Google): przełącznik dla każdego celu, jak w reszcie Ustawień; wyłączenie pyta o potwierdzenie |
 | Prawo do usunięcia (art. 17) | Na prośbę na kontakt@diabeatthis.app; w aplikacji Ustawienia → Konto Google → Poproś o usunięcie konta otwiera gotowy e-mail z ID konta. Administrator wykonuje `backend/family/tools/delete_account.cjs` |
 | Prawo do przenoszenia (art. 20) | Ustawienia → Baza danych → Eksportuj do pliku (JSON) |
@@ -26,6 +26,10 @@ wymagania, i zawiera kroki, które trzeba wykonać poza kodem.
    `node tools/delete_account.cjs PROJECT_ID EMAIL`.
 3. Wykonaj: dodaj `--apply`. Dla konta dziecka z podłączonymi opiekunami dodaj też
    `--delete-family-with-caregivers` (usuwa całą rodzinę i członkostwa opiekunów).
+   Skrypt blokuje zapisy do dokumentów konta i odbiera dostęp do danych rodziny
+   przed ich czyszczeniem. Jeśli operacja się przerwie, ponów ją z tym samym UID.
+   Po zakończeniu skrypt usuwa z blokady dane potrzebne do ponowienia, a samą
+   blokadę Firestore usuwa automatycznie po upływie jej ważności.
 4. Odpowiedz z potwierdzeniem. Termin: bez zbędnej zwłoki, najpóźniej miesiąc.
 
 Co usuwa skrypt:
@@ -44,8 +48,9 @@ Co usuwa skrypt:
 
 ### Wdrożenie
 
-1. Strona: w `hosting/` uruchom `firebase deploy --only hosting`.
-2. Skrzynka kontakt@diabeatthis.app musi działać i być sprawdzana.
+1. W `backend/family` uruchom `firebase deploy --only firestore:rules,firestore:indexes` **przed** wydaniem aplikacji i przed użyciem skryptu usuwania kont. Reguły obsługują historię zgód oraz blokadę zapisów klienta podczas usuwania konta. Konfiguracja indeksów włącza automatyczne usuwanie wygasłych blokad.
+2. Strona: publikuje ją workflow po merge do develop (`firebase-hosting.yml`), albo ręcznie w `hosting/` `firebase deploy --only hosting`.
+3. Skrzynka kontakt@diabeatthis.app musi działać i być sprawdzana.
 
 ### Konsola Firebase / Google Cloud
 

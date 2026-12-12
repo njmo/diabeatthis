@@ -4754,7 +4754,7 @@
   "privacyInfoLocalTitle": "On your phone",
   "privacyInfoLocalBody": "We keep your history in the app. Data comes from your Nightscout, AAPS or xDrip. Android backup may include app data.",
   "privacyInfoCloudTitle": "Family sharing",
-  "privacyInfoCloudBody": "With your consent we store meals, ingredients, activities, plans and notes in the Google cloud. Approved caregivers see them, and stress only after a separate consent. Glucose and insulin are not copied there.",
+  "privacyInfoCloudBody": "With your consent we store meals, ingredients, activities, plans, notes and stress entries in the Google cloud. Approved caregivers see them, and stress only after a separate consent. Glucose and insulin are not copied there.",
   "privacyInfoAiTitle": "AI features",
   "privacyInfoAiBody": "With your consent, selected data goes to the AI provider. Before first use we show what we send and to whom.",
   "privacyInfoNoTrackingTitle": "We do not sell your data",
@@ -4774,7 +4774,7 @@
   "deleteAccountBody": "To delete your account and its cloud data, send a message to {email} from the address you sign in with. We do it within one month at the latest and confirm by reply.",
   "deleteAccountFamily": "A caregiver account is disconnected from the family and the child’s data stays. For a child account we delete the family group and the data shared in it; a parent or legal guardian asks for this.",
   "deleteAccountLocal": "Data on this phone stays. Clear it in Settings → Database. We prepare a message with your address and account ID — you send it from your email app.",
-  "dataConsentExistingDeclined": "Without consent, new data is not sent to the family. Give consent in Settings → Your data, or turn off sharing or request account deletion.",
+  "dataConsentExistingDeclined": "Without consent, data is not sent to the family. On the child’s phone sharing is now off; turn it on again in Family sync, and give consent in Settings → Your data.",
   "@deleteAccountBody": {"placeholders": {"email": {"type": "String"}}},
   "deleteAccountSendEmail": "Open email draft",
   "deleteAccountEmailSubject": "DiaBeatThis account deletion",
@@ -4797,7 +4797,7 @@
   "consentQToWhom": "To whom?",
   "consentQController": "Who is responsible for the data?",
   "consentFamilyTitle": "Share data with your family",
-  "consentFamilyWhat": "Meals, ingredients, activities, plans and notes. Stress entries only after a separate consent.",
+  "consentFamilyWhat": "Meals, ingredients, activities, plans and notes. Stress entries with notes are stored in the cloud too, but caregivers see them only after your separate consent.",
   "consentCloudWhere": "In the Google cloud (Firebase). Glucose and insulin from Nightscout or AAPS are not copied there.",
   "consentFamilyCheckbox": "I agree to the storage of the described health data — mine or my child’s — and to sharing it with my family.",
   "consentBackupTitle": "Private cloud backup",
@@ -4823,7 +4823,7 @@
   "consentWithdrawnOn": "Withdrawn {date}",
   "consentRevokeBack": "Back",
   "consentRevokeFamilyTitle": "Withdraw consent to family sharing?",
-  "consentRevokeFamilyBody": "We stop sending new data from this phone and turn sharing off. Once connected to the server, caregivers lose access to the history in the cloud. Data they already downloaded may stay on their phones. The history on this phone stays.",
+  "consentRevokeFamilyBody": "We stop sending new data from this phone and turn sharing off. Once connected to the server, caregivers lose access to the history in the cloud. Data they already downloaded may stay on their phones. We delete the data stored in the cloud at your request: Settings → Google account or kontakt@diabeatthis.app.",
   "consentRevokeBackupTitle": "Withdraw consent to the private backup?",
   "consentRevokeBackupBody": "You cannot create a new backup. Delete the existing one in the backup settings or by requesting account deletion.",
   "consentRevokeAiTitle": "Withdraw consent to AI analysis?",
@@ -4843,5 +4843,6 @@
   "medicalDisclaimerDataBody": "Readings from Nightscout and AAPS may be delayed. The app does not replace a glucose meter, CGM or medical advice.",
   "medicalDisclaimerEmergencyLead": "If you feel unwell",
   "medicalDisclaimerEmergencyBody": "Follow your care team’s plan. In a medical emergency, call your local emergency number.",
-  "deleteAccountCopyAddress": "Copy address"
+  "deleteAccountCopyAddress": "Copy address",
+  "dataConsentExistingDeclinedCaregiver": "Without consent you cannot add the child’s data to the family. Give consent in Settings → Your data."
 }

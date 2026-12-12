@@ -8,8 +8,10 @@ ma do nich dostęp i jak je usunąć. Formalna polityka prywatności jest na
 
 - Dane o glukozie, insulinie, posiłkach i aktywności dotyczą zdrowia. Traktujemy
   je jako dane wrażliwe.
-- **Bez logowania i bez funkcji AI dane zostają na telefonie.** Aplikacja
-  pobiera je z Twojego Nightscout albo z AAPS na tym samym telefonie.
+- **Bez logowania i bez funkcji AI nie otrzymujemy Twoich danych.** Aplikacja
+  pobiera je z Twojego Nightscout albo z AAPS na tym samym telefonie. Poza
+  telefon trafiają tylko do Twojego Nightscout (jeśli włączysz zapisy) i do
+  kopii zapasowej Androida (jeśli jest włączona).
 - Do chmury (Firebase, Google) trafiają tylko dane funkcji, które sam włączasz:
   rodziny, prywatnej kopii w chmurze i ustawień konta.
 - Do AI dane trafiają dopiero po osobnej zgodzie: przy funkcji AI, którą
@@ -97,7 +99,7 @@ udostępnia historii.
 
 Wiadomości czatu wygasają po okresie ustawionym dla rodziny: 1 dzień, 7 dni
 (domyślnie), 30 dni albo bez wygasania. Przy braku wygasania zostają w chmurze
-do usunięcia konta.
+do usunięcia rodziny (konta dziecka).
 
 ### Prywatna kopia w chmurze
 
@@ -114,8 +116,8 @@ rodzaje danych co udostępnianie rodzinie. Powstaje tylko na Twoje polecenie.
 | Open Food Facts | Gdy zeskanujesz kod kreskowy | Sam numer kodu kreskowego |
 | Twój Nightscout | Zawsze, gdy jest skonfigurowany | Zapytania o dane i zapisy wybranych wpisów |
 
-Dane wysyłane do analizy AI nie zawierają imienia, adresu e-mail ani
-identyfikatorów Nightscout. Zawierają jednak dane zdrowotne: przebieg glukozy,
+Do danych wysyłanych do analizy AI nie dodajemy imienia, adresu e-mail ani
+identyfikatorów Nightscout, ale notatki wysyłamy bez zmian. Zawierają jednak dane zdrowotne: przebieg glukozy,
 insulinę, posiłki i aktywność z analizowanego okresu. Jeśli nie chcesz ich
 wysyłać, nie używaj analizy AI. Pozostałe funkcje działają bez niej.
 
@@ -143,13 +145,21 @@ Każda osoba potwierdza zgody i informację o ograniczeniach aplikacji sama, na
 swoim telefonie. Telefon dziecka konfiguruje rodzic lub opiekun prawny, więc to
 on potwierdza w imieniu dziecka.
 
-Zapisujemy wersję tekstu oraz datę i godzinę potwierdzenia albo cofnięcia:
+Każde potwierdzenie i cofnięcie zapisujemy jako osobny wpis z wersją tekstu, datą i godziną:
 
 - na telefonie, osobno dla każdego konta (przed zalogowaniem — dla telefonu;
   pierwsze konto, które się zaloguje, przejmuje to potwierdzenie, a każde kolejne
   potwierdza samo),
-- po zalogowaniu także na koncie w Firebase (`users/{uid}/consents`), żeby dało się
-  wykazać zgodę. Zapisy znikają razem z kontem.
+- po zalogowaniu także na koncie w Firebase (`users/{uid}/consentEvents`), jako
+  historia, której aplikacja nie może zmienić ani usunąć. Zapisy znikają razem z
+  kontem.
+
+Cofnięcie zgody na jednym telefonie działa też na pozostałych telefonach tego
+konta po synchronizacji (przy starcie aplikacji i co pół godziny). Po cofnięciu
+nowe dane nie są wysyłane; dane już zapisane w chmurze usuwamy na prośbę.
+
+Lokalna historia jest wspólna dla kont zalogowanych na jednym telefonie, więc
+jeden telefon powinien służyć jednej osobie.
 
 ## Jak usunąć dane
 
@@ -159,7 +169,7 @@ Zapisujemy wersję tekstu oraz datę i godzinę potwierdzenia albo cofnięcia:
 | Pojedyncze wpisy | Usuń wpis w historii posiłków, aktywności lub dosładzania |
 | Wszystkie dane na telefonie | Wyczyść dane aplikacji w ustawieniach Androida albo odinstaluj aplikację |
 | Prywatna kopia w chmurze | **Prywatna kopia w chmurze → Usuń prywatną kopię** |
-| Historia czatu | Krótszy okres wygasania. **Czat → Wyczyść moją historię** tylko ukrywa wiadomości u Ciebie; z chmury znikają po okresie wygasania albo z usunięciem konta |
+| Historia czatu | Krótszy okres wygasania. **Czat → Wyczyść moją historię** tylko ukrywa wiadomości u Ciebie; z chmury znikają po okresie wygasania albo z usunięciem rodziny |
 | Dostęp opiekuna | Odłącz konto w ustawieniach rodziny. Opiekun traci dostęp, ale dane już wyświetlone na jego telefonie zostają na tym telefonie |
 | Klucz AI | **Ustawienia AI → Usuń zapisany klucz** lub **Odłącz ChatGPT** |
 | Konto i wszystkie dane w Firebase | Napisz na **kontakt@diabeatthis.app** z adresu konta. Gotową wiadomość otworzysz w **Ustawienia → Konto Google → Poproś o usunięcie konta**. Usuwamy w ciągu miesiąca. Przy koncie dziecka usuwamy całą rodzinę; prosi o to rodzic lub opiekun prawny. Szczegóły w [polityce prywatności](https://diabeatthis.app/privacy/#delete-account) |

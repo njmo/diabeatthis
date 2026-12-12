@@ -1,6 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Account-local writes do not acquire a family membership. Deletion
+    // revokes that membership separately before sweeping the family data.
+    function accountWritesOpen() {
+      return !exists(/databases/$(database)/documents/accountDeletionFences/$(hashing.sha256(request.auth.uid).toHexString().lower()));
+    }
     function chatMembershipEpoch(member) {
       // Membership writes use URL-safe invitation IDs and integer milliseconds.
       return hashing.sha256('["' + member.get('invitationId', '') + '",'
@@ -122,8 +127,10 @@ service cloud.firestore {
             + (previous.get('enabled', true) && !next.enabled ? 1 : 0);
       }
       allow get: if ownGoogleAccount();
-      allow create: if ownGoogleAccount() && (validAccountToggle({}) || validHistoryClear({}));
-      allow update: if ownGoogleAccount() && (validAccountToggle(resource.data) || validHistoryClear(resource.data));
+      allow create: if ownGoogleAccount() && accountWritesOpen()
+        && (validAccountToggle({}) || validHistoryClear({}));
+      allow update: if ownGoogleAccount() && accountWritesOpen()
+        && (validAccountToggle(resource.data) || validHistoryClear(resource.data));
     }
     match /families/{familyId}/chatOperationReceipts/{receiptId} {
       function ownClearReceipt(epoch) {
@@ -969,7 +976,7 @@ service cloud.firestore {
       allow create, update: if request.auth != null && request.auth.uid == uid
         && binding().role == 'managingCaregiver' && canReadChatFamilyMetadata(binding().familyId)
         && request.resource.data.keys().hasOnly(['enabled'])
-        && request.resource.data.enabled is bool;
+        && request.resource.data.enabled is bool && accountWritesOpen();
     }
     // Older mobile builds still listen to these signals during cutover.
     match /familyMirrorSignals/{uid} {
@@ -2205,7 +2212,7 @@ service cloud.firestore {
           && request.auth.token.email_verified == true;
       }
       allow get: if ownGoogleAccount();
-      allow create, update: if ownGoogleAccount() && request.resource.data == {'at': request.time};
+      allow create, update: if ownGoogleAccount() && request.resource.data == {'at': request.time} && accountWritesOpen();
     }
     // Existing private snapshots remain deletable by their verified owner.
     // New snapshots require no active family.
@@ -2247,9 +2254,9 @@ service cloud.firestore {
           && getAfter(marker).data.state == 'published';
       }
       allow get: if ownsSoloMirrorAccount(uid);
-      allow create, update: if canCreateSoloMirror(uid) && publishesGeneration(request.resource.data);
+      allow create, update: if canCreateSoloMirror(uid) && publishesGeneration(request.resource.data) && accountWritesOpen();
       allow delete: if ownsSoloMirrorAccount(uid)
-        && getAfter(soloMarkerPath(uid, resource.data.generationId)).data.state == 'deleting';
+        && getAfter(soloMarkerPath(uid, resource.data.generationId)).data.state == 'deleting' && accountWritesOpen();
       match /generations/{generationId} {
         function validMarker(value) {
           return value.keys().hasOnly(['state', 'createdAt'])
@@ -2271,12 +2278,12 @@ service cloud.firestore {
         allow create: if canCreateSoloMirror(uid) && soloGenerationId(generationId)
           && validMarker(request.resource.data)
           && request.resource.data.state == 'staging'
-          && request.resource.data.createdAt == request.time;
-        allow update: if ownsSoloMirrorAccount(uid) && soloGenerationId(generationId)
+          && request.resource.data.createdAt == request.time && accountWritesOpen();
+        allow update: if ownsSoloMirrorAccount(uid) && accountWritesOpen() && soloGenerationId(generationId)
           && validTransition()
           && (request.resource.data.state == 'deleting' || canCreateSoloMirror(uid));
         allow delete: if ownsSoloMirrorAccount(uid) && soloGenerationId(generationId)
-          && resource.data.state == 'deleting' && soloInactiveAfter(uid, generationId);
+          && resource.data.state == 'deleting' && soloInactiveAfter(uid, generationId) && accountWritesOpen();
         match /records/{recordId} {
           function validSoloRecord(value) {
             return value.keys().hasAll(['kind', 'id', 'payload'])
@@ -2295,10 +2302,10 @@ service cloud.firestore {
           allow create: if canCreateSoloMirror(uid) && soloGenerationId(generationId)
             && get(soloMarkerPath(uid, generationId)).data.state == 'staging'
             && getAfter(soloMarkerPath(uid, generationId)).data.state == 'staging'
-            && soloInactiveAfter(uid, generationId) && validSoloRecord(request.resource.data);
+            && soloInactiveAfter(uid, generationId) && validSoloRecord(request.resource.data) && accountWritesOpen();
           allow delete: if ownsSoloMirrorAccount(uid) && soloGenerationId(generationId)
             && get(soloMarkerPath(uid, generationId)).data.state == 'deleting'
-            && soloInactiveAfter(uid, generationId);
+            && soloInactiveAfter(uid, generationId) && accountWritesOpen();
         }
       }
     }
@@ -2317,8 +2324,9 @@ service cloud.firestore {
           && (value.residenceCountry == null
             || (value.residenceCountry is string && value.residenceCountry.matches('^[A-Z]{2}$')));
       }
-      allow get, delete: if ownsSettings();
-      allow create, update: if ownsSettings() && validSettings(request.resource.data);
+      allow get: if ownsSettings();
+      allow delete: if ownsSettings() && accountWritesOpen();
+      allow create, update: if ownsSettings() && validSettings(request.resource.data) && accountWritesOpen();
     }
     match /users/{uid}/settings/synchronization {
       function ownsSyncSettings() {
@@ -2340,29 +2348,41 @@ service cloud.firestore {
           && value.historySource in ['cloud', 'local', 'local_on_mobile']
           && value.mirrorToLocal is bool;
       }
-      allow get, delete: if ownsSyncSettings();
-      allow create, update: if ownsSyncSettings() && validSyncSettings(request.resource.data);
+      allow get: if ownsSyncSettings();
+      allow delete: if ownsSyncSettings() && accountWritesOpen();
+      allow create, update: if ownsSyncSettings() && validSyncSettings(request.resource.data) && accountWritesOpen();
     }
-    // Confirmations (consents and the medical notice) with date and time,
-    // recorded by the account's own phone (GDPR art. 7(1)).
-    match /users/{uid}/consents/{kind} {
-      function ownsConsents() {
+    // Consent history (consents and the medical notice): every confirmation
+    // and withdrawal with its date and time, added by the account's own phones
+    // and never changed or deleted by them (GDPR art. 7(1)). Account deletion
+    // removes it on the server.
+    match /users/{uid}/consentEvents/{eventId} {
+      function ownsConsentEvents() {
         return request.auth != null && request.auth.uid == uid
           && request.auth.token.firebase.sign_in_provider == 'google.com'
-          && request.auth.token.email_verified == true
-          && kind in ['family', 'backup', 'ai', 'icons', 'medicalNotice'];
+          && request.auth.token.email_verified == true;
       }
-      function validConsent(value) {
-        let fields = ['schemaVersion', 'version', 'grantedAt', 'withdrawnAt', 'recordedAt'];
-        return value.keys().hasAll(fields) && value.keys().hasOnly(fields)
+      function validConsentEvent(value) {
+        let fields = ['schemaVersion', 'kind', 'action', 'version', 'at', 'recordedAt'];
+        let revision = value.get('revision', 0);
+        let baseId = value.kind + '-' + value.action + '-' + string(value.at.toMillis());
+        return value.keys().hasAll(fields) && value.keys().hasOnly(fields.concat(['revision']))
           && value.schemaVersion is int && value.schemaVersion == 1
+          && value.kind in ['family', 'backup', 'ai', 'icons', 'medicalNotice']
+          && value.action in ['granted', 'withdrawn']
+          && (value.kind != 'medicalNotice' || value.action == 'granted')
           && value.version is int && value.version >= 1 && value.version <= 1000
-          && value.grantedAt is timestamp
-          && (value.withdrawnAt == null || value.withdrawnAt is timestamp)
-          && value.recordedAt == request.time;
+          && value.at is timestamp
+          && value.recordedAt == request.time
+          && revision is int && revision >= 0
+          && (revision == 0 ? !('revision' in value) && eventId == baseId
+            : eventId == baseId + '-' + string(revision));
       }
-      allow get, delete: if ownsConsents();
-      allow create, update: if ownsConsents() && validConsent(request.resource.data);
+      allow get, list: if ownsConsentEvents();
+      allow create: if ownsConsentEvents() && validConsentEvent(request.resource.data) && accountWritesOpen();
+      // A retried upload may only refresh when it was recorded.
+      allow update: if ownsConsentEvents() && validConsentEvent(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['recordedAt']) && accountWritesOpen();
     }
     match /users/{uid}/family/current {
       allow get: if request.auth != null && request.auth.uid == uid
@@ -2401,11 +2421,12 @@ service cloud.firestore {
             ? canReadChatShortcuts(value.familyId, chatOwner(uid, value.epoch), false)
             : isChatMember(value.familyId, chatOwner(uid, value.epoch), false));
       }
-      allow get, delete: if ownsSlot();
-      allow create: if ownsSlot() && binding(request.resource.data);
-      allow update: if ownsSlot() && binding(request.resource.data)
+      allow get: if ownsSlot();
+      allow delete: if ownsSlot() && accountWritesOpen();
+      allow create: if ownsSlot() && binding(request.resource.data) && accountWritesOpen();
+      allow update: if (ownsSlot() && binding(request.resource.data)
         && (resource.data.installationId != request.resource.data.installationId
-          || request.resource.data.counter > resource.data.counter);
+          || request.resource.data.counter > resource.data.counter)) && accountWritesOpen();
     }
     match /familyNotificationJobs/{document=**} { allow read, write: if false; }
     // The published food catalog is shared by standalone and signed-in users.

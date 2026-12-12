@@ -13,7 +13,10 @@ Future<bool> ensureDataConsent(
   DataConsentStore? store,
 }) async {
   final consents = store ?? DataConsentStore.instance;
-  if (await consents.has(scope)) return true;
+  // The account is fixed before asking: a sign-in change while the dialog is
+  // open must not record the answer for someone else.
+  final subject = consents.currentSubject;
+  if (await consents.has(scope, subject: subject)) return true;
   if (!context.mounted) return false;
   // Taken now: the caller may be gone when the dialog closes.
   ProviderContainer? container;
@@ -26,8 +29,8 @@ Future<bool> ensureDataConsent(
     context: context,
     builder: (_) => DataConsentDialog(scope: scope),
   );
-  if (accepted != true) return false;
-  await consents.grant(scope);
+  if (accepted != true || consents.currentSubject != subject) return false;
+  await consents.grant(scope, subject: subject);
   // Settings show the new consent and its withdraw button straight away.
   container?.invalidate(dataConsentProvider(scope));
   return true;

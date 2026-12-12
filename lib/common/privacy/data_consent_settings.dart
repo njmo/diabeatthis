@@ -18,6 +18,7 @@ class DataConsentSettings extends ConsumerWidget {
     final store = ref.read(dataConsentStoreProvider);
 
     Future<void> revoke(DataConsentScope scope) async {
+      final subject = store.currentSubject;
       final texts = consentTexts(lang, scope);
       final confirmed = await showDialog<bool>(
         context: context,
@@ -38,11 +39,12 @@ class DataConsentSettings extends ConsumerWidget {
           ],
         ),
       );
-      if (confirmed != true) return;
+      // Another account signed in meanwhile: its consent stays untouched.
+      if (confirmed != true || store.currentSubject != subject) return;
       if (scope == DataConsentScope.family) {
-        await withdrawFamilyConsent(ref);
+        await withdrawFamilyConsent(ref, subject: subject);
       } else {
-        await store.revoke(scope);
+        await store.revoke(scope, subject: subject);
       }
       ref.invalidate(dataConsentProvider(scope));
     }

@@ -1,7 +1,7 @@
 'use strict';
 const {randomBytes} = require('node:crypto');
 const {FamilyError, id, exact, secret, hash, matches, profile, randomCrockford8, normalizeCrockford, formatCrockford8, codeDigest} = require('./security.cjs');
-const {chatMemberProfile} = require('./chat_member_profile.cjs');
+const {chatMemberProfile, stageRetiredCaregiverChat} = require('./chat_member_profile.cjs');
 const {familyMembershipPath} = require('./family_membership_path.cjs');
 const INVITE_MS = 5 * 60 * 1000;
 const CODE_GRACE_MS = 60 * 60 * 1000;
@@ -248,22 +248,13 @@ function createFamilyService({store, auth, now = Date.now}) {
       const lastManagerLeaving = leavingSelf && state.family.managerUids.length === 1;
       const invitation = lastManagerLeaving && state.family.activeInviteId ? await read(tx, inviteRef(state.family.activeInviteId)) : null;
       const deviceSlots = await tx.get(store.collection(`familyPushDevices/${targetId}/slots`));
-      const targetEpoch = hash(JSON.stringify([target.invitationId ?? '', target.joinedAt ?? 0]));
-      const chatOwner = hash(`${targetId}:${targetEpoch}`);
-      tx.set(store.doc(`families/${state.fid}/privateChatCleanup/${chatOwner}`), {
-        caregiverUid: targetId,
-        epoch: targetEpoch,
-        conversationId: targetId,
-      });
+      const targetEpoch = chatMemberProfile(target).epoch;
+      stageRetiredCaregiverChat(store, tx, state.fid, targetId, targetEpoch);
       if (invitation && ['open', 'pending'].includes(invitation.state)) writeInvite(tx, state.family.activeInviteId, invitation, {state: 'cancelled'});
       for (const slot of deviceSlots.docs) {
         const device = slot.data();
         if (device.familyId === state.fid && device.epoch === targetEpoch) tx.delete(slot.ref);
       }
-      tx.delete(store.doc(`families/${state.fid}/chatProfiles/${targetId}`));
-      tx.delete(store.doc(`families/${state.fid}/chatShortcutOrders/${chatOwner}`));
-      tx.delete(store.doc(`families/${state.fid}/chatShortcuts/${chatOwner}`));
-      tx.delete(store.doc(`families/${state.fid}/chatInboxes/${chatOwner}`));
       tx.delete(membersRef(state.fid).doc(targetId)); tx.delete(accountRef(targetId));
       tx.delete(legacyAccountRef(targetId));
       tx.update(familyRef(state.fid), {memberUids: state.family.memberUids.filter(id => id !== targetId), managerUids: state.family.managerUids.filter(id => id !== targetId), ...(lastManagerLeaving ? {activeInviteId: null} : {})});
