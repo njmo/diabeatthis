@@ -66,7 +66,12 @@ class _DataConsentDialogState extends State<DataConsentDialog> {
             controlAffinity: ListTileControlAffinity.leading,
             value: checked,
             onChanged: (value) => setState(() => checked = value ?? false),
-            title: Text(lang.dataConsentCheckbox),
+            title: Text(
+              lang.dataConsentCheckbox,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
         ],
       ),

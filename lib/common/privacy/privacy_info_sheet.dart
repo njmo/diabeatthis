@@ -15,18 +15,21 @@ Uri privacyPolicyUri(Locale locale) => Uri.https(
 class PrivacyInfoSheet extends StatelessWidget {
   const PrivacyInfoSheet({super.key});
 
-  static Future<void> show(BuildContext context) =>
-      showResponsiveBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        builder: (sheetContext) => Localizations.override(
-          context: sheetContext,
-          locale: Localizations.localeOf(context),
-          child: const PrivacyInfoSheet(),
-        ),
-      );
+  static Future<void> show(BuildContext context) {
+    // Read now: the opening widget may be gone while the sheet is open.
+    final locale = Localizations.localeOf(context);
+    return showResponsiveBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => Localizations.override(
+        context: sheetContext,
+        locale: locale,
+        child: const PrivacyInfoSheet(),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
