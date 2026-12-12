@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/language.dart';
+import '../widgets/application_backdrop.dart';
 
 /// Raise when the notice text changes in substance, so everyone accepts again.
 const currentMedicalDisclaimerVersion = 1;
@@ -35,11 +36,14 @@ class MedicalDisclaimerGate extends ConsumerWidget {
       children: [
         ExcludeSemantics(child: child),
         Positioned.fill(
-          child: MedicalDisclaimerScreen(
-            onAccepted: () async {
-              await acceptMedicalDisclaimer();
-              ref.invalidate(medicalDisclaimerAcceptedProvider);
-            },
+          // Screens are transparent in the app theme: paint an opaque backdrop.
+          child: ApplicationBackdrop(
+            child: MedicalDisclaimerScreen(
+              onAccepted: () async {
+                await acceptMedicalDisclaimer();
+                ref.invalidate(medicalDisclaimerAcceptedProvider);
+              },
+            ),
           ),
         ),
       ],

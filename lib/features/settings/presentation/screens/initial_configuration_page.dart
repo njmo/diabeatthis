@@ -459,13 +459,13 @@ class InitialConfigurationPage extends ConsumerWidget {
           },
           onSavePatient: (value) async {
             if (!await mayFinish(value)) return false;
-            if (value.shareData &&
-                (!context.mounted ||
-                    !await ensureDataConsent(
-                      context,
-                      DataConsentScope.cloud,
-                    ))) {
-              return false;
+            if (value.shareData) {
+              if (!context.mounted) return false;
+              // Declining continues the setup without family sharing; it can
+              // be turned on later in the family settings.
+              if (!await ensureDataConsent(context, DataConsentScope.cloud)) {
+                value.selected.remove(SetupFeatureId.familyChat);
+              }
             }
             final controller = ref.read(
               initialConfigurationControllerProvider.notifier,
