@@ -1,5 +1,6 @@
 import 'package:diabeatthis/common/family_sync/presentation/models/family_meal_details.dart';
 import 'package:diabeatthis/common/presentation/details/meal_preview_controller.dart';
+import 'package:diabeatthis/common/widgets/swipeable_cards.dart';
 import 'package:diabeatthis/core/domain/model/manual_bolus.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/features/meals/data/models/meal_analysis_data.dart';
@@ -49,7 +50,7 @@ void main() {
           linkedMeals: const [],
           timelineEvents: const [],
         );
-        await tester.pumpWidget(
+        Future<void> show({required bool loaded}) => tester.pumpWidget(
           ProviderScope(
             overrides: [
               databaseProvider.overrideWith(
@@ -60,14 +61,30 @@ void main() {
               home: Scaffold(
                 body: MealPageBody.controlled(
                   controller: MealPreviewController(
-                    base.copyWith(analysis: data),
-                    showAnalysis: true,
+                    loaded ? base.copyWith(analysis: data) : base,
+                    showAnalysis: loaded,
                   ),
                 ),
               ),
             ),
           ),
         );
+        await show(loaded: false);
+        await tester.pumpAndSettle();
+        if (fullWindow) {
+          await tester.tap(find.text('Działanie aplikacji'));
+          await tester.pumpAndSettle();
+        }
+        await show(loaded: true);
+        await tester.pumpAndSettle();
+        final cards = tester.widget<SwipeableCards>(
+          find.byType(SwipeableCards),
+        );
+        expect(
+          cards.labels[cards.controller.index],
+          fullWindow ? 'Działanie aplikacji' : 'Porcja i makro',
+        );
+        cards.controller.animateTo(0);
         await tester.pumpAndSettle();
         expect(find.byType(MealReviewSummary), findsOneWidget);
         expect(find.byType(MealChartsSection), findsOneWidget);

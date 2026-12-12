@@ -70,7 +70,18 @@ class MealPageBody extends HookConsumerWidget {
           ? null
           : (time) => sharedSelection.value = time,
     );
+    final sharedTab = useMemoized(() => ValueNotifier<int?>(null), [
+      details.meal.id,
+      canUseLocalActions,
+    ]);
+    final overviewOffset = source.showAnalysis && showOverview ? 1 : 0;
+    final selectedSharedTab = sharedTab.value;
     final controller = useTabController(
+      initialIndex: canUseLocalActions || selectedSharedTab == null
+          ? 0
+          : selectedSharedTab < 0 && overviewOffset == 0
+          ? 0
+          : selectedSharedTab + overviewOffset,
       initialLength: !source.showAnalysis
           ? 2
           : complete && canUseLocalActions
@@ -86,6 +97,17 @@ class MealPageBody extends HookConsumerWidget {
         canUseLocalActions,
       ],
     );
+    useEffect(() {
+      if (canUseLocalActions) return null;
+      void rememberTab() {
+        sharedTab.value = controller.index - overviewOffset;
+      }
+
+      rememberTab();
+      controller.addListener(rememberTab);
+      return () => controller.removeListener(rememberTab);
+    }, [controller]);
+    useEffect(() => sharedTab.dispose, [sharedTab]);
     if (details.meal.status == 'planned') {
       return PlannedMealPreview(
         state: state,

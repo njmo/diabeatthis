@@ -5,7 +5,9 @@ import 'package:diabeatthis/common/auth/google_authentication_providers.dart';
 import 'package:diabeatthis/common/backend/authenticated_callable_transport.dart';
 import 'package:diabeatthis/common/family_sync/family_plan_submission_store.dart';
 import 'package:diabeatthis/common/family_sync/family_planning_controller.dart';
+import 'package:diabeatthis/common/family_sync/family_planning_session_provider.dart';
 import 'package:diabeatthis/common/family_sync/presentation/family_record_page.dart';
+import 'package:diabeatthis/common/widgets/application_backdrop.dart';
 import 'package:diabeatthis/core/drift/database_impl.dart';
 import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:drift/native.dart';
@@ -18,6 +20,74 @@ import '../../helpers/localized_material_app.dart';
 import 'family_collection_fixtures.dart';
 
 void main() {
+  testWidgets('a consultation opens the full meal on its own backdrop', (
+    tester,
+  ) async {
+    const fullSession = (uid: 'parent', home: false, mealId: 2, context: false);
+    final db = DatabaseImpl(NativeDatabase.memory());
+    addTearDown(db.close);
+    final rows = familyCollectionFixtures();
+    final contextOnly =
+        FamilyPlanningController(
+            () => 'parent',
+            FamilyPlanSubmissionStore(db),
+            view: () => {'view': 'meal', 'mealId': 2, 'context': true},
+          )
+          ..uid = 'parent'
+          ..owner = 'child'
+          ..source = 'source-a'
+          ..complete = true;
+    final full = FamilyPlanningController(
+      () => 'parent',
+      FamilyPlanSubmissionStore(db),
+      view: () => {'view': 'meal', 'mealId': 2, 'context': false},
+      readMirror:
+          ({
+            required account,
+            required view,
+            required after,
+            required previousOwner,
+            required previousSource,
+          }) async => {
+            'ownerUid': 'child',
+            'sourceId': 'source-a',
+            'records': [
+              ...rows,
+              mirrorRow('mealWizardLinks', 7, {'meal_id': 2}),
+            ],
+          },
+    );
+    addTearDown(contextOnly.dispose);
+    addTearDown(full.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          googleAccountProvider.overrideWith(
+            (_) => Stream.value(const GoogleAccount(uid: 'parent')),
+          ),
+          familyPlanningSessionProvider(fullSession).overrideWith((_) => full),
+        ],
+        child: localizedMaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () =>
+                    FamilyRecordPage.open(context, contextOnly, 'meals', 2),
+                child: const Text('Open from message'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open from message'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ApplicationBackdrop), findsOneWidget);
+    expect(find.text('Lunch'), findsOneWidget);
+    expect(find.text('Powiązane wpisy zewnętrzne'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final scopeView in ['mealPlanning', 'ingredientCatalog']) {
     test('$scopeView becomes ready without legacy commands', () async {
       final db = DatabaseImpl(NativeDatabase.memory());
@@ -129,10 +199,7 @@ void main() {
             const CallableIdentity('parent', 'token', 'check'),
       );
       final family =
-          FamilyPlanningController(
-              () => uid,
-              FamilyPlanSubmissionStore(db),
-            )
+          FamilyPlanningController(() => uid, FamilyPlanSubmissionStore(db))
             ..uid = uid
             ..owner = 'child'
             ..source = 'source-a'

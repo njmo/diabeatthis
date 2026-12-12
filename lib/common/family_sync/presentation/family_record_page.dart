@@ -24,6 +24,7 @@ import '../../presentation/details/ingredient_preview_controller.dart';
 import '../../presentation/details/meal_preview_controller.dart';
 import '../../presentation/details/nightscout_record_history.dart';
 import '../../routing/owned_route_registry.dart';
+import '../../widgets/application_backdrop.dart';
 import '../family_access_scope.dart';
 import '../family_activity_history_reader.dart';
 import '../family_catalog_reader.dart';
@@ -88,7 +89,10 @@ class FamilyRecordPage extends ConsumerWidget {
     final requiresDetail =
         kind == 'meals' &&
         (family.pagedMealHistory ||
-            (view != null && (view['view'] != 'meal' || view['mealId'] != id)));
+            (view != null &&
+                (view['view'] != 'meal' ||
+                    view['mealId'] != id ||
+                    view['context'] == true)));
     if (kind == 'ingredients' &&
         (view?['view'] != 'ingredient' || view?['ingredientId'] != id)) {
       final container = ProviderScope.containerOf(context, listen: false);
@@ -116,7 +120,9 @@ class FamilyRecordPage extends ConsumerWidget {
       editMeal: editMeal,
       readActivityCatalog: readActivityCatalog,
     );
-    final route = MaterialPageRoute<void>(builder: (_) => page);
+    final route = MaterialPageRoute<void>(
+      builder: (_) => kind == 'meals' ? ApplicationBackdrop(child: page) : page,
+    );
     final owner = routeOwner ?? family;
     OwnedRouteRegistry.register(owner, route);
     return Navigator.of(context)
@@ -277,6 +283,7 @@ class FamilyRecordPage extends ConsumerWidget {
                               includeLocalContext: false,
                             ),
                         fallback: mealBody(),
+                        showLoadingWithFallback: false,
                         showFallbackOnEmpty: true,
                         builder: (data) => mealBody(analysis: data),
                       );

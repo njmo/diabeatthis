@@ -99,7 +99,12 @@ class FamilyRequestCard extends ConsumerWidget {
         details.mealChangeToken != null &&
         details.mirrorConsentRevision != null;
     final subscription = container.listen(
-      familyDecisionMealSessionProvider((uid: uid, mealId: details.mealId)),
+      familyPlanningSessionProvider((
+        uid: uid,
+        home: false,
+        mealId: details.mealId,
+        context: false,
+      )),
       (_, _) {},
     );
     try {

@@ -28,6 +28,7 @@ void main() {
             home: Scaffold(
               body: NightscoutRecordHistory<String>(
                 recordKey: 'family/record',
+                showLoadingWithFallback: false,
                 fallback: const Text('Recorded activity details'),
                 load: (ref, history) =>
                     ++calls == 1 ? first.future : Future.value('Statistics'),
@@ -40,6 +41,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('Recorded activity details'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       first.completeError(StateError('secret-token@example.test'));
       await tester.pumpAndSettle();
       expect(find.text('Recorded activity details'), findsOneWidget);
