@@ -23,29 +23,39 @@ const USER_DOCUMENTS = [
 function createAccountDeletion({store, auth, family, recursiveDelete}) {
   const read = async (tx, ref) => (await tx.get(ref)).data();
 
+  // Deletes in pages until nothing matches, so no personal data is left behind.
   async function deleteWhere(collection, field, value) {
-    await store.runTransaction(async tx => {
-      const rows = await tx.get(store.collection(collection).where(field, '==', value).limit(400));
-      for (const row of rows.docs) tx.delete(row.ref);
-    });
+    for (;;) {
+      const count = await store.runTransaction(async tx => {
+        const rows = await tx.get(store.collection(collection).where(field, '==', value).limit(400));
+        for (const row of rows.docs) tx.delete(row.ref);
+        return rows.docs.length;
+      });
+      if (count === 0) return;
+    }
   }
 
   async function deleteInvites(field, value) {
-    const ids = await store.runTransaction(async tx => {
-      const rows = await tx.get(store.collection('pairingInvites').where(field, '==', value).limit(200));
-      for (const row of rows.docs) {
-        tx.delete(row.ref);
-        tx.delete(store.doc(`familyInvitationStatus/${row.id}`));
-      }
-      return rows.docs.map(row => row.id);
-    });
-    for (const inviteId of ids) await deleteWhere('pairingCodeIndex', 'inviteId', inviteId);
+    for (;;) {
+      const ids = await store.runTransaction(async tx => {
+        const rows = await tx.get(store.collection('pairingInvites').where(field, '==', value).limit(200));
+        for (const row of rows.docs) {
+          tx.delete(row.ref);
+          tx.delete(store.doc(`familyInvitationStatus/${row.id}`));
+        }
+        return rows.docs.map(row => row.id);
+      });
+      if (ids.length === 0) return;
+      for (const inviteId of ids) await deleteWhere('pairingCodeIndex', 'inviteId', inviteId);
+    }
   }
 
   async function deleteChildFamily(uid, familyId, deleteFamilyWithCaregivers) {
     const memberUids = await store.runTransaction(async tx => {
       const data = await read(tx, store.doc(`families/${familyId}`));
-      if (!data || data.childUid !== uid) fail('permission-denied');
+      // Already deleted by an interrupted earlier run: finish the rest.
+      if (!data) return [];
+      if (data.childUid !== uid) fail('permission-denied');
       if ((data.managerUids ?? []).length > 0 && !deleteFamilyWithCaregivers) {
         fail('failed-precondition', 'Caregivers are still linked to the family');
       }

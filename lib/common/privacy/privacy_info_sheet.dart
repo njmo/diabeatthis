@@ -58,6 +58,11 @@ class PrivacyInfoSheet extends StatelessWidget {
         lang.privacyInfoDeleteTitle,
         lang.privacyInfoDeleteBody,
       ),
+      (
+        Icons.medical_information_outlined,
+        lang.medicalDeviceNoticeTitle,
+        lang.medicalDeviceNoticeBody,
+      ),
     ];
     return ConstrainedBox(
       constraints: BoxConstraints(

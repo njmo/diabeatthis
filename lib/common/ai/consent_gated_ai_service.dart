@@ -13,10 +13,10 @@ class AiConsentRequiredException extends LlmRequestException {
       );
 }
 
-/// Blocks requests that carry meal, day or photo data until the user has
-/// consented. [requestConsent] may ask interactively; it returns true when
-/// consent is recorded. Ingredient icon suggestions and connection tests send
-/// no health data and are not gated.
+/// Blocks AI requests until the user has consented. Feature requests (meal,
+/// day, photo, icon image) may ask interactively through [requestConsent];
+/// automatic ingredient classification never asks and is skipped instead.
+/// Only the connection test, which sends no user data, is not gated.
 class ConsentGatedAiService implements AiService {
   ConsentGatedAiService({
     required AiService inner,
@@ -30,15 +30,18 @@ class ConsentGatedAiService implements AiService {
   final Future<bool> Function() _hasConsent;
   final Future<bool> Function()? _requestConsent;
 
-  static bool needsConsent(AiAnalysisPurpose purpose) => switch (purpose) {
+  static bool needsConsent(AiAnalysisPurpose purpose) =>
+      purpose != AiAnalysisPurpose.connectionTest;
+
+  static bool mayAsk(AiAnalysisPurpose purpose) => switch (purpose) {
     AiAnalysisPurpose.analysis || AiAnalysisPurpose.photo => true,
     AiAnalysisPurpose.iconSuggestion ||
     AiAnalysisPurpose.connectionTest => false,
   };
 
-  Future<void> _ensure() async {
+  Future<void> _ensure({required bool ask}) async {
     if (await _hasConsent()) return;
-    if (await _requestConsent?.call() ?? false) return;
+    if (ask && (await _requestConsent?.call() ?? false)) return;
     throw const AiConsentRequiredException();
   }
 
@@ -47,7 +50,7 @@ class ConsentGatedAiService implements AiService {
     LocalLlmRequest request, {
     AiAnalysisPurpose purpose = AiAnalysisPurpose.analysis,
   }) async {
-    if (needsConsent(purpose)) await _ensure();
+    if (needsConsent(purpose)) await _ensure(ask: mayAsk(purpose));
     return _inner.analyze(request, purpose: purpose);
   }
 
@@ -55,8 +58,10 @@ class ConsentGatedAiService implements AiService {
   String modelFor(AiAnalysisPurpose purpose) => _inner.modelFor(purpose);
 
   @override
-  Future<Uint8List> generateImage(String prompt) =>
-      _inner.generateImage(prompt);
+  Future<Uint8List> generateImage(String prompt) async {
+    await _ensure(ask: true);
+    return _inner.generateImage(prompt);
+  }
 }
 
 /// Store-backed check used by the provider.

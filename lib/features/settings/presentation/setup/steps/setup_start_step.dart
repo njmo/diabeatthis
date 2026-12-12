@@ -6,6 +6,7 @@ import '../../../../../common/privacy/privacy_info_sheet.dart';
 import '../setup_wizard_controller.dart';
 import '../widgets/setup_account_choice_panel.dart';
 import '../widgets/setup_local_profile.dart';
+import '../widgets/setup_notice.dart';
 import '../widgets/setup_step_heading.dart';
 
 class SetupStartStep extends StatelessWidget {
@@ -44,6 +45,11 @@ class SetupStartStep extends StatelessWidget {
           enableProfilePhoto: enableProfilePhoto,
         ),
       const SizedBox(height: 16),
+      SetupNotice(
+        text: context.lang.medicalDeviceNoticeBody,
+        icon: Icons.medical_information_outlined,
+      ),
+      const SizedBox(height: 8),
       const Center(child: PrivacyInfoButton()),
     ],
   );

@@ -48,6 +48,7 @@
           <li><a href="#retention">Przechowywanie i usuwanie</a></li>
           <li><a href="#delete-account">Usuwanie konta</a></li>
           <li><a href="#children">Dzieci</a></li>
+          <li><a href="#not-medical">To nie wyrób medyczny</a></li>
           <li><a href="#rights">Twoje prawa i ta strona</a></li>
         </ul>
       </nav>
@@ -58,7 +59,7 @@
           <li>Glukoza, insulina, posiłki, aktywność i notatki o stresie to dane dotyczące zdrowia (art. 9 RODO). Traktujemy je jako dane szczególnie chronione.</li>
           <li>Bez logowania i bez funkcji AI dane zostają na telefonie. Administrator ich nie otrzymuje.</li>
           <li>Do chmury Firebase trafiają tylko dane funkcji, które włączasz: rodziny, prywatnej kopii i ustawień konta. Glukoza i insulina nie są wysyłane do Firebase.</li>
-          <li>Funkcje AI wysyłają dane wybranemu dostawcy tylko po Twoim kliknięciu.</li>
+          <li>Do dostawcy AI dane trafiają tylko po wyrażeniu osobnej zgody: dane posiłku, dnia lub zdjęcie, gdy uruchomisz funkcję AI, oraz same nazwy składników do doboru ikon.</li>
           <li>Nie przeglądamy Twoich danych i nie wykorzystujemy ich do własnych celów: reklam, analityki, profilowania ani trenowania modeli. Nie sprzedajemy ich i nie przekazujemy dalej poza usługodawcami opisanymi niżej. Dostęp administratora do danych w chmurze służy wyłącznie obsłudze Twoich próśb i usuwaniu awarii.</li>
           <li>Do dostawcy AI dane trafiają bez imienia, adresu e-mail i identyfikatora konta (pseudonimizacja). Dane w chmurze nie są anonimowe: są powiązane z Twoim kontem, żeby działała rodzina i kopia.</li>
         </ul>
@@ -88,7 +89,7 @@
       <section id="optional">
         <h2>AI i usługi zewnętrzne</h2>
         <ul>
-          <li><strong>Google Gemini (przez Firebase AI)</strong> i <strong>OpenAI / ChatGPT</strong>: gdy uruchomisz funkcję AI, wybrany dostawca otrzymuje zdjęcie etykiety lub jedzenia albo dane posiłku lub dnia, w tym przebieg glukozy i insulinę. Dane nie zawierają imienia, adresu e-mail ani identyfikatorów Nightscout. Z OpenAI łączysz się własnym kluczem API lub kontem ChatGPT.</li>
+          <li><strong>Google Gemini (przez Firebase AI)</strong> i <strong>OpenAI / ChatGPT</strong>: gdy uruchomisz funkcję AI, wybrany dostawca otrzymuje zdjęcie etykiety lub jedzenia albo dane posiłku lub dnia, w tym przebieg glukozy i insulinę. Dane nie zawierają imienia, adresu e-mail ani identyfikatorów Nightscout. Z OpenAI łączysz się własnym kluczem API lub kontem ChatGPT. Po wyrażeniu zgody aplikacja wysyła też same nazwy składników (bez innych danych), żeby dobrać im ikony.</li>
           <li><strong>Open Food Facts</strong>: przy skanowaniu kodu kreskowego otrzymuje sam numer kodu.</li>
           <li><strong>Twój Nightscout</strong>: dane w nim podlegają ustawieniom tej instancji.</li>
         </ul>
@@ -131,6 +132,10 @@
       <section id="children">
         <h2>Dzieci</h2>
         <p>Funkcje rodzinne służą opiece nad dzieckiem z cukrzycą. Rodzinę i telefon dziecka konfiguruje rodzic lub opiekun prawny, który wyraża zgodę w imieniu dziecka poniżej 16 lat. Po pierwszej konfiguracji dziecko nie może samo odłączyć rodzica.</p>
+      </section>
+      <section id="not-medical">
+        <h2>To nie jest wyrób medyczny</h2>
+        <p>Diabeatthis pomaga organizować posiłki i aktywność oraz przeglądać dane. Nie jest wyrobem medycznym w rozumieniu rozporządzenia (UE) 2017/745 i nie ma oznakowania CE. Nie oblicza dawek insuliny, nie podejmuje decyzji o leczeniu i nie zastępuje glukometru, systemu CGM, AAPS ani porady lekarza. Wyniki AI i podpowiedzi mogą być błędne — sprawdzaj je przed użyciem. Decyzje o terapii należą do użytkownika, opiekuna i zespołu medycznego.</p>
       </section>
       <section id="rights">
         <h2>Twoje prawa i ta strona</h2>

@@ -22,6 +22,11 @@ po stronie użytkownika i AAPS. Aplikacja nie podaje insuliny automatycznie.
 - [Prywatność: jakie dane, gdzie i jak je usunąć](Privacy).
 - [Najczęstsze problemy](Troubleshooting).
 
+**DiaBeatThis nie jest wyrobem medycznym.** Nie oblicza dawek insuliny, nie
+podejmuje decyzji o leczeniu i nie zastępuje glukometru, CGM, AAPS ani porady
+lekarza. Wyniki AI i podpowiedzi sprawdzaj przed użyciem. Jak aplikacja
+przechowuje dane: [Prywatność i dane](Privacy).
+
 Instrukcje opisują ogólny przebieg pracy. Dostępność opcji zależy od wersji
 zainstalowanej aplikacji; przy zgłaszaniu problemu podaj jej numer.
 

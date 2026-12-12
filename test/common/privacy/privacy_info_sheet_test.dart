@@ -30,7 +30,7 @@ void main() {
 
     expect(find.text('Twoje dane'), findsOneWidget);
     expect(find.text('Chmura tylko po zalogowaniu'), findsOneWidget);
-    expect(find.text('AI tylko na Twoje polecenie'), findsOneWidget);
+    expect(find.text('AI tylko za Twoją zgodą'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Pełna polityka prywatności'),
       200,

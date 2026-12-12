@@ -1,4 +1,6 @@
 import 'package:clock/clock.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,25 +24,38 @@ class DataConsentRecord {
   bool get isCurrent => version >= currentDataConsentVersion;
 }
 
-/// Keeps the consent record (text version and time) on this device, so the
-/// app can show when consent was given and stop processing once withdrawn.
+/// Keeps the consent record (text version and time) on this device, per
+/// signed-in account ("local" without one), so the app can show when consent
+/// was given and stop processing once withdrawn.
 class DataConsentStore {
-  DataConsentStore([Future<SharedPreferences> Function()? preferences])
-    : _preferences = preferences ?? SharedPreferences.getInstance;
+  DataConsentStore([
+    Future<SharedPreferences> Function()? preferences,
+    String Function()? currentSubject,
+  ]) : _preferences = preferences ?? SharedPreferences.getInstance,
+       _currentSubject = currentSubject ?? signedInConsentSubject;
 
   static final instance = DataConsentStore();
 
   final Future<SharedPreferences> Function() _preferences;
+  final String Function() _currentSubject;
 
-  static String _versionKey(DataConsentScope scope) =>
-      'data_consent_${scope.name}_version';
-  static String _timeKey(DataConsentScope scope) =>
-      'data_consent_${scope.name}_granted_at';
+  static String _versionKey(DataConsentScope scope, String subject) =>
+      'data_consent_${scope.name}_${subject}_version';
+  static String _timeKey(DataConsentScope scope, String subject) =>
+      'data_consent_${scope.name}_${subject}_granted_at';
 
-  Future<DataConsentRecord?> read(DataConsentScope scope) async {
+  /// [subject] defaults to the signed-in account. [fresh] rereads storage, for
+  /// isolates that may have missed a change made on another one.
+  Future<DataConsentRecord?> read(
+    DataConsentScope scope, {
+    String? subject,
+    bool fresh = false,
+  }) async {
     final prefs = await _preferences();
-    final version = prefs.getInt(_versionKey(scope));
-    final millis = prefs.getInt(_timeKey(scope));
+    if (fresh) await prefs.reload();
+    final who = subject ?? _currentSubject();
+    final version = prefs.getInt(_versionKey(scope, who));
+    final millis = prefs.getInt(_timeKey(scope, who));
     if (version == null || millis == null) return null;
     return DataConsentRecord(
       version: version,
@@ -48,21 +63,42 @@ class DataConsentStore {
     );
   }
 
-  Future<bool> has(DataConsentScope scope) async =>
-      (await read(scope))?.isCurrent ?? false;
+  Future<bool> has(
+    DataConsentScope scope, {
+    String? subject,
+    bool fresh = false,
+  }) async =>
+      (await read(scope, subject: subject, fresh: fresh))?.isCurrent ?? false;
 
   Future<void> grant(DataConsentScope scope) async {
     final prefs = await _preferences();
-    await prefs.setInt(_versionKey(scope), currentDataConsentVersion);
-    await prefs.setInt(_timeKey(scope), clock.now().millisecondsSinceEpoch);
+    final who = _currentSubject();
+    await prefs.setInt(_versionKey(scope, who), currentDataConsentVersion);
+    await prefs.setInt(
+      _timeKey(scope, who),
+      clock.now().millisecondsSinceEpoch,
+    );
   }
 
   Future<void> revoke(DataConsentScope scope) async {
     final prefs = await _preferences();
-    await prefs.remove(_versionKey(scope));
-    await prefs.remove(_timeKey(scope));
+    final who = _currentSubject();
+    await prefs.remove(_versionKey(scope, who));
+    await prefs.remove(_timeKey(scope, who));
   }
 }
+
+/// The signed-in Firebase account, or "local" when there is none.
+String signedInConsentSubject() {
+  try {
+    if (Firebase.apps.isEmpty) return localConsentSubject;
+    return FirebaseAuth.instance.currentUser?.uid ?? localConsentSubject;
+  } catch (_) {
+    return localConsentSubject;
+  }
+}
+
+const localConsentSubject = 'local';
 
 final dataConsentStoreProvider = Provider<DataConsentStore>(
   (ref) => DataConsentStore.instance,

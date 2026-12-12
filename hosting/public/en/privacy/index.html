@@ -48,6 +48,7 @@
           <li><a href="#retention">Retention and deletion</a></li>
           <li><a href="#delete-account">Deleting your account</a></li>
           <li><a href="#children">Children</a></li>
+          <li><a href="#not-medical">Not a medical device</a></li>
           <li><a href="#rights">Your rights and this website</a></li>
         </ul>
       </nav>
@@ -58,7 +59,7 @@
           <li>Glucose, insulin, meals, activity and stress notes are data concerning health (Article 9 GDPR). We treat them as specially protected data.</li>
           <li>Without signing in and without AI features, data stays on your phone. The controller does not receive it.</li>
           <li>Only data of features you turn on goes to Firebase: family, private backup and account settings. Glucose and insulin are not sent to Firebase.</li>
-          <li>AI features send data to the selected provider only when you tap them.</li>
+          <li>Data goes to the AI provider only after your separate consent: meal or day data or a photo when you run an AI feature, and ingredient names alone to pick icons.</li>
           <li>We do not look at your data or use it for our own purposes: ads, analytics, profiling or model training. We do not sell it or pass it on beyond the service providers described below. Administrator access to cloud data is used only to handle your requests and fix failures.</li>
           <li>The AI provider receives data without your name, email address or account ID (pseudonymization). Cloud data is not anonymous: it is linked to your account so that family features and the backup work.</li>
         </ul>
@@ -88,7 +89,7 @@
       <section id="optional">
         <h2>AI and external services</h2>
         <ul>
-          <li><strong>Google Gemini (via Firebase AI)</strong> and <strong>OpenAI / ChatGPT</strong>: when you run an AI feature, the selected provider receives a photo of a label or food, or meal or day data, including the glucose course and insulin. The data does not include your name, email address or Nightscout identifiers. You connect to OpenAI with your own API key or ChatGPT account.</li>
+          <li><strong>Google Gemini (via Firebase AI)</strong> and <strong>OpenAI / ChatGPT</strong>: when you run an AI feature, the selected provider receives a photo of a label or food, or meal or day data, including the glucose course and insulin. The data does not include your name, email address or Nightscout identifiers. You connect to OpenAI with your own API key or ChatGPT account. With consent, the app also sends ingredient names alone (no other data) to pick their icons.</li>
           <li><strong>Open Food Facts</strong>: receives only the barcode number when you scan a product.</li>
           <li><strong>Your Nightscout</strong>: data there is subject to that instance's settings.</li>
         </ul>
@@ -131,6 +132,10 @@
       <section id="children">
         <h2>Children</h2>
         <p>Family features support the care of a child with diabetes. A parent or legal guardian sets up the family and the child's phone and gives consent on behalf of a child under 16. After the initial setup, the child cannot disconnect the parent alone.</p>
+      </section>
+      <section id="not-medical">
+        <h2>This is not a medical device</h2>
+        <p>Diabeatthis helps organize meals and activity and review data. It is not a medical device under Regulation (EU) 2017/745 and carries no CE marking. It does not calculate insulin doses, makes no treatment decisions and does not replace a glucose meter, CGM system, AAPS or medical advice. AI results and suggestions may be wrong — check them before use. Therapy decisions belong to the user, the caregiver and the care team.</p>
       </section>
       <section id="rights">
         <h2>Your rights and this website</h2>

@@ -12,8 +12,8 @@ ma do nich dostęp i jak je usunąć. Formalna polityka prywatności jest na
   pobiera je z Twojego Nightscout albo z AAPS na tym samym telefonie.
 - Do chmury (Firebase, Google) trafiają tylko dane funkcji, które sam włączasz:
   rodziny, prywatnej kopii w chmurze i ustawień konta.
-- Funkcje AI wysyłają dane wybranemu dostawcy tylko wtedy, gdy klikniesz daną
-  akcję.
+- Do AI dane trafiają dopiero po osobnej zgodzie: przy funkcji AI, którą
+  uruchomisz, i same nazwy składników do doboru ikon.
 - Nie przeglądamy Twoich danych i nie wykorzystujemy ich do własnych celów:
   reklam, analityki, profilowania ani trenowania modeli. Nie sprzedajemy ich i nie
   przekazujemy dalej poza usługami opisanymi niżej. Aplikacja nie zawiera Firebase
@@ -122,13 +122,15 @@ Zanim dane o zdrowiu trafią do chmury lub do AI, aplikacja prosi o wyraźną zg
 - **Chmura** — przed pierwszym włączeniem udostępniania rodzinie, zatwierdzeniem
   opiekuna albo utworzeniem prywatnej kopii.
 - **AI** — przed pierwszym użyciem analizy posiłku, analizy dnia lub rozpoznawania
-  zdjęć. Podpowiedzi ikon składników i test połączenia nie wymagają zgody, bo nie
-  wysyłają danych o zdrowiu.
+  zdjęć. Ta sama zgoda obejmuje automatyczny dobór ikon składników (wysyłana jest
+  sama nazwa). Bez niej ikony nie są dobierane przez AI.
 
 W **Ustawienia → Twoje dane** widać, kiedy udzielono zgody, i można ją cofnąć.
-Bez zgody na AI te funkcje nic nie wysyłają. Cofnięcie zgody na chmurę blokuje
-ponowne włączenie udostępniania i kopii. Dane już zapisane usuwasz, wyłączając
-udostępnianie, usuwając kopię albo prosząc o usunięcie konta.
+Bez zgody na AI nic nie trafia do dostawcy AI. Bez zgody na chmurę nowe dane
+nie są wysyłane do rodziny — czekają na telefonie — i nie da się ponownie włączyć
+udostępniania ani kopii. Zgoda jest zapisywana osobno dla każdego konta na
+telefonie. Dane już zapisane w chmurze usuwasz, usuwając kopię albo prosząc o
+usunięcie konta.
 
 ## Jak usunąć dane
 

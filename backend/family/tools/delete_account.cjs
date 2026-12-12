@@ -4,6 +4,7 @@
 // request sent to kontakt@diabeatthis.app from the account's address.
 //
 //   node tools/delete_account.cjs PROJECT_ID EMAIL            # show what happens
+//   node tools/delete_account.cjs PROJECT_ID UID --apply      # e.g. rerun after the Auth account is gone
 //   node tools/delete_account.cjs PROJECT_ID EMAIL --apply
 //   node tools/delete_account.cjs PROJECT_ID EMAIL --apply --delete-family-with-caregivers
 //
@@ -17,15 +18,18 @@ const {createAccountDeletion} = require('../common/account_deletion.cjs');
 const {familyMembershipPath} = require('../common/family_membership_path.cjs');
 
 async function main() {
-  const [projectId, email, ...flags] = process.argv.slice(2);
+  const [projectId, account, ...flags] = process.argv.slice(2);
   const unknown = flags.filter(flag => !['--apply', '--delete-family-with-caregivers'].includes(flag));
-  if (!projectId || !email || unknown.length > 0) {
-    throw new Error('Usage: node tools/delete_account.cjs PROJECT_ID EMAIL [--apply] [--delete-family-with-caregivers]');
+  if (!projectId || !account || unknown.length > 0) {
+    throw new Error('Usage: node tools/delete_account.cjs PROJECT_ID EMAIL|UID [--apply] [--delete-family-with-caregivers]');
   }
   const app = initializeApp({projectId});
   const store = getFirestore(app);
   const auth = getAuth(app);
-  const user = await auth.getUserByEmail(email);
+  // An interrupted run may already have removed the Auth account; the UID still works.
+  const user = account.includes('@')
+    ? await auth.getUserByEmail(account)
+    : {uid: account};
   const membership = (await store.doc(familyMembershipPath(user.uid)).get()).data();
   const family = membership?.familyId
     ? (await store.doc(`families/${membership.familyId}`).get()).data() : null;
@@ -48,7 +52,7 @@ async function main() {
   await deletion.deleteAccount(user.uid, {
     deleteFamilyWithCaregivers: flags.includes('--delete-family-with-caregivers'),
   });
-  console.log('Deleted.');
+  console.log('Deleted. Save the UID above in case a rerun is needed.');
 }
 
 main().catch(error => {

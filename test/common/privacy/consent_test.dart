@@ -77,19 +77,33 @@ void main() {
       expect(inner.purposes, [AiAnalysisPurpose.photo]);
     });
 
-    test('requests without health data are not gated', () async {
-      final inner = _RecordingAiService();
-      final service = ConsentGatedAiService(
-        inner: inner,
-        hasConsent: () async => false,
-      );
-      await service.analyze(request, purpose: AiAnalysisPurpose.iconSuggestion);
-      await service.analyze(request, purpose: AiAnalysisPurpose.connectionTest);
-      expect(inner.purposes, [
-        AiAnalysisPurpose.iconSuggestion,
-        AiAnalysisPurpose.connectionTest,
-      ]);
-    });
+    test(
+      'ingredient icons are skipped without asking; the connection test is free',
+      () async {
+        final inner = _RecordingAiService();
+        var asked = 0;
+        final service = ConsentGatedAiService(
+          inner: inner,
+          hasConsent: () async => false,
+          requestConsent: () async {
+            asked++;
+            return true;
+          },
+        );
+        await expectLater(
+          service.analyze(request, purpose: AiAnalysisPurpose.iconSuggestion),
+          throwsA(isA<AiConsentRequiredException>()),
+        );
+        expect(asked, 0);
+        await service.analyze(
+          request,
+          purpose: AiAnalysisPurpose.connectionTest,
+        );
+        expect(inner.purposes, [AiAnalysisPurpose.connectionTest]);
+        await service.generateImage('jabłko');
+        expect(asked, 1);
+      },
+    );
 
     test('missing consent has its own error message', () {
       final lang = AppLocalizationsPl();
@@ -113,10 +127,23 @@ void main() {
       expect(await store.has(DataConsentScope.cloud), isFalse);
     });
 
+    test('consent belongs to the account that gave it', () async {
+      var subject = 'parent';
+      final store = DataConsentStore(null, () => subject);
+      await store.grant(DataConsentScope.cloud);
+      expect(await store.has(DataConsentScope.cloud), isTrue);
+      subject = 'child';
+      expect(await store.has(DataConsentScope.cloud), isFalse);
+      expect(
+        await store.has(DataConsentScope.cloud, subject: 'parent'),
+        isTrue,
+      );
+    });
+
     test('an older consent version no longer counts', () async {
       SharedPreferences.setMockInitialValues({
-        'data_consent_ai_version': currentDataConsentVersion - 1,
-        'data_consent_ai_granted_at': 1,
+        'data_consent_ai_local_version': currentDataConsentVersion - 1,
+        'data_consent_ai_local_granted_at': 1,
       });
       expect(await DataConsentStore().has(DataConsentScope.ai), isFalse);
     });

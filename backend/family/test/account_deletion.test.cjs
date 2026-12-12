@@ -94,3 +94,29 @@ test('account without a family is erased and extra arguments are rejected', asyn
   assert.deepEqual(deletedUsers, ['solo']);
   assert.equal(store.values.size, 0);
 });
+
+test('more invitations than one page are all removed', async () => {
+  const {store, deletion} = fixture();
+  for (let i = 0; i < 450; i++) {
+    store.values.set(`pairingInvites/i${i}`, {candidateUid: 'many', candidate: {email: 'many@example.test'}});
+    store.values.set(`familyInvitationStatus/i${i}`, {candidateUid: 'many'});
+  }
+  await deletion.deleteAccount('many', {});
+  assert.ok(!keys(store).some(key => key.startsWith('pairingInvites/')
+    || key.startsWith('familyInvitationStatus/')));
+});
+
+test('an interrupted child deletion can be rerun to completion', async () => {
+  const {store, family, deletion, deletedUsers} = fixture();
+  await pair(family, 'child', 'parent');
+  await family.disconnect('parent', {memberId: 'self'});
+  const familyId = store.values.get('users/child/family/current').familyId;
+  // The family is gone but the child's own documents remain.
+  for (const key of keys(store)) if (key.startsWith(`families/${familyId}`)) store.values.delete(key);
+  store.values.set('users/child/settings/current', {language: 'pl'});
+
+  await deletion.deleteAccount('child', {});
+
+  assert.deepEqual(deletedUsers, ['child']);
+  assert.ok(!keys(store).some(key => key.startsWith('users/child')));
+});
