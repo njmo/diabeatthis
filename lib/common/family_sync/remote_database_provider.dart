@@ -503,7 +503,7 @@ class FirestoreRemoteDatabase {
       publish: transport.publish,
       publishBatch: transport.publishBatch,
       ownerConsented: (uid) => DataConsentStore.instance.has(
-        DataConsentScope.cloud,
+        DataConsentScope.family,
         subject: uid,
         fresh: true,
       ),

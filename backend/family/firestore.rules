@@ -2343,6 +2343,27 @@ service cloud.firestore {
       allow get, delete: if ownsSyncSettings();
       allow create, update: if ownsSyncSettings() && validSyncSettings(request.resource.data);
     }
+    // Confirmations (consents and the medical notice) with date and time,
+    // recorded by the account's own phone (GDPR art. 7(1)).
+    match /users/{uid}/consents/{kind} {
+      function ownsConsents() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'google.com'
+          && request.auth.token.email_verified == true
+          && kind in ['family', 'backup', 'ai', 'icons', 'medicalNotice'];
+      }
+      function validConsent(value) {
+        let fields = ['schemaVersion', 'version', 'grantedAt', 'withdrawnAt', 'recordedAt'];
+        return value.keys().hasAll(fields) && value.keys().hasOnly(fields)
+          && value.schemaVersion is int && value.schemaVersion == 1
+          && value.version is int && value.version >= 1 && value.version <= 1000
+          && value.grantedAt is timestamp
+          && (value.withdrawnAt == null || value.withdrawnAt is timestamp)
+          && value.recordedAt == request.time;
+      }
+      allow get, delete: if ownsConsents();
+      allow create, update: if ownsConsents() && validConsent(request.resource.data);
+    }
     match /users/{uid}/family/current {
       allow get: if request.auth != null && request.auth.uid == uid
         && request.auth.token.firebase.sign_in_provider == 'google.com'

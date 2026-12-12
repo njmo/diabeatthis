@@ -793,7 +793,7 @@ class FamilySyncPageState extends ConsumerState<FamilySyncPage>
                           if (value &&
                               !await ensureDataConsent(
                                 context,
-                                DataConsentScope.cloud,
+                                DataConsentScope.family,
                               )) {
                             return;
                           }

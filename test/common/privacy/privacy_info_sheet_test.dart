@@ -25,19 +25,18 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Jak przechowujemy Twoje dane'));
+    await tester.tap(find.text('Jak chronimy Twoje dane'));
     await tester.pumpAndSettle();
 
     expect(find.text('Twoje dane'), findsOneWidget);
-    expect(find.text('Chmura tylko po zalogowaniu'), findsOneWidget);
-    expect(find.text('AI tylko za Twoją zgodą'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Pełna polityka prywatności'),
-      200,
-    );
-    expect(find.text('Możesz je usunąć'), findsOneWidget);
+    expect(find.text('Udostępnianie rodzinie'), findsOneWidget);
+    expect(find.text('Funkcje AI'), findsOneWidget);
+    final close = find.widgetWithText(FilledButton, 'Zamknij');
+    await tester.scrollUntilVisible(close, 200);
+    expect(find.text('Twoje prawa'), findsOneWidget);
+    expect(find.text('Ograniczenia aplikacji'), findsOneWidget);
 
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(close);
     await tester.pumpAndSettle();
     expect(find.text('Twoje dane'), findsNothing);
   });

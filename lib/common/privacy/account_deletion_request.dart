@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../auth/google_account.dart';
@@ -49,6 +50,11 @@ class AccountDeletionRequestButton extends StatelessWidget {
       SnackBar(
         duration: const Duration(seconds: 10),
         content: Text(lang.deleteAccountEmailFailed(privacyContactEmail)),
+        action: SnackBarAction(
+          label: lang.deleteAccountCopyAddress,
+          onPressed: () =>
+              Clipboard.setData(const ClipboardData(text: privacyContactEmail)),
+        ),
       ),
     );
   }

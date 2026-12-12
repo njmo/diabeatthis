@@ -67,7 +67,7 @@ class _SoloBackupPanelState extends ConsumerState<SoloBackupPanel> {
   Future<void> backup() async {
     final service = ref.read(soloMirrorBackupProvider);
     if (service == null || busy || !available || deleteOnly) return;
-    if (!await ensureDataConsent(context, DataConsentScope.cloud) || !mounted) {
+    if (!await ensureDataConsent(context, DataConsentScope.backup) || !mounted) {
       return;
     }
     final expected = head;

@@ -103,15 +103,19 @@ void main() {
       await tester.tap(find.text('Zatwierdź'));
       await tester.pumpAndSettle();
       // Approval starts sharing health data, so explicit consent comes first.
-      expect(find.text('Zgoda na dane o zdrowiu'), findsOneWidget);
+      expect(find.text('Udostępnianie danych rodzinie'), findsOneWidget);
       expect(repository.decisions, 0);
-      await tester.tap(find.byKey(const ValueKey('data-consent-checkbox')));
+      final checkbox = find.byKey(const ValueKey('data-consent-checkbox'));
+      await tester.ensureVisible(checkbox);
+      await tester.tap(checkbox);
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('data-consent-accept')));
+      final accept = find.byKey(const ValueKey('data-consent-accept'));
+      await tester.ensureVisible(accept);
+      await tester.tap(accept);
       await tester.pumpAndSettle();
       expect(repository.decisions, 1);
       expect(find.byType(AlertDialog), findsNothing);
-      expect(await DataConsentStore().has(DataConsentScope.cloud), isTrue);
+      expect(await DataConsentStore().has(DataConsentScope.family), isTrue);
     },
   );
 
@@ -134,7 +138,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Zatwierdź'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Anuluj'));
+    final decline = find.byKey(const ValueKey('data-consent-decline'));
+    await tester.ensureVisible(decline);
+    await tester.tap(decline);
     await tester.pumpAndSettle();
     expect(repository.decisions, 0);
   });

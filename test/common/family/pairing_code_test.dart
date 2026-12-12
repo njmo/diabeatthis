@@ -198,8 +198,8 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
-      'data_consent_cloud_local_version': currentDataConsentVersion,
-      'data_consent_cloud_local_granted_at': 1,
+      'data_consent_family_local_version': currentDataConsentVersion,
+      'data_consent_family_local_granted_at': 1,
     });
     final repository = _ManualCodeRepository();
     await tester.pumpWidget(

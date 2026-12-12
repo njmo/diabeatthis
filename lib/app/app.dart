@@ -15,6 +15,7 @@ import '../common/l10n/application_language.dart';
 import '../common/l10n/language.dart';
 import '../common/location/residence_country_provider.dart';
 import '../common/meal_advisor/presentation/remote/meal_decision_runtime.dart';
+import '../common/privacy/consent_record_sync.dart';
 import '../common/privacy/existing_cloud_consent_prompt.dart';
 import '../common/privacy/medical_disclaimer_gate.dart';
 import '../common/theme/application_theme_data.dart';
@@ -212,6 +213,7 @@ class _MyAppState extends ConsumerState<MyApp>
     ref.watch(caregiverUiRefreshProvider);
     ref.watch(typedFamilyMirrorUiRuntimeProvider);
     ref.watch(existingCloudConsentPromptProvider);
+    ref.watch(consentRecordSyncProvider);
     final router = ref.watch(appRouterProvider);
     final selectedLanguage = ref
         .watch(applicationLanguageControllerProvider)

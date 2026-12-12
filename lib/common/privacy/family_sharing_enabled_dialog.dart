@@ -45,7 +45,7 @@ class FamilySharingEnabledDialog extends StatelessWidget {
             child: TextButton.icon(
               onPressed: () => PrivacyInfoSheet.show(context),
               icon: const Icon(Icons.info_outline),
-              label: Text(lang.dataConsentDetails),
+              label: Text(lang.privacyInfoButton),
             ),
           ),
         ],

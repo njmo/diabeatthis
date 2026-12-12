@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -6,13 +8,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/google_authentication_providers.dart';
 
-/// Processing that needs explicit consent for health data (GDPR art. 9(2)(a)).
+/// Purposes that each need their own explicit consent (GDPR art. 7, 9(2)(a)).
 enum DataConsentScope {
-  /// Family sharing and the private cloud backup in Firebase.
-  cloud,
+  /// Sharing health data with approved family members through Firebase.
+  family,
+
+  /// The private cloud backup in Firebase, visible only to the account.
+  backup,
 
   /// Sending meal, day or photo data to the selected AI provider.
   ai,
+
+  /// Sending ingredient names and brands to the AI provider to pick icons.
+  icons,
 }
 
 /// Bump when the consent text changes materially: older consents stop counting
@@ -26,7 +34,27 @@ class DataConsentRecord {
   bool get isCurrent => version >= currentDataConsentVersion;
 }
 
-/// Keeps the consent record (text version and time) on this device, per
+/// What was confirmed and when, including a withdrawal, for the account record.
+class ConsentHistory {
+  const ConsentHistory({
+    required this.version,
+    required this.grantedAt,
+    this.withdrawnAt,
+  });
+  final int version;
+  final DateTime grantedAt;
+  final DateTime? withdrawnAt;
+
+  String get fingerprint =>
+      '$version:${grantedAt.millisecondsSinceEpoch}:'
+      '${withdrawnAt?.millisecondsSinceEpoch ?? ''}';
+}
+
+/// Fires after any confirmation is given or withdrawn on this device, so it
+/// can be copied to the account.
+final consentRecordChanges = StreamController<void>.broadcast();
+
+/// Keeps consent records (text version, date and time) on this device, per
 /// signed-in account ("local" without one), so the app can show when consent
 /// was given and stop processing once withdrawn.
 class DataConsentStore {
@@ -47,6 +75,8 @@ class DataConsentStore {
       'data_consent_${scope.name}_${subject}_granted_at';
   static String _withdrawnKey(DataConsentScope scope, String subject) =>
       'data_consent_${scope.name}_${subject}_withdrawn_at';
+  static String _lastVersionKey(DataConsentScope scope, String subject) =>
+      'data_consent_${scope.name}_${subject}_last_version';
 
   static void _saved(bool ok) {
     if (!ok) throw StateError('Consent record could not be saved');
@@ -78,6 +108,27 @@ class DataConsentStore {
   }) async =>
       (await read(scope, subject: subject, fresh: fresh))?.isCurrent ?? false;
 
+  /// The last consent given for [subject], also after it was withdrawn.
+  Future<ConsentHistory?> history(
+    DataConsentScope scope, {
+    required String subject,
+  }) async {
+    final prefs = await _preferences();
+    final granted = prefs.getInt(_timeKey(scope, subject));
+    final version =
+        prefs.getInt(_versionKey(scope, subject)) ??
+        prefs.getInt(_lastVersionKey(scope, subject));
+    if (granted == null || version == null) return null;
+    final withdrawn = prefs.getInt(_withdrawnKey(scope, subject));
+    return ConsentHistory(
+      version: version,
+      grantedAt: DateTime.fromMillisecondsSinceEpoch(granted),
+      withdrawnAt: withdrawn == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(withdrawn),
+    );
+  }
+
   Future<void> grant(DataConsentScope scope) async {
     final prefs = await _preferences();
     final who = _currentSubject();
@@ -90,7 +141,9 @@ class DataConsentStore {
     _saved(
       await prefs.setInt(_versionKey(scope, who), currentDataConsentVersion),
     );
+    await prefs.setInt(_lastVersionKey(scope, who), currentDataConsentVersion);
     await prefs.remove(_withdrawnKey(scope, who));
+    consentRecordChanges.add(null);
   }
 
   /// Withdrawal keeps when consent was given and adds when it was withdrawn.
@@ -102,6 +155,7 @@ class DataConsentStore {
       _withdrawnKey(scope, who),
       clock.now().millisecondsSinceEpoch,
     );
+    consentRecordChanges.add(null);
   }
 }
 

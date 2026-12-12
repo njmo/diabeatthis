@@ -121,20 +121,35 @@ wysyłać, nie używaj analizy AI. Pozostałe funkcje działają bez niej.
 
 ## Zgody
 
-Zanim dane o zdrowiu trafią do chmury lub do AI, aplikacja prosi o wyraźną zgodę:
+Zanim dane o zdrowiu trafią do chmury lub do AI, aplikacja prosi o wyraźną zgodę.
+Są cztery osobne zgody, każda z krótkim opisem: co, gdzie, kto widzi i komu jest
+wysyłane.
 
-- **Chmura** — przed pierwszym włączeniem udostępniania rodzinie, zatwierdzeniem
-  opiekuna albo utworzeniem prywatnej kopii.
-- **AI** — przed pierwszym użyciem analizy posiłku, analizy dnia lub rozpoznawania
-  zdjęć. Ta sama zgoda obejmuje automatyczny dobór ikon składników (wysyłana jest
-  nazwa i marka). Bez niej ikony nie są dobierane przez AI.
+- **Udostępnianie rodzinie** — przed pierwszym włączeniem udostępniania,
+  zatwierdzeniem opiekuna albo dołączeniem do rodziny.
+- **Prywatna kopia** — przed utworzeniem kopii w chmurze na własnym koncie.
+- **Analiza AI** — przed pierwszą analizą posiłku, dnia lub zdjęcia.
+- **Ikony AI** — przed doborem ikon składników (wysyłana jest tylko nazwa i
+  marka). Bez tej zgody ikony nie są dobierane automatycznie.
 
-W **Ustawienia → Twoje dane** widać, kiedy udzielono zgody, i można ją cofnąć.
-Bez zgody na AI nic nie trafia do dostawcy AI. Bez zgody na chmurę nowe dane
-nie są wysyłane do rodziny — czekają na telefonie — i nie da się ponownie włączyć
-udostępniania ani kopii. Zgoda jest zapisywana osobno dla każdego konta na
-telefonie. Dane już zapisane w chmurze usuwasz, usuwając kopię albo prosząc o
-usunięcie konta.
+W **Ustawienia → Twoje dane** (zaraz pod kontem Google) widać każdą zgodę z datą
+i można ją cofnąć lub wyrazić. Bez zgody na rodzinę nowe dane nie są wysyłane do
+rodziny — czekają na telefonie. Dane już zapisane w chmurze usuwasz, usuwając
+kopię albo prosząc o usunięcie konta.
+
+### Kto potwierdza i jak to zapisujemy
+
+Każda osoba potwierdza zgody i informację o ograniczeniach aplikacji sama, na
+swoim telefonie. Telefon dziecka konfiguruje rodzic lub opiekun prawny, więc to
+on potwierdza w imieniu dziecka.
+
+Zapisujemy wersję tekstu oraz datę i godzinę potwierdzenia albo cofnięcia:
+
+- na telefonie, osobno dla każdego konta (przed zalogowaniem — dla telefonu;
+  pierwsze konto, które się zaloguje, przejmuje to potwierdzenie, a każde kolejne
+  potwierdza samo),
+- po zalogowaniu także na koncie w Firebase (`users/{uid}/consents`), żeby dało się
+  wykazać zgodę. Zapisy znikają razem z kontem.
 
 ## Jak usunąć dane
 

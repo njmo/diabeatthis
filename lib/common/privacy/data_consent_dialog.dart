@@ -33,6 +33,70 @@ Future<bool> ensureDataConsent(
   return true;
 }
 
+/// The texts that describe one consent purpose.
+typedef ConsentTexts = ({
+  IconData icon,
+  String title,
+  String label,
+  List<(String, String)> answers,
+  String checkbox,
+  String revokeTitle,
+  String revokeBody,
+});
+
+ConsentTexts consentTexts(AppLocalizations lang, DataConsentScope scope) =>
+    switch (scope) {
+      DataConsentScope.family => (
+        icon: Icons.family_restroom_outlined,
+        title: lang.consentFamilyTitle,
+        label: lang.consentFamilyLabel,
+        answers: [
+          (lang.consentQFamilyWhat, lang.consentFamilyWhat),
+          (lang.consentQWhere, lang.consentCloudWhere),
+        ],
+        checkbox: lang.consentFamilyCheckbox,
+        revokeTitle: lang.consentRevokeFamilyTitle,
+        revokeBody: lang.consentRevokeFamilyBody,
+      ),
+      DataConsentScope.backup => (
+        icon: Icons.cloud_upload_outlined,
+        title: lang.consentBackupTitle,
+        label: lang.consentBackupLabel,
+        answers: [
+          (lang.consentQWhatSaved, lang.consentBackupWhat),
+          (lang.consentQWho, lang.consentBackupWho),
+          (lang.consentQWhere, lang.consentCloudWhere),
+        ],
+        checkbox: lang.consentBackupCheckbox,
+        revokeTitle: lang.consentRevokeBackupTitle,
+        revokeBody: lang.consentRevokeBackupBody,
+      ),
+      DataConsentScope.ai => (
+        icon: Icons.auto_awesome_outlined,
+        title: lang.consentAiTitle,
+        label: lang.consentAiLabel,
+        answers: [
+          (lang.consentQWhatSent, lang.consentAiWhat),
+          (lang.consentQToWhom, lang.consentAiToWhom),
+        ],
+        checkbox: lang.consentAiCheckbox,
+        revokeTitle: lang.consentRevokeAiTitle,
+        revokeBody: lang.consentRevokeAiBody,
+      ),
+      DataConsentScope.icons => (
+        icon: Icons.image_search_outlined,
+        title: lang.consentIconsTitle,
+        label: lang.consentIconsLabel,
+        answers: [
+          (lang.consentQWhatSent, lang.consentIconsWhat),
+          (lang.consentQToWhom, lang.consentIconsToWhom),
+        ],
+        checkbox: lang.consentIconsCheckbox,
+        revokeTitle: lang.consentRevokeIconsTitle,
+        revokeBody: lang.consentRevokeIconsBody,
+      ),
+    };
+
 class DataConsentDialog extends StatefulWidget {
   const DataConsentDialog({super.key, required this.scope});
   final DataConsentScope scope;
@@ -47,27 +111,41 @@ class _DataConsentDialogState extends State<DataConsentDialog> {
   @override
   Widget build(BuildContext context) {
     final lang = context.lang;
-    final body = switch (widget.scope) {
-      DataConsentScope.cloud => lang.dataConsentCloudBody,
-      DataConsentScope.ai => lang.dataConsentAiBody,
-    };
+    final theme = Theme.of(context);
+    final texts = consentTexts(lang, widget.scope);
+    Widget answer(String question, String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            question,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(text, style: theme.textTheme.bodyMedium),
+        ],
+      ),
+    );
     return AlertDialog(
-      icon: const Icon(Icons.shield_outlined),
-      title: Text(lang.dataConsentTitle),
+      icon: Icon(texts.icon),
+      title: Text(texts.title),
       scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(body),
-          const SizedBox(height: 8),
-          Text(lang.dataConsentWithdraw),
+          for (final (question, text) in texts.answers) answer(question, text),
+          answer(lang.consentQController, lang.consentController),
+          Text(lang.consentFooter, style: theme.textTheme.bodySmall),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
               onPressed: () => PrivacyInfoSheet.show(context),
               icon: const Icon(Icons.info_outline),
-              label: Text(lang.dataConsentDetails),
+              label: Text(lang.privacyInfoButton),
             ),
           ),
           CheckboxListTile(
@@ -77,23 +155,43 @@ class _DataConsentDialogState extends State<DataConsentDialog> {
             value: checked,
             onChanged: (value) => setState(() => checked = value ?? false),
             title: Text(
-              lang.dataConsentCheckbox,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+              texts.checkbox,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-        ),
-        FilledButton(
-          key: const ValueKey('data-consent-accept'),
-          onPressed: checked ? () => Navigator.pop(context, true) : null,
-          child: Text(lang.dataConsentAccept),
+        // Both answers side by side and equally easy to choose.
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                key: const ValueKey('data-consent-decline'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(lang.consentDecline, textAlign: TextAlign.center),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton(
+                key: const ValueKey('data-consent-accept'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: checked ? () => Navigator.pop(context, true) : null,
+                child: Text(
+                  lang.dataConsentAccept,
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );

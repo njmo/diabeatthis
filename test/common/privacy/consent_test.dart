@@ -42,8 +42,8 @@ void main() {
       var asked = 0;
       final service = ConsentGatedAiService(
         inner: inner,
-        hasConsent: () async => consent,
-        requestConsent: () async {
+        hasConsent: (_) async => consent,
+        requestConsent: (_) async {
           asked++;
           return false;
         },
@@ -70,8 +70,8 @@ void main() {
       final inner = _RecordingAiService();
       final service = ConsentGatedAiService(
         inner: inner,
-        hasConsent: () async => false,
-        requestConsent: () async => true,
+        hasConsent: (_) async => false,
+        requestConsent: (_) async => true,
       );
       await service.analyze(request, purpose: AiAnalysisPurpose.photo);
       expect(inner.purposes, [AiAnalysisPurpose.photo]);
@@ -84,8 +84,8 @@ void main() {
         var asked = 0;
         final service = ConsentGatedAiService(
           inner: inner,
-          hasConsent: () async => false,
-          requestConsent: () async {
+          hasConsent: (_) async => false,
+          requestConsent: (_) async {
             asked++;
             return true;
           },
@@ -105,6 +105,24 @@ void main() {
       },
     );
 
+    test('each AI purpose asks for its own consent', () async {
+      final asked = <DataConsentScope>[];
+      final service = ConsentGatedAiService(
+        inner: _RecordingAiService(),
+        hasConsent: (scope) async => scope == DataConsentScope.icons,
+        requestConsent: (scope) async {
+          asked.add(scope);
+          return false;
+        },
+      );
+      await service.analyze(request, purpose: AiAnalysisPurpose.iconSuggestion);
+      await expectLater(
+        service.analyze(request),
+        throwsA(isA<AiConsentRequiredException>()),
+      );
+      expect(asked, [DataConsentScope.ai]);
+    });
+
     test('missing consent has its own error message', () {
       final lang = AppLocalizationsPl();
       expect(
@@ -117,25 +135,31 @@ void main() {
   group('DataConsentStore', () {
     test('records version and time, and revokes', () async {
       final store = DataConsentStore();
-      expect(await store.has(DataConsentScope.cloud), isFalse);
-      await store.grant(DataConsentScope.cloud);
-      final record = await store.read(DataConsentScope.cloud);
+      expect(await store.has(DataConsentScope.family), isFalse);
+      await store.grant(DataConsentScope.family);
+      final record = await store.read(DataConsentScope.family);
       expect(record!.version, currentDataConsentVersion);
-      expect(await store.has(DataConsentScope.cloud), isTrue);
+      expect(await store.has(DataConsentScope.family), isTrue);
       expect(await store.has(DataConsentScope.ai), isFalse);
-      await store.revoke(DataConsentScope.cloud);
-      expect(await store.has(DataConsentScope.cloud), isFalse);
+      await store.revoke(DataConsentScope.family);
+      expect(await store.has(DataConsentScope.family), isFalse);
+      final history = await store.history(
+        DataConsentScope.family,
+        subject: 'local',
+      );
+      expect(history?.version, currentDataConsentVersion);
+      expect(history?.withdrawnAt, isNotNull);
     });
 
     test('consent belongs to the account that gave it', () async {
       var subject = 'parent';
       final store = DataConsentStore(null, () => subject);
-      await store.grant(DataConsentScope.cloud);
-      expect(await store.has(DataConsentScope.cloud), isTrue);
+      await store.grant(DataConsentScope.family);
+      expect(await store.has(DataConsentScope.family), isTrue);
       subject = 'child';
-      expect(await store.has(DataConsentScope.cloud), isFalse);
+      expect(await store.has(DataConsentScope.family), isFalse);
       expect(
-        await store.has(DataConsentScope.cloud, subject: 'parent'),
+        await store.has(DataConsentScope.family, subject: 'parent'),
         isTrue,
       );
     });
@@ -160,7 +184,7 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () async => result = await ensureDataConsent(
               context,
-              DataConsentScope.cloud,
+              DataConsentScope.family,
               store: store,
             ),
             child: const Text('go'),
@@ -171,22 +195,25 @@ void main() {
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Zgoda na dane o zdrowiu'), findsOneWidget);
+    expect(find.text('Udostępnianie danych rodzinie'), findsOneWidget);
     final accept = find.byKey(const ValueKey('data-consent-accept'));
     expect(tester.widget<FilledButton>(accept).onPressed, isNull);
 
-    await tester.tap(find.byKey(const ValueKey('data-consent-checkbox')));
+    final checkbox = find.byKey(const ValueKey('data-consent-checkbox'));
+    await tester.ensureVisible(checkbox);
+    await tester.tap(checkbox);
     await tester.pump();
+    await tester.ensureVisible(accept);
     await tester.tap(accept);
     await tester.pumpAndSettle();
 
     expect(result, isTrue);
-    expect(await store.has(DataConsentScope.cloud), isTrue);
+    expect(await store.has(DataConsentScope.family), isTrue);
 
     // Already given: no second dialog.
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
-    expect(find.text('Zgoda na dane o zdrowiu'), findsNothing);
+    expect(find.text('Udostępnianie danych rodzinie'), findsNothing);
     expect(result, isTrue);
   });
 
@@ -209,7 +236,10 @@ void main() {
     );
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Anuluj'));
+    expect(find.text('Analiza danych przez AI'), findsOneWidget);
+    final decline = find.byKey(const ValueKey('data-consent-decline'));
+    await tester.ensureVisible(decline);
+    await tester.tap(decline);
     await tester.pumpAndSettle();
     expect(result, isFalse);
     expect(await store.has(DataConsentScope.ai), isFalse);

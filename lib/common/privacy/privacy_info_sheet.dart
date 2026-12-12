@@ -42,9 +42,14 @@ class PrivacyInfoSheet extends StatelessWidget {
         lang.privacyInfoLocalBody,
       ),
       (
-        Icons.cloud_outlined,
+        Icons.family_restroom_outlined,
         lang.privacyInfoCloudTitle,
         lang.privacyInfoCloudBody,
+      ),
+      (
+        Icons.cloud_upload_outlined,
+        lang.privacyInfoBackupTitle,
+        lang.privacyInfoBackupBody,
       ),
       (
         Icons.auto_awesome_outlined,
@@ -57,14 +62,14 @@ class PrivacyInfoSheet extends StatelessWidget {
         lang.privacyInfoNoTrackingBody,
       ),
       (
-        Icons.delete_outline,
+        Icons.verified_user_outlined,
         lang.privacyInfoDeleteTitle,
         lang.privacyInfoDeleteBody,
       ),
       (
         Icons.medical_information_outlined,
-        lang.medicalDeviceNoticeTitle,
-        lang.medicalDeviceNoticeBody,
+        lang.privacyInfoLimitsTitle,
+        lang.privacyInfoLimitsBody,
       ),
     ];
     return ConstrainedBox(
@@ -99,9 +104,18 @@ class PrivacyInfoSheet extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(lang.privacyInfoIntro, style: theme.textTheme.bodyMedium),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: const ValueKey('privacy-info-policy-top'),
+                  onPressed: () => _openPolicy(context),
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: Text(lang.privacyInfoPolicy),
+                ),
+              ),
               for (final (icon, title, body) in sections)
                 Padding(
-                  padding: const EdgeInsets.only(top: 16),
+                  padding: const EdgeInsets.only(top: 12),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -129,7 +143,7 @@ class PrivacyInfoSheet extends StatelessWidget {
               const SizedBox(height: 8),
               FilledButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: Text(lang.setupUnderstood),
+                child: Text(lang.privacyInfoClose),
               ),
             ],
           ),

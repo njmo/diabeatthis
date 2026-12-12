@@ -20,7 +20,7 @@ final existingCloudConsentPromptProvider = FutureProvider<void>((ref) async {
   if (uid == null || mode == null) return;
   final store = ref.read(dataConsentStoreProvider);
   try {
-    if (await store.has(DataConsentScope.cloud)) return;
+    if (await store.has(DataConsentScope.family)) return;
     if (mode == ApplicationDeviceMode.patient) {
       final row = await ref
           .read(databaseProvider)
@@ -50,10 +50,10 @@ final existingCloudConsentPromptProvider = FutureProvider<void>((ref) async {
   if (context == null || !context.mounted) return;
   final granted = await ensureDataConsent(
     context,
-    DataConsentScope.cloud,
+    DataConsentScope.family,
     store: store,
   );
-  ref.invalidate(dataConsentProvider(DataConsentScope.cloud));
+  ref.invalidate(dataConsentProvider(DataConsentScope.family));
   if (!granted && context.mounted) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(

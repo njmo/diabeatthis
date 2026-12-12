@@ -20,7 +20,7 @@ final aiServiceProvider = Provider<AiService>((ref) {
       configuration: ref.watch(aiSettingsControllerProvider.future),
       factory: ref.watch(aiClientFactoryProvider),
     ),
-    hasConsent: () => hasAiConsent(consents),
+    hasConsent: (scope) => consents.has(scope),
     requestConsent: requestConsent,
   );
 });

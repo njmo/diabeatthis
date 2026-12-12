@@ -50,7 +50,7 @@ class IngredientIconPickerState extends ConsumerState<IngredientIconPicker> {
 
   Future<void> suggest() async {
     // A tap on Suggest may ask for AI consent; automatic lookups never do.
-    if (!await ensureDataConsent(context, DataConsentScope.ai) || !mounted) {
+    if (!await ensureDataConsent(context, DataConsentScope.icons) || !mounted) {
       return;
     }
     setState(() {

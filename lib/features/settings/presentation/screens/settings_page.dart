@@ -131,6 +131,21 @@ class SettingsPage extends HookConsumerWidget with Logging {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const GoogleAccountSettingsSection(),
+                    // Next to the account, so consents are easy to find and
+                    // withdraw.
+                    const SizedBox(height: 16),
+                    SettingsSectionCard(
+                      icon: Icons.shield_outlined,
+                      title: context.lang.privacyInfoTitle,
+                      subtitle: context.lang.privacyInfoSettingsSubtitle,
+                      children: const [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: PrivacyInfoButton(),
+                        ),
+                        DataConsentSettings(),
+                      ],
+                    ),
                     const SizedBox(height: 16),
                     const FamilySettingsSection(),
                     const SizedBox(height: 16),
@@ -286,19 +301,6 @@ class SettingsPage extends HookConsumerWidget with Logging {
                     const AiSettingsSection(),
                     const SizedBox(height: 16),
                     const DatabaseSettingsSection(),
-                    const SizedBox(height: 16),
-                    SettingsSectionCard(
-                      icon: Icons.shield_outlined,
-                      title: context.lang.privacyInfoTitle,
-                      subtitle: context.lang.privacyInfoSettingsSubtitle,
-                      children: const [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: PrivacyInfoButton(),
-                        ),
-                        DataConsentSettings(),
-                      ],
-                    ),
                   ],
                 ),
               ),

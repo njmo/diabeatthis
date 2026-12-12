@@ -282,7 +282,7 @@ Future<bool> _runScheduledCaregiverMealDecision(
             clock.now().isBefore(plannedAt) &&
             // Runs in the background isolate: reread consent from disk.
             await DataConsentStore.instance.has(
-              DataConsentScope.cloud,
+              DataConsentScope.family,
               subject: uid,
               fresh: true,
             ) &&

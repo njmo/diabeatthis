@@ -63,8 +63,8 @@ void main() {
       mealDecisionPreferencesKey: const MealDecisionPreferences(
         method: MealDecisionMethod.caregiver,
       ).encode(),
-      'data_consent_cloud_child_version': currentDataConsentVersion,
-      'data_consent_cloud_child_granted_at': 1,
+      'data_consent_family_child_version': currentDataConsentVersion,
+      'data_consent_family_child_granted_at': 1,
     });
     final db = drift.DatabaseImpl(NativeDatabase.memory());
     addTearDown(db.close);

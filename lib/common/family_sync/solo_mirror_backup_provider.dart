@@ -17,6 +17,6 @@ final soloMirrorBackupProvider = Provider<SoloMirrorBackup?>((ref) {
     currentUid: remote.currentUid,
     hasCloudConsent: (uid) => ref
         .read(dataConsentStoreProvider)
-        .has(DataConsentScope.cloud, subject: uid),
+        .has(DataConsentScope.backup, subject: uid),
   );
 });

@@ -203,7 +203,7 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
     } else {
       // Joining shares this caregiver's data with the family and shows them
       // the child's health data, so consent comes first.
-      if (!await ensureDataConsent(context, DataConsentScope.cloud) ||
+      if (!await ensureDataConsent(context, DataConsentScope.family) ||
           !mounted) {
         return;
       }
@@ -222,7 +222,7 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
   // Only the submission is busy work; typing the code must not show progress.
   Future<void> _enterCodeDialog(BuildContext context) async {
     if (busy) return;
-    if (!await ensureDataConsent(context, DataConsentScope.cloud) ||
+    if (!await ensureDataConsent(context, DataConsentScope.family) ||
         !context.mounted) {
       return;
     }
@@ -353,7 +353,7 @@ class SecureFamilyPanelState extends State<SecureFamilyPanel> {
               busy: busy,
               onDecide: (approve) async {
                 if (approve &&
-                    !await ensureDataConsent(context, DataConsentScope.cloud)) {
+                    !await ensureDataConsent(context, DataConsentScope.family)) {
                   return;
                 }
                 await run(

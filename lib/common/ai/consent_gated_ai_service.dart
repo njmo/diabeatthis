@@ -13,25 +13,31 @@ class AiConsentRequiredException extends LlmRequestException {
       );
 }
 
-/// Blocks AI requests until the user has consented. Feature requests (meal,
-/// day, photo, icon image) may ask interactively through [requestConsent];
-/// automatic ingredient classification never asks and is skipped instead.
+/// Blocks AI requests until the user has consented to that purpose. Meal,
+/// day and photo analysis need AI consent; icon lookups and icon images need
+/// icon consent. Feature requests may ask interactively through
+/// [requestConsent]; automatic icon lookups never ask and are skipped.
 /// Only the connection test, which sends no user data, is not gated.
 class ConsentGatedAiService implements AiService {
   ConsentGatedAiService({
     required AiService inner,
-    required Future<bool> Function() hasConsent,
-    Future<bool> Function()? requestConsent,
+    required Future<bool> Function(DataConsentScope scope) hasConsent,
+    Future<bool> Function(DataConsentScope scope)? requestConsent,
   }) : _inner = inner,
        _hasConsent = hasConsent,
        _requestConsent = requestConsent;
 
   final AiService _inner;
-  final Future<bool> Function() _hasConsent;
-  final Future<bool> Function()? _requestConsent;
+  final Future<bool> Function(DataConsentScope scope) _hasConsent;
+  final Future<bool> Function(DataConsentScope scope)? _requestConsent;
 
-  static bool needsConsent(AiAnalysisPurpose purpose) =>
-      purpose != AiAnalysisPurpose.connectionTest;
+  static DataConsentScope? scopeFor(AiAnalysisPurpose purpose) =>
+      switch (purpose) {
+        AiAnalysisPurpose.analysis ||
+        AiAnalysisPurpose.photo => DataConsentScope.ai,
+        AiAnalysisPurpose.iconSuggestion => DataConsentScope.icons,
+        AiAnalysisPurpose.connectionTest => null,
+      };
 
   static bool mayAsk(AiAnalysisPurpose purpose) => switch (purpose) {
     AiAnalysisPurpose.analysis || AiAnalysisPurpose.photo => true,
@@ -39,9 +45,9 @@ class ConsentGatedAiService implements AiService {
     AiAnalysisPurpose.connectionTest => false,
   };
 
-  Future<void> _ensure({required bool ask}) async {
-    if (await _hasConsent()) return;
-    if (ask && (await _requestConsent?.call() ?? false)) return;
+  Future<void> _ensure(DataConsentScope scope, {required bool ask}) async {
+    if (await _hasConsent(scope)) return;
+    if (ask && (await _requestConsent?.call(scope) ?? false)) return;
     throw const AiConsentRequiredException();
   }
 
@@ -50,7 +56,8 @@ class ConsentGatedAiService implements AiService {
     LocalLlmRequest request, {
     AiAnalysisPurpose purpose = AiAnalysisPurpose.analysis,
   }) async {
-    if (needsConsent(purpose)) await _ensure(ask: mayAsk(purpose));
+    final scope = scopeFor(purpose);
+    if (scope != null) await _ensure(scope, ask: mayAsk(purpose));
     return _inner.analyze(request, purpose: purpose);
   }
 
@@ -59,11 +66,7 @@ class ConsentGatedAiService implements AiService {
 
   @override
   Future<Uint8List> generateImage(String prompt) async {
-    await _ensure(ask: true);
+    await _ensure(DataConsentScope.icons, ask: true);
     return _inner.generateImage(prompt);
   }
 }
-
-/// Store-backed check used by the provider.
-Future<bool> hasAiConsent(DataConsentStore store) =>
-    store.has(DataConsentScope.ai);

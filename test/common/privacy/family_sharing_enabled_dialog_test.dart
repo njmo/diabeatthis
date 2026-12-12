@@ -22,7 +22,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Udostępnianie rodzinie włączone'), findsOneWidget);
-    expect(find.textContaining('Glukoza i insulina'), findsOneWidget);
+    expect(find.textContaining('Glukozy i insuliny'), findsOneWidget);
     expect(find.textContaining('Ustawienia → Twoje dane'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('family-sharing-enabled-ok')));

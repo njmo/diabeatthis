@@ -463,7 +463,7 @@ class InitialConfigurationPage extends ConsumerWidget {
               if (!context.mounted) return false;
               // Declining continues the setup without family sharing; it can
               // be turned on later in the family settings.
-              if (!await ensureDataConsent(context, DataConsentScope.cloud)) {
+              if (!await ensureDataConsent(context, DataConsentScope.family)) {
                 value.selected.remove(SetupFeatureId.familyChat);
               }
             }
