@@ -22,12 +22,12 @@ import org.json.JSONObject;
 
 /** Captures the native meal UI with fictional data on a local Wear OS emulator. */
 public final class WatchMealCaptureInstrumentation extends Instrumentation {
-    private boolean captureAnswer;
+    private String captureStage;
 
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
-        captureAnswer = "answer".equals(arguments.getString("capture"));
+        captureStage = arguments.getString("capture");
         start();
     }
 
@@ -41,9 +41,9 @@ public final class WatchMealCaptureInstrumentation extends Instrumentation {
             var intent = new Intent(target, MealDecisionWatchActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity = (MealDecisionWatchActivity) startActivitySync(intent);
-            List<String> stages = captureAnswer
-                    ? List.of("answer")
-                    : List.of("ready", "waiting", "eating");
+            List<String> stages = captureStage == null
+                    ? List.of("ready", "waiting", "eating")
+                    : List.of(captureStage);
             for (String language : List.of("pl", "en")) {
                 for (String stage : stages) {
                     render(activity, language, stage);
@@ -83,6 +83,15 @@ public final class WatchMealCaptureInstrumentation extends Instrumentation {
                         .put("mealName", language.equals("pl") ? "Kanapki do szkoły" : "School lunchbox");
                 if (stage.equals("answer")) {
                     renderAnswer(activity, labels, meal, language);
+                    handler.removeCallbacksAndMessages(null);
+                    return;
+                }
+                if (stage.equals("request")) {
+                    var request = new JSONObject()
+                            .put("requestId", "a".repeat(32))
+                            .put("status", "waiting")
+                            .put("deadlineMs", System.currentTimeMillis() + 240_000);
+                    renderRequest(activity, meal, request, labels.getString(R.string.child_parent_waiting));
                     handler.removeCallbacksAndMessages(null);
                     return;
                 }
@@ -144,13 +153,18 @@ public final class WatchMealCaptureInstrumentation extends Instrumentation {
                 .put("status", "answered")
                 .put("deadlineMs", System.currentTimeMillis() + 240_000)
                 .put("decision", decision);
+        renderRequest(activity, meal, request, labels.getString(R.string.child_decision_wait, 15));
+    }
+
+    private void renderRequest(MealDecisionWatchActivity activity, JSONObject meal,
+                               JSONObject request, String expectedLabel) throws Exception {
         var render = MealDecisionWatchActivity.class.getDeclaredMethod(
                 "renderChildRequest", String.class, JSONObject.class, JSONObject.class);
         render.setAccessible(true);
         render.invoke(activity, null, meal, request);
         View root = (View) field("root").get(activity);
-        if (!includesLabel(root, labels.getString(R.string.child_decision_wait, 15))) {
-            throw new AssertionError("Expected the caregiver's reply in " + language);
+        if (!includesLabel(root, expectedLabel)) {
+            throw new AssertionError("Expected " + expectedLabel);
         }
     }
 

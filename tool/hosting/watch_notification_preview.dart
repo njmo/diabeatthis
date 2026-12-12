@@ -59,9 +59,11 @@ Future<void> main() async {
 
   // Exercise the actual native PiP renderer with a harmless settings screen
   // as the target. Never open AAPS or a real treatment screen.
-  Future<void> previewPip(String language) async {
+  Future<void> previewPip(String language, {bool matched = false}) async {
     final pl = language == 'pl';
-    await const ExternalAppInstructionPip().openInstruction(
+    const pip = ExternalAppInstructionPip();
+    const sessionId = 'landing-preview-only';
+    final opened = await pip.openInstruction(
       packageName: 'com.android.settings',
       instruction: HandoffInstruction(
         title: pl ? 'Obiad' : 'Lunch',
@@ -75,8 +77,11 @@ Future<void> main() async {
           ),
         ],
       ),
-      sessionId: 'landing-preview-only',
+      sessionId: sessionId,
     );
+    if (opened && matched) {
+      await pip.updateRows(sessionId, const [true, false]);
+    }
   }
 
   runApp(
@@ -103,6 +108,14 @@ Future<void> main() async {
                 FilledButton(
                   onPressed: () => previewPip('en'),
                   child: const Text('PiP EN'),
+                ),
+                FilledButton(
+                  onPressed: () => previewPip('pl', matched: true),
+                  child: const Text('PiP PL ✓'),
+                ),
+                FilledButton(
+                  onPressed: () => previewPip('en', matched: true),
+                  child: const Text('PiP EN ✓'),
                 ),
               ],
             ],

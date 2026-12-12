@@ -6,7 +6,10 @@ import unittest
 from urllib.parse import urlsplit, unquote
 
 PUBLIC = Path(__file__).resolve().parent.parent / 'public'
-PAGES = ('index.html', 'en/index.html', 'privacy/index.html', 'en/privacy/index.html')
+PAGES = (
+    'index.html', 'en/index.html', 'demo/index.html', 'en/demo/index.html',
+    'privacy/index.html', 'en/privacy/index.html',
+)
 
 
 class Page(HTMLParser):
@@ -83,17 +86,29 @@ class StaticSite(unittest.TestCase):
             image = (PUBLIC / f'share-{lang}.png').read_bytes()
             self.assertEqual(image[:8], b'\x89PNG\r\n\x1a\n')
             self.assertEqual(struct.unpack('>II', image[16:24]), (1200, 630))
-            self.assertTrue({'how-it-works', 'family', 'join', 'photo'}.issubset(page.ids))
-            self.assertTrue({'scene-1', 'scene-2', 'scene-3', 'scene-4'}.issubset(page.ids))
+            demo_path = f'{root}demo/'
+            demo = Page(PUBLIC / demo_path.lstrip('/') / 'index.html')
+            self.assertEqual(demo.metadata['og:url'], f'https://diabeatthis.app{demo_path}')
+            self.assertEqual(demo.locales['pl'], 'https://diabeatthis.app/demo/')
+            self.assertEqual(demo.locales['en'], 'https://diabeatthis.app/en/demo/')
+            self.assertTrue({
+                'how-it-works', 'feature-history', 'feature-meal', 'family',
+                'feature-training-review', 'feature-day-review', 'join',
+            }.issubset(page.ids))
+            self.assertTrue({'scene-1', 'scene-2', 'scene-3', 'scene-4', 'photo', 'decisions', 'food', 'activity', 'integration'}.issubset(demo.ids))
+            for fragment in ('demo-topics', 'scene-2-context', 'scene-4-portions', 'analysis', 'scene-3', 'day-review'):
+                self.assertIn(f'{demo_path}#{fragment}', page.links)
+            self.assertIn('#demo-topics', demo.links)
+            self.assertIn(f'{root}#join', demo.links)
             self.assertIn('https://github.com/njmo/diabeatthis', page.links)
             for invite in (
                 'https://groups.google.com/g/diabeatthis-alpha',
                 'https://play.google.com/apps/testing/pl.diabeatthis.app',
                 'https://play.google.com/store/apps/details?id=pl.diabeatthis.app',
+                'https://github.com/njmo/diabeatthis/releases',
                 'https://testflight.apple.com/join/tkaDcf9a',
             ):
                 self.assertIn(invite, page.links)
-            self.assertTrue({'decisions', 'integration'}.issubset(page.ids))
 
 
 if __name__ == '__main__':
