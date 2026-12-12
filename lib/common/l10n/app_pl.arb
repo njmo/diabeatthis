@@ -5239,5 +5239,21 @@
   "familySyncRestoreSuccess": "Dane dziecka zostały przeniesione na ten telefon.",
   "familySyncRibbonForeignSource": "Inny telefon · przenieś dane",
   "familySyncRibbonSuperseded": "Przeniesiono na inny telefon",
-  "familyChatTreatmentPatientSourceUnbound": "Ten telefon dziecka nie jest jeszcze powiązany z danymi rodziny w chmurze. Otwórz Synchronizację rodzinną i dokończ przeniesienie lub włączenie udostępniania."
+  "familyChatTreatmentPatientSourceUnbound": "Ten telefon dziecka nie jest jeszcze powiązany z danymi rodziny w chmurze. Otwórz Synchronizację rodzinną i dokończ przeniesienie lub włączenie udostępniania.",
+  "privacyInfoButton": "Jak przechowujemy Twoje dane",
+  "privacyInfoTitle": "Twoje dane",
+  "privacyInfoIntro": "Glukoza, insulina, posiłki i aktywność to dane o zdrowiu. Traktujemy je jako dane wrażliwe.",
+  "privacyInfoLocalTitle": "Domyślnie zostają na telefonie",
+  "privacyInfoLocalBody": "Bez logowania i bez funkcji AI dane są tylko w lokalnej bazie aplikacji. Aplikacja pobiera je z Twojego Nightscout albo z AAPS na tym telefonie.",
+  "privacyInfoCloudTitle": "Chmura tylko po zalogowaniu",
+  "privacyInfoCloudBody": "Po zalogowaniu kontem Google funkcje rodzinne i prywatna kopia zapisują w Firebase (Google) posiłki, aktywności, składniki, czat i ustawienia. Glukoza i insulina nie trafiają do Firebase. Dane rodziny widzą tylko zatwierdzeni członkowie.",
+  "privacyInfoAiTitle": "AI tylko na Twoje polecenie",
+  "privacyInfoAiBody": "Funkcja AI wysyła wybranemu dostawcy (Google Gemini lub OpenAI) zdjęcie albo dane posiłku lub dnia, w tym glikemię i insulinę. Dzieje się to dopiero po kliknięciu. Bez AI pozostałe funkcje działają normalnie.",
+  "privacyInfoNoTrackingTitle": "Bez reklam i śledzenia",
+  "privacyInfoNoTrackingBody": "Aplikacja nie ma reklam ani analityki. Nie sprzedajemy danych i nie udostępniamy ich nikomu poza usługami opisanymi powyżej.",
+  "privacyInfoDeleteTitle": "Możesz je usunąć",
+  "privacyInfoDeleteBody": "Historię wyczyścisz w Ustawienia → Baza danych, kopię w chmurze i historię czatu w ich ustawieniach. Odinstalowanie usuwa dane z telefonu. Usunięcie konta i danych z chmury: napisz do nas, kontakt jest w polityce prywatności.",
+  "privacyInfoPolicy": "Pełna polityka prywatności",
+  "privacyInfoPolicyFailed": "Nie udało się otworzyć polityki prywatności.",
+  "privacyInfoSettingsSubtitle": "Co zapisujemy, gdzie i jak to usunąć."
 }

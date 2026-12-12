@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="How Diabeatthis uses Google account data, Nightscout data and family features.">
+  <meta name="description" content="What data Diabeatthis processes, where it is stored, who receives it and how to delete it.">
   <title>Privacy policy · Diabeatthis</title>
   <link rel="canonical" href="https://diabeatthis.app/en/privacy/">
   <link rel="alternate" hreflang="pl" href="https://diabeatthis.app/privacy/">
@@ -37,38 +37,92 @@
       <nav class="toc" aria-label="On this page">
         <p>On this page</p>
         <ul>
+          <li><a href="#summary">Summary</a></li>
           <li><a href="#contact">Controller and contact</a></li>
-          <li><a href="#google">Sign in with Google</a></li>
-          <li><a href="#family">Nightscout and family features</a></li>
-          <li><a href="#optional">Optional features</a></li>
+          <li><a href="#device">Data on your phone</a></li>
+          <li><a href="#google">Google account</a></li>
+          <li><a href="#family">Family features and backup</a></li>
+          <li><a href="#optional">AI and external services</a></li>
+          <li><a href="#basis">Purposes and legal bases</a></li>
+          <li><a href="#recipients">Recipients and transfers</a></li>
           <li><a href="#retention">Retention and deletion</a></li>
+          <li><a href="#children">Children</a></li>
           <li><a href="#rights">Your rights and this website</a></li>
         </ul>
       </nav>
       <article class="policy-content">
+      <section id="summary">
+        <h2>Summary</h2>
+        <ul>
+          <li>Glucose, insulin, meals, activity and stress notes are data concerning health (Article 9 GDPR). We treat them as specially protected data.</li>
+          <li>Without signing in and without AI features, data stays on your phone. The controller does not receive it.</li>
+          <li>Only data of features you turn on goes to Firebase: family, private backup and account settings. Glucose and insulin are not sent to Firebase.</li>
+          <li>AI features send data to the selected provider only when you tap them.</li>
+          <li>No ads, analytics or tracking. We do not sell data.</li>
+        </ul>
+      </section>
       <section id="contact">
         <h2>Controller and contact</h2>
-        <p>The data controller is Marcin Klonica. For privacy questions or to request deletion, email <a href="mailto:mklonica94@gmail.com">mklonica94@gmail.com</a>. Include the email address you use with the app. Keep Nightscout tokens, passwords and treatment history out of the email.</p>
+        <p>The controller of data processed in the Diabeatthis cloud is Marcin Klonica. For privacy or data deletion requests, write to <a href="mailto:mklonica94@gmail.com">mklonica94@gmail.com</a>. Include the account address you use in the app. Do not include Nightscout tokens, passwords or treatment history.</p>
+      </section>
+      <section id="device">
+        <h2>Data on your phone</h2>
+        <p>The app reads data from the Nightscout instance you choose, or from AAPS or xDrip on the same phone: glucose readings, pump and device status, boluses, carbohydrates and temporary targets. It also stores what you enter yourself: meals, ingredients, portions, activities, low treatments and stress events with notes. All of this is kept in the app's local database.</p>
+        <p>The phone also holds settings, the Nightscout address and token, a chosen profile photo and a log file. The AI provider API key is kept in the system's encrypted storage. If you enable these options, the app writes temporary targets and low treatment entries to your Nightscout.</p>
+        <p>Data kept only on the phone is not sent to the controller. If Android backup is on, the system may include app data in a backup in your Google account.</p>
       </section>
       <section id="google">
-        <h2>Sign in with Google</h2>
-        <p>When you sign in with Google, the app receives your account ID, email address, profile name and profile photo, when available. Firebase Authentication uses these details to authenticate your account. Diabeatthis uses them to identify family members, handle invitations and control access. The person approving a pairing request can see the requesting caregiver’s profile details. The app does not require access to your contacts, Gmail or Google Drive files. Google profile data is used to provide features in the app.</p>
+        <h2>Google account</h2>
+        <p>When you sign in with Google, the app receives your account identifier, email address, profile name and profile photo, if available. Firebase Authentication uses them for authentication. Diabeatthis uses them to identify family members, handle invitations and control access. The person approving a pairing sees the profile of the person asking to join. Access to contacts, Gmail and Google Drive files is not required.</p>
+        <p>The account stores language, theme, country (removable) and synchronization settings: the Nightscout address and selected data sources. The Nightscout token is not sent to the cloud.</p>
       </section>
       <section id="family">
-        <h2>Nightscout and family features</h2>
-        <p>The app uses the Nightscout address and optional token entered on the device to retrieve data from the selected instance. Depending on your configuration, the app processes glucose, treatment, meal and activity data. Data stored on the device supports history and use without a continuous connection.</p><p>When family features are enabled, Firebase stores data needed for pairing, planning, chat, notifications and sharing selected data with linked family members. Pairing approval determines access. Sending a request does not grant access to history. Notification tokens route alerts to authorised devices.</p>
+        <h2>Family features and private backup</h2>
+        <p>After pairing, the child's phone shares with the family: meals with their progress and history, the ingredient catalog, portions, templates, activities and their history, quick low treatment items and meal advisor results. Stress events with notes are shared only after the child's separate consent. The cloud also holds family operation data: membership, invitations, caregiver plans, decision and low treatment requests, chat messages and notification tokens.</p>
+        <p>We do not send glucose or insulin to Firebase. Caregivers read them directly from Nightscout, after entering the address and token on their own phone.</p>
+        <p>Only approved family members have access, enforced by server-side security rules. An invitation alone does not share history.</p>
+        <p>The private cloud backup covers the same kinds of data, is available only to your account and is created only when you ask for it.</p>
       </section>
       <section id="optional">
-        <h2>Optional features</h2>
-        <p>Ingredient search may send a search term or barcode to a catalogue provider. If you use AI features, the app may send the selected provider the information needed for the specific task, such as a label photo or meal or day data for analysis. The provider depends on the feature’s configuration. You can review the result before using it in the app.</p>
+        <h2>AI and external services</h2>
+        <ul>
+          <li><strong>Google Gemini (via Firebase AI)</strong> and <strong>OpenAI / ChatGPT</strong>: when you run an AI feature, the selected provider receives a photo of a label or food, or meal or day data, including the glucose course and insulin. The data does not include your name, email address or Nightscout identifiers. You connect to OpenAI with your own API key or ChatGPT account.</li>
+          <li><strong>Open Food Facts</strong>: receives only the barcode number when you scan a product.</li>
+          <li><strong>Your Nightscout</strong>: data there is subject to that instance's settings.</li>
+        </ul>
+        <p>You can review and correct AI results before using them. Everything else works without AI.</p>
+      </section>
+      <section id="basis">
+        <h2>Purposes and legal bases</h2>
+        <ul>
+          <li>Account, pairing, family features, backup and notifications: providing the service you request (Article 6(1)(b) GDPR).</li>
+          <li>Health data in the cloud and in AI features: your explicit consent (Article 6(1)(a) and Article 9(2)(a) GDPR), given by turning the feature on. You can withdraw consent at any time by turning the feature off or deleting the data. Withdrawal does not affect earlier processing.</li>
+          <li>Security and abuse prevention (e.g. rate limits, Firebase App Check): legitimate interest (Article 6(1)(f) GDPR).</li>
+        </ul>
+        <p>We make no automated decisions with legal effects. The app does not make insulin decisions.</p>
+      </section>
+      <section id="recipients">
+        <h2>Recipients and transfers outside the EEA</h2>
+        <p>Cloud data is processed by Google (Firebase) as a processor on behalf of the controller. Server functions run in the europe-west1 region (Belgium). Google and OpenAI may process data outside the European Economic Area, including in the USA, under the EU-US Data Privacy Framework or standard contractual clauses. Family data is visible to approved family members. We do not share data with anyone else.</p>
       </section>
       <section id="retention">
         <h2>Retention and deletion</h2>
-        <p>Chat history is retained according to the family’s settings. The default is seven days. Available settings are one day, seven days, thirty days or no automatic expiry. Account settings and family links are needed while you use the corresponding features. Uninstalling the app removes its local data from the device. To request deletion of data stored by Diabeatthis on its servers, contact the data controller. Data in your chosen Nightscout instance is subject to that instance’s settings.</p>
+        <ul>
+          <li>Data on the phone: until you delete it in the app (Settings → Database → Clear history and meals, deleting single entries), clear app data or uninstall.</li>
+          <li>Private cloud backup: until you delete it in the app.</li>
+          <li>Chat: according to the family's setting (1 day, 7 days by default, 30 days or no expiry). You can clear your history in the chat.</li>
+          <li>Family and account data: while you use these features. Disconnecting a member removes their access, but data already shown on their phone cannot be deleted remotely.</li>
+          <li>Deleting your account and all cloud data: write to the controller from the account address you use in the app. We delete the data without undue delay and within 30 days.</li>
+        </ul>
+      </section>
+      <section id="children">
+        <h2>Children</h2>
+        <p>Family features support the care of a child with diabetes. A parent or legal guardian sets up the family and the child's phone and gives consent on behalf of a child under 16. After the initial setup, the child cannot disconnect the parent alone.</p>
       </section>
       <section id="rights">
         <h2>Your rights and this website</h2>
-        <p>You may contact the controller about access, correction, deletion, restriction, portability or objection where those rights apply. You may also lodge a complaint with the relevant data protection authority. This public website is served by Firebase Hosting. It requires no sign-in and does not display family or health data.</p>
+        <p>You have the right to access, rectify, erase, restrict and port your data, to object, and to withdraw consent. You can save a copy of the data on your phone in the app: Settings → Database → Export to file. You can lodge a complaint with the Polish supervisory authority (Prezes Urzędu Ochrony Danych Osobowych, ul. Stawki 2, 00-193 Warsaw) or another competent authority.</p>
+        <p>This website is served by Firebase Hosting. It requires no sign-in, uses no tracking cookies and shows no family or medical data.</p>
       </section>
       </article>
     </div>

@@ -2,7 +2,7 @@
 
 Ta strona opisuje, jakie dane przetwarza DiaBeatThis, gdzie są zapisywane, kto
 ma do nich dostęp i jak je usunąć. Formalna polityka prywatności jest na
-[diabeatthis.pl/privacy](https://diabeatthis.pl/privacy/).
+[diabeatthis.pl/privacy](https://diabeatthis.app/privacy/).
 
 ## W skrócie
 
@@ -122,7 +122,7 @@ wysyłać, nie używaj analizy AI. Pozostałe funkcje działają bez niej.
 | Historia czatu | **Czat → Wyczyść moją historię** albo krótszy okres wygasania |
 | Dostęp opiekuna | Odłącz konto w ustawieniach rodziny. Opiekun traci dostęp, ale dane już wyświetlone na jego telefonie zostają na tym telefonie |
 | Klucz AI | **Ustawienia AI → Usuń zapisany klucz** lub **Odłącz ChatGPT** |
-| Konto i wszystkie dane w Firebase | Napisz do administratora (kontakt w [polityce prywatności](https://diabeatthis.pl/privacy/)) z adresu konta używanego w aplikacji |
+| Konto i wszystkie dane w Firebase | Napisz do administratora (kontakt w [polityce prywatności](https://diabeatthis.app/privacy/)) z adresu konta używanego w aplikacji |
 
 Przed usunięciem możesz zapisać kopię danych: **Ustawienia → Baza danych →
 Eksportuj do pliku** (format JSON). Plik eksportu i logi zawierają dane
@@ -137,5 +137,5 @@ pierwszej konfiguracji dziecko nie może samo odłączyć rodzica.
 ## Kontakt
 
 Pytania o dane i prośby o ich usunięcie kieruj do administratora wskazanego w
-[polityce prywatności](https://diabeatthis.pl/privacy/). Nie wysyłaj w
+[polityce prywatności](https://diabeatthis.app/privacy/). Nie wysyłaj w
 wiadomości tokenów, haseł ani historii leczenia.

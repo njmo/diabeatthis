@@ -4747,5 +4747,21 @@
   "familySyncRestoreSuccess": "Child data has been transferred to this phone.",
   "familySyncRibbonForeignSource": "Other phone · transfer data",
   "familySyncRibbonSuperseded": "Moved to another phone",
-  "familyChatTreatmentPatientSourceUnbound": "This child phone is not linked to the family cloud source yet. Open Family synchronization to transfer cloud data or enable sharing."
+  "familyChatTreatmentPatientSourceUnbound": "This child phone is not linked to the family cloud source yet. Open Family synchronization to transfer cloud data or enable sharing.",
+  "privacyInfoButton": "How we store your data",
+  "privacyInfoTitle": "Your data",
+  "privacyInfoIntro": "Glucose, insulin, meals and activity are health data. We treat them as sensitive.",
+  "privacyInfoLocalTitle": "On your phone by default",
+  "privacyInfoLocalBody": "Without signing in and without AI features, data stays in the app's local database. The app reads it from your Nightscout or from AAPS on this phone.",
+  "privacyInfoCloudTitle": "Cloud only after signing in",
+  "privacyInfoCloudBody": "After you sign in with Google, family features and the private backup store meals, activities, ingredients, chat and settings in Firebase (Google). Glucose and insulin are not sent to Firebase. Only approved family members can see family data.",
+  "privacyInfoAiTitle": "AI only when you ask",
+  "privacyInfoAiBody": "An AI feature sends the selected provider (Google Gemini or OpenAI) a photo or meal or day data, including glucose and insulin. This happens only after you tap it. Everything else works without AI.",
+  "privacyInfoNoTrackingTitle": "No ads or tracking",
+  "privacyInfoNoTrackingBody": "The app has no ads and no analytics. We do not sell data or share it with anyone beyond the services described above.",
+  "privacyInfoDeleteTitle": "You can delete it",
+  "privacyInfoDeleteBody": "Clear history in Settings → Database, and the cloud backup and chat history in their settings. Uninstalling removes data from the phone. To delete your account and cloud data, contact us; details are in the privacy policy.",
+  "privacyInfoPolicy": "Full privacy policy",
+  "privacyInfoPolicyFailed": "Could not open the privacy policy.",
+  "privacyInfoSettingsSubtitle": "What we store, where, and how to delete it."
 }

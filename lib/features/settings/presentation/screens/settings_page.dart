@@ -14,6 +14,7 @@ import '../../../../common/family/presentation/family_settings_section.dart';
 import '../../../../common/l10n/application_language.dart';
 import '../../../../common/l10n/application_language_storage_keys.dart';
 import '../../../../common/l10n/language.dart';
+import '../../../../common/privacy/privacy_info_sheet.dart';
 import '../../../../core/data/provider/shared_prefs_provider.dart';
 import '../../../../core/data_sources/config/data_source_config.dart';
 import '../../../../core/data_sources/config/data_source_config_provider.dart';
@@ -284,6 +285,18 @@ class SettingsPage extends HookConsumerWidget with Logging {
                     const AiSettingsSection(),
                     const SizedBox(height: 16),
                     const DatabaseSettingsSection(),
+                    const SizedBox(height: 16),
+                    SettingsSectionCard(
+                      icon: Icons.shield_outlined,
+                      title: context.lang.privacyInfoTitle,
+                      subtitle: context.lang.privacyInfoSettingsSubtitle,
+                      children: const [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: PrivacyInfoButton(),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
