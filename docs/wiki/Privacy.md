@@ -14,8 +14,12 @@ ma do nich dostęp i jak je usunąć. Formalna polityka prywatności jest na
   rodziny, prywatnej kopii w chmurze i ustawień konta.
 - Funkcje AI wysyłają dane wybranemu dostawcy tylko wtedy, gdy klikniesz daną
   akcję.
-- Nie ma reklam, analityki, śledzenia ani sprzedaży danych. Aplikacja nie
-  zawiera Firebase Analytics ani Crashlytics.
+- Nie przeglądamy Twoich danych i nie wykorzystujemy ich do własnych celów:
+  reklam, analityki, profilowania ani trenowania modeli. Nie sprzedajemy ich i nie
+  przekazujemy dalej poza usługami opisanymi niżej. Aplikacja nie zawiera Firebase
+  Analytics ani Crashlytics.
+- Do AI dane trafiają bez imienia, e-maila i identyfikatora konta. Dane w chmurze
+  nie są anonimowe — są powiązane z kontem, żeby działała rodzina i kopia.
 
 ## Dane na telefonie
 
