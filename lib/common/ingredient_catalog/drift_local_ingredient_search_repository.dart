@@ -1,9 +1,8 @@
 import '../../core/drift/database_impl.dart';
 import 'ingredient_identity.dart';
-import 'ingredient_match_score.dart';
 import 'ingredient_search_item.dart';
-import 'ingredient_search_normalizer.dart';
 import 'local_ingredient_search_repository.dart';
+import 'rank_local_ingredients.dart';
 
 class DriftLocalIngredientSearchRepository
     implements LocalIngredientSearchRepository {
@@ -15,9 +14,7 @@ class DriftLocalIngredientSearchRepository
     String query, {
     int limit = 20,
   }) async {
-    // Local data is already on this device. Normalize both sides so Polish
-    // diacritics work without downloading any remote catalog records.
-    final tokens = ingredientSearchTerms(query).toList();
+    if (limit <= 0) return [];
     final rows = await db
         .customSelect(
           '''
@@ -29,26 +26,16 @@ ORDER BY i.name COLLATE NOCASE, i.id
           readsFrom: {db.ingredient},
         )
         .get();
-    rows.sort(
-      (a, b) =>
-          ingredientMatchScore(
-            query,
-            '${b.read<String>('name')} ${b.readNullable<String>('english_name') ?? ''}',
-          ).compareTo(
-            ingredientMatchScore(
-              query,
-              '${a.read<String>('name')} ${a.readNullable<String>('english_name') ?? ''}',
-            ),
-          ),
+    final matches = rankLocalIngredients(
+      rows,
+      query,
+      name: (row) => row.read<String>('name'),
+      brand: (row) => row.readNullable<String>('brand'),
+      englishName: (row) => row.readNullable<String>('english_name'),
+      limit: limit.clamp(0, 100),
+      includePartialMatches: true,
     );
-    return rows
-        .where((row) {
-          final haystack = normalizeIngredientSearch(
-            '${row.read<String>('name')} ${row.readNullable<String>('brand') ?? ''} ${row.readNullable<String>('english_name') ?? ''}',
-          );
-          return tokens.isEmpty || ingredientMatchScore(query, haystack) >= .5;
-        })
-        .take(limit.clamp(0, 100))
+    return matches
         .map(
           (row) => IngredientSearchItem(
             identity: IngredientIdentity.fromJson({
