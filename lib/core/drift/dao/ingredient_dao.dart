@@ -1,5 +1,7 @@
 import 'package:drift/drift.dart';
 
+import '../../../common/ingredient_catalog/ingredient_search_normalizer.dart';
+import '../../../common/ingredient_catalog/rank_local_ingredients.dart';
 import '../../../common/meal/recorded_meal_conversion_unavailable.dart';
 import '../../domain/model/meal_macro_summary.dart';
 import '../database_impl.dart';
@@ -93,34 +95,78 @@ class IngredientDao extends DatabaseAccessor<DatabaseImpl>
     required String queryString,
     required int limit,
   }) {
-    final normalizedQuery = _normalizeSearchTerm(queryString);
-    final query = select(db.ingredient)
-      ..where(
-        (tbl) =>
-            tbl.name.like('%$normalizedQuery%') |
-            tbl.brand.like('%$normalizedQuery%'),
-      )
-      ..orderBy([(tbl) => OrderingTerm.asc(tbl.name)])
-      ..limit(limit);
-
-    return query.watch();
+    if (limit <= 0) return Stream.value(const []);
+    final terms = ingredientSearchWords(queryString);
+    if (terms.isEmpty) return (_orderedIngredients()..limit(limit)).watch();
+    return _ingredientSearchCandidates(terms).watch().asyncMap(
+      (candidates) => _readRankedIngredients(candidates, queryString, limit),
+    );
   }
 
   Future<List<IngredientData>> searchIngredientsByQuery({
     required String queryString,
     required int limit,
-  }) {
-    final normalizedQuery = _normalizeSearchTerm(queryString);
-    final query = select(db.ingredient)
-      ..where(
-        (tbl) =>
-            tbl.name.like('%$normalizedQuery%') |
-            tbl.brand.like('%$normalizedQuery%'),
-      )
-      ..orderBy([(tbl) => OrderingTerm.asc(tbl.name)])
-      ..limit(limit);
+  }) async {
+    if (limit <= 0) return [];
+    final terms = ingredientSearchWords(queryString);
+    if (terms.isEmpty) return (_orderedIngredients()..limit(limit)).get();
+    return transaction(() async {
+      final candidates = await _ingredientSearchCandidates(terms).get();
+      return _readRankedIngredients(candidates, queryString, limit);
+    });
+  }
 
-    return query.get();
+  SimpleSelectStatement<Ingredient, IngredientData> _orderedIngredients() =>
+      select(db.ingredient)..orderBy([
+        (row) => OrderingTerm.asc(row.name),
+        (row) => OrderingTerm.asc(row.id),
+      ]);
+
+  Selectable<QueryRow> _ingredientSearchCandidates(List<String> terms) {
+    // Let SQLite eliminate nonmatches before transferring rows. Keep other
+    // Unicode text for the full Dart normalizer to handle.
+    final prefilter = terms.toSet().take(8);
+    final containsTerms = List.filled(
+      prefilter.length,
+      'instr(search_text, ?) > 0',
+    ).join(' AND ');
+    return customSelect(
+      '''
+SELECT id, name, brand
+FROM (
+  SELECT id, name, brand, $_ingredientSearchSqlText AS search_text
+  FROM ingredient
+)
+WHERE length(CAST(search_text AS BLOB)) != length(search_text)
+   OR ($containsTerms)
+ORDER BY name, id
+''',
+      variables: prefilter.map(Variable.withString).toList(),
+      readsFrom: {db.ingredient},
+    );
+  }
+
+  Future<List<IngredientData>> _readRankedIngredients(
+    List<QueryRow> candidates,
+    String query,
+    int limit,
+  ) async {
+    final ids = rankLocalIngredients(
+      candidates,
+      query,
+      name: (row) => row.read<String>('name'),
+      brand: (row) => row.readNullable<String>('brand'),
+      limit: limit,
+    ).map((row) => row.read<int>('id'));
+    if (ids.isEmpty) return [];
+    final rows = await (select(
+      db.ingredient,
+    )..where((row) => row.id.isIn(ids))).get();
+    final byId = {for (final row in rows) row.id: row};
+    return [
+      for (final id in ids)
+        if (byId[id] case final row?) row,
+    ];
   }
 
   Future<List<IngredientData>> getLatestIngredients({int limit = 10}) {
@@ -483,3 +529,11 @@ Expression<double> _netCarbsPer100g(Ingredient ing) {
 }
 
 String _normalizeSearchTerm(String value) => value.trim().toLowerCase();
+
+final _ingredientSearchSqlText = 'ĄĆĘŁŃÓŚŹŻąćęłńóśźż'
+    .split('')
+    .fold(
+      "lower(name || ' ' || coalesce(brand, ''))",
+      (expression, letter) =>
+          "replace($expression, '$letter', '${ingredientSearchWords(letter).single}')",
+    );

@@ -52,6 +52,64 @@ Future<int> insertLocal(DatabaseImpl db) async {
 }
 
 void main() {
+  test('saved ingredients match words from both the name and brand', () async {
+    final db = DatabaseImpl(NativeDatabase.memory());
+    addTearDown(db.close);
+    final product = (await db.ingredientDao.add(
+      IngredientCompanion.insert(
+        name: 'Parówki wieprzowe z szynki wędzone drobno rozdrobnione',
+        brand: const Value('Tarczyński'),
+        carbsPer100g: 2,
+        fiberPer100g: 0,
+        fatPer100g: 16,
+        proteinPer100g: 13,
+        nutritionConfidence: .8,
+      ),
+    ))!;
+    await db.ingredientDao.add(
+      IngredientCompanion.insert(
+        name: 'Parówki',
+        brand: const Value('Inna marka'),
+        carbsPer100g: 3,
+        fiberPer100g: 0,
+        fatPer100g: 12,
+        proteinPer100g: 11,
+        nutritionConfidence: .8,
+      ),
+    );
+    await db.batch((batch) {
+      batch.insertAll(db.ingredient, [
+        for (var index = 0; index < 250; index++)
+          IngredientCompanion.insert(
+            name: 'Alfabetycznie wcześniejszy składnik $index',
+            carbsPer100g: 1,
+            fiberPer100g: 0,
+            fatPer100g: 1,
+            proteinPer100g: 1,
+            nutritionConfidence: .8,
+          ),
+      ]);
+    });
+
+    for (final query in [
+      'parowki tarczynski',
+      'Tarczyński parówki',
+      'par tarcz',
+    ]) {
+      final meal = await db.searchIngredients(query, limit: 1);
+      expect(meal.single.localIngredientId, product.id, reason: query);
+      final picker = await db.ingredientDao.searchIngredientsByQuery(
+        queryString: query,
+        limit: 1,
+      );
+      expect(picker.single.id, product.id, reason: query);
+      final list = await db.ingredientDao
+          .watchIngredientsByQuery(queryString: query, limit: 1)
+          .first;
+      expect(list.single.id, product.id, reason: query);
+    }
+  });
+
   test(
     'default origins and mirrors never merge by product name and never refresh facts implicitly',
     () async {
