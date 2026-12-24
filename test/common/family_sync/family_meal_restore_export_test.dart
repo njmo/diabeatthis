@@ -21,6 +21,11 @@ void main() {
       ['{"version":1}', '{"additionalServing":0.5}'],
     );
     await source.mealDao.updateMealStatus(1, 'eating');
+    await source.customStatement(
+      'INSERT INTO meal_extended_carb_link '
+      '(meal_id,entry_created_at,grams,duration_minutes,manual) '
+      'VALUES (1,1000,15,90,1)',
+    );
     await expectLater(
       exportFamilyMealRestore(source, ownerUid: 'other', generationId: 'first'),
       throwsStateError,
@@ -52,6 +57,8 @@ void main() {
     final meal = await target.mealDao.getMealById(1);
     expect(meal?.completionDecision, '{"version":1}');
     expect(meal?.addOnBolusContext, '{"additionalServing":0.5}');
+    final link = await target.select(target.mealExtendedCarbLink).getSingle();
+    expect(link.manual, isTrue);
     expect(await target.select(target.mealStatusHistory).get(), hasLength(1));
   });
 

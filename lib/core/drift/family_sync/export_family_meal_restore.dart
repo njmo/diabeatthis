@@ -20,6 +20,7 @@ const familyMealRestoreColumns = <String, List<String>>{
     'request_at',
     'grams',
     'duration_minutes',
+    'manual',
     'created_at',
   ],
   'ingredient': [
