@@ -335,7 +335,9 @@ class WaitForBolusExecutor extends MealMonitorStateExecutor with Logging {
         );
       }
       mealMonitorContext.throwIfStopped(runtimeContext);
-      if (decision != MealDecision.bolusWaitThenEat) {
+      // Both bolus-first paths expose the eCarbs choice on the next step.
+      // Even with a zero-minute wait, the user must be able to skip eCarbs.
+      if (decision == MealDecision.eatNowBolusLater) {
         await waitForMealCompletionRequirements(
           runtimeContext,
           mealMonitorContext,

@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 
 import '../../data_sources/local_mirror/models/wizard_carbohydrate_component.dart';
@@ -146,13 +147,50 @@ class LocalMirrorDao extends DatabaseAccessor<DatabaseImpl>
     );
   }
 
-  Future<void> upsertExtendedCarb(ExtendedCarbCompanion event) {
+  Future<bool> upsertExtendedCarb(
+    ExtendedCarbCompanion event, {
+    int? observedAt,
+  }) async {
     final table = db.extendedCarb;
-
-    return into(table).insert(
-      event,
-      onConflict: DoUpdate((_) => event, target: [table.createdAt]),
+    final version = observedAt ?? clock.now().millisecondsSinceEpoch;
+    final update = event.copyWith(
+      isValid: Value(event.isValid.present ? event.isValid.value : true),
+      modifiedAt: Value(version),
     );
+
+    final stored = await into(table).insertReturningOrNull(
+      update,
+      onConflict: DoUpdate(
+        (_) => update,
+        target: [table.createdAt],
+        where: (old) =>
+            old.modifiedAt.isNull() |
+            old.modifiedAt.isSmallerOrEqualValue(version),
+      ),
+    );
+    return stored != null;
+  }
+
+  Future<void> invalidateExtendedCarbReplacedByTreat(
+    DateTime createdAt,
+    String externalId, {
+    required int observedAt,
+  }) async {
+    final table = db.extendedCarb;
+    await (update(table)..where(
+          (row) =>
+              row.createdAt.equals(createdAt.millisecondsSinceEpoch) &
+              row.externalId.equals(externalId) &
+              row.isValid.equals(true) &
+              (row.modifiedAt.isNull() |
+                  row.modifiedAt.isSmallerOrEqualValue(observedAt)),
+        ))
+        .write(
+          ExtendedCarbCompanion(
+            isValid: const Value(false),
+            modifiedAt: Value(observedAt),
+          ),
+        );
   }
 
   Future<void> attachWizardCarbohydrateComponent(
@@ -300,14 +338,6 @@ class LocalMirrorDao extends DatabaseAccessor<DatabaseImpl>
     await (delete(table)..where((row) => reference)).go();
   }
 
-  Future<void> deleteExtendedCarbByCreatedAt(DateTime? createdAt) async {
-    final table = db.extendedCarb;
-    final reference = _matchesTreatmentReference(table.createdAt, createdAt);
-    if (reference == null) return;
-
-    await (delete(table)..where((row) => reference)).go();
-  }
-
   Future<void> upsertDeviceStatus(DeviceStatusCompanion status) {
     final table = db.deviceStatus;
 
@@ -442,6 +472,7 @@ class LocalMirrorDao extends DatabaseAccessor<DatabaseImpl>
     DateTime start,
     DateTime end, {
     String? source,
+    bool includeInvalidated = false,
   }) {
     final query = select(db.extendedCarb)
       ..where((row) => _createdAtBetween(row.createdAt, start, end))
@@ -449,6 +480,9 @@ class LocalMirrorDao extends DatabaseAccessor<DatabaseImpl>
 
     if (source != null) {
       query.where((row) => row.source.equals(source));
+    }
+    if (!includeInvalidated) {
+      query.where((row) => row.isValid.equals(true));
     }
 
     return query.get();

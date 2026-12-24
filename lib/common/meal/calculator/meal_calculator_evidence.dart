@@ -32,8 +32,14 @@ class MealCalculatorEvidence {
   final Map<String, Map<String, dynamic>> _extended = {};
   List<Map<String, dynamic>> _submissions = const [];
   List<int> _mealWizardTimes = const [];
+  List<Map<String, dynamic>> _manualExtended = const [];
 
   bool update(Map<String, dynamic> payload) {
+    _manualExtended =
+        (payload['manualExtendedCarbs'] as List?)
+            ?.map((item) => Map<String, dynamic>.from(item as Map))
+            .toList() ??
+        const [];
     _mealWizardTimes =
         (payload['mealWizardTimes'] as List?)?.whereType<int>().toList() ??
         const [];
@@ -64,6 +70,7 @@ class MealCalculatorEvidence {
       final at = row['at'];
       if (id != null) {
         // The same local record may later acquire its Nightscout ID.
+        if (_isNewer(_extended['at:$at'], row)) continue;
         _extended.removeWhere(
           (_, known) => known['id'] == null && known['at'] == at,
         );
@@ -77,7 +84,22 @@ class MealCalculatorEvidence {
       if (id == null && existing.length == 1) {
         row['id'] = existing.single.value['id'];
       }
+      if (_isNewer(_extended[key], row)) continue;
       _extended[key] = row;
+    }
+    // A manual link can point outside the automatic receipt window. Check its
+    // current mirror version by start time, and retain explicit invalidations
+    // even after they release the link.
+    for (final row in _manualExtended) {
+      if (row['updatedAt'] == null) continue;
+      final at = row['at'];
+      if (_extended.values.any(
+        (known) => known['at'] == at && _isNewer(known, row),
+      )) {
+        continue;
+      }
+      _extended.removeWhere((_, known) => known['at'] == at);
+      _extended[row['id']?.toString() ?? 'at:$at'] = row;
     }
     // Entries another meal or request already owns never count again.
     final claimed =
@@ -85,7 +107,8 @@ class MealCalculatorEvidence {
         const <int>{};
     bolusConfirmed = event.carbs == 0;
     scheduledExtendedCarbRows = const [];
-    expectedExtendedCarbsStartAt = null;
+    expectedExtendedCarbsStarts = const [];
+    _scheduledDurationMs = null;
     carbsEntered = false;
     enteredCarbsTotal = 0;
     scheduledExtendedCarbsTotal = 0;
@@ -163,28 +186,44 @@ class MealCalculatorEvidence {
         final anchor =
             payload['mealWizardAt'] as int? ??
             (matching.isNotEmpty ? matching.first['at'] as int : started);
-        final expectedStarts =
+        expectedExtendedCarbsStarts =
             (_mealWizardTimes.isEmpty ? [anchor] : _mealWizardTimes)
                 .map((at) => at + Duration(minutes: delay).inMilliseconds)
                 .toList();
-        expectedExtendedCarbsStartAt = expectedStarts.first;
         _scheduledDurationMs = Duration(minutes: duration).inMilliseconds;
-        final scheduledRows = _extended.values
-            .where(
-              (row) =>
-                  row['valid'] == true &&
-                  !claimed.contains(row['at']) &&
-                  row['carbs'] is num &&
-                  (row['carbs'] as num).isFinite &&
-                  (row['carbs'] as num) > 0 &&
-                  row['duration'] ==
-                      Duration(minutes: duration).inMilliseconds &&
-                  expectedStarts.any(
-                    (expected) =>
-                        extendedCarbsStartMatches(row['at'] as int, expected),
+        final manualByStart = {
+          for (final row in _manualExtended) row['at']: row,
+        };
+        final scheduledRows =
+            [
+                  ..._extended.values.where(
+                    (row) => !manualByStart.containsKey(row['at']),
                   ),
-            )
-            .toList();
+                  for (final row in manualByStart.values)
+                    _extended.values
+                            .where((entry) => entry['at'] == row['at'])
+                            .lastOrNull ??
+                        row,
+                ]
+                .where(
+                  (row) =>
+                      row['valid'] == true &&
+                      !claimed.contains(row['at']) &&
+                      row['carbs'] is num &&
+                      (row['carbs'] as num).isFinite &&
+                      (row['carbs'] as num) > 0 &&
+                      (manualByStart.containsKey(row['at'])
+                          ? (row['duration'] as num) >=
+                                Duration.millisecondsPerMinute
+                          : row['duration'] == _scheduledDurationMs &&
+                                expectedExtendedCarbsStarts.any(
+                                  (expected) => extendedCarbsStartMatches(
+                                    row['at'] as int,
+                                    expected,
+                                  ),
+                                )),
+                )
+                .toList();
         final uniqueStarts = scheduledRows.map((row) => row['at']).toSet();
         if (uniqueStarts.length != scheduledRows.length) return false;
         scheduledExtendedCarbRows = List.unmodifiable(scheduledRows);
@@ -220,24 +259,39 @@ class MealCalculatorEvidence {
   int? _scheduledDurationMs;
 
   /// Start times of entries AAPS reported as no longer valid, or as edited to
-  /// a duration other than the schedule's. Only such evidence releases a
-  /// link; missing data never does.
+  /// a duration other than the schedule's. Manually linked entries keep
+  /// their actual duration for as long as they remain valid eCarbs.
   Set<int> get invalidatedExtendedCarbs => {
     for (final row in _extended.values)
-      if (row['at'] is int &&
-          (row['valid'] == false ||
-              (_scheduledDurationMs != null &&
-                  row['duration'] is int &&
-                  row['duration'] != _scheduledDurationMs)))
-        row['at'] as int,
+      if (row['at'] is int && _invalidated(row)) row['at'] as int,
   };
 
+  bool _invalidated(Map<String, dynamic> row) {
+    if (row['valid'] == false) return true;
+    final duration = row['duration'];
+    if (duration is! int) return false;
+    return _manualExtended.any((entry) => entry['at'] == row['at'])
+        ? duration < Duration.millisecondsPerMinute ||
+              (row['carbs'] as num) <= 0
+        : _scheduledDurationMs != null && duration != _scheduledDurationMs;
+  }
+
+  bool _isNewer(Map<String, dynamic>? current, Map<String, dynamic> incoming) {
+    final currentAt = current?['updatedAt'] as int?;
+    final incomingAt = incoming['updatedAt'] as int?;
+    return currentAt != null && (incomingAt == null || currentAt > incomingAt);
+  }
+
   /// When the planned eCarbs should start, once a schedule is known.
-  int? expectedExtendedCarbsStartAt;
+  List<int> expectedExtendedCarbsStarts = const [];
+
+  int? get expectedExtendedCarbsStartAt =>
+      expectedExtendedCarbsStarts.firstOrNull;
 
   Map<String, dynamic> get evidence => {
     'submissions': _submissions,
     'extendedCarbs': _extended.values.toList(),
+    if (_manualExtended.isNotEmpty) 'manualExtendedCarbs': _manualExtended,
     if (_mealWizardTimes.isNotEmpty) 'mealWizardTimes': _mealWizardTimes,
   };
 }

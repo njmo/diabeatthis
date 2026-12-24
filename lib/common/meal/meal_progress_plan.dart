@@ -28,6 +28,7 @@ class MealProgressPlan {
 MealProgressPlan mealProgressPlanForStatus(
   String? status, {
   MealDecision? decision,
+  int? waitMinutes,
   Iterable<String> history = const [],
   MealAddOnBolusContext? addOn,
   MealAddOnProgress? mirroredAddOn,
@@ -57,6 +58,7 @@ MealProgressPlan mealProgressPlanForStatus(
     final original = mealProgressPlanForStatus(
       progress.originalStatus,
       decision: decision,
+      waitMinutes: waitMinutes,
       history: history,
     );
     final stages = [
@@ -83,6 +85,10 @@ MealProgressPlan mealProgressPlanForStatus(
   // of eating must not be turned into a waiting phase by that status.
   final eatsImmediately =
       decision == MealDecision.bolusAndEatNow ||
+      (waitMinutes == 0 &&
+          (decision == MealDecision.bolusWaitThenEat ||
+              status == 'bolused-waiting' ||
+              history.contains('bolused-waiting'))) ||
       (decision == null &&
           (status == 'bolused-eating' ||
               (history.contains('bolused-eating') &&

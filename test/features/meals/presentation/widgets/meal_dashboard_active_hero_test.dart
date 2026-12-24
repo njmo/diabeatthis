@@ -418,6 +418,42 @@ void main() {
       expect(find.text(lang.mealNextStepBlocksNextMeal), findsOneWidget);
     });
 
+    testWidgets('a zero-minute wait shows the eCarbs choice without a timer', (
+      tester,
+    ) async {
+      await showMeals(
+        tester,
+        meals: [
+          Meal(
+            id: 7,
+            name: 'Dinner',
+            status: 'bolused-waiting',
+            plannedAt: now,
+          ),
+        ],
+        wait: (
+          mealId: 7,
+          startedAt: now,
+          deadline: now,
+          waitingForExtendedCarbs: true,
+        ),
+        firstRequest: (
+          carbs: 40,
+          extendedCarbs: 15,
+          enteredCarbs: 40,
+          enteredExtendedCarbs: 0,
+          carbsOwnershipKnown: true,
+        ),
+      );
+      expect(find.text('00:00'), findsNothing);
+      expect(find.text(lang.mealProgressWaiting), findsNothing);
+      expect(find.text(lang.mealLinkExtendedCarbsAction), findsOneWidget);
+      expect(
+        find.text(lang.mealStartEatingWithoutExtendedCarbs),
+        findsOneWidget,
+      );
+    });
+
     for (final requestLoading in [false, true]) {
       testWidgets('a wait held by eCarbs offers starting without them openly'
           '${requestLoading ? ' while the request still loads' : ''}', (

@@ -1,7 +1,8 @@
 import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 
-import '../../../core/drift/database_impl.dart';
+import '../../../core/domain/model/extended_carb.dart';
+import '../../../core/drift/database_impl.dart' hide ExtendedCarb;
 import '../meal_add_on_bolus_context.dart';
 import 'meal_calculator_bolus_evidence.dart';
 
@@ -35,11 +36,17 @@ class MealCalculatorStateUseCase {
   ) async {
     final meal = await db.mealDao.getMealById(id);
     final skippedAt = meal?.skippedExtendedCarbsRequestAt;
-    if (meal == null || meal.addOnBolusContext != null || skippedAt == null) {
+    if (meal == null || skippedAt == null) {
       return false;
     }
+    if (meal.addOnBolusContext != null) {
+      final context = MealAddOnBolusContext.decode(meal.addOnBolusContext);
+      return context?.requestedAt == requestAt &&
+          context?.requestedExtendedCarbs == 0 &&
+          skippedAt == requestAt?.millisecondsSinceEpoch;
+    }
     return requestAt == null
-        ? openedAt.millisecondsSinceEpoch < skippedAt
+        ? openedAt.millisecondsSinceEpoch <= skippedAt
         : skippedAt == requestAt.millisecondsSinceEpoch;
   }
 
@@ -50,7 +57,11 @@ class MealCalculatorStateUseCase {
     DateTime start,
     DateTime end,
   ) async {
-    final rows = await db.localMirrorDao.getExtendedCarbsBetween(start, end);
+    final rows = await db.localMirrorDao.getExtendedCarbsBetween(
+      start,
+      end,
+      includeInvalidated: true,
+    );
     final treats = await db.localMirrorDao.getTreatsBetween(start, end);
     return [
       for (final row in treats)
@@ -63,16 +74,7 @@ class MealCalculatorStateUseCase {
           'valid': true,
         },
       for (final row in rows)
-        {
-          'id': row.externalId,
-          'at': row.createdAt,
-          'observedAt': row.receivedAt,
-          'carbs': row.carbs?.round() ?? 0,
-          'duration': Duration(
-            minutes: row.durationMinutes ?? 0,
-          ).inMilliseconds,
-          'valid': true,
-        },
+        {..._mirroredExtendedCarbReceipt(row), 'observedAt': row.receivedAt},
     ];
   }
 
@@ -141,6 +143,96 @@ class MealCalculatorStateUseCase {
     return {for (final row in rows) row.read(table.entryCreatedAt)!};
   }
 
+  Future<List<Map<String, dynamic>>> readManualExtendedCarbs(
+    int mealId,
+    DateTime? requestAt,
+  ) async {
+    final table = db.mealExtendedCarbLink;
+    final mirror = db.extendedCarb;
+    final rows =
+        await (db.select(table).join([
+              leftOuterJoin(
+                mirror,
+                mirror.createdAt.equalsExp(table.entryCreatedAt),
+              ),
+            ])..where(
+              table.mealId.equals(mealId) &
+                  table.manual.equals(true) &
+                  (requestAt == null
+                      ? table.requestAt.isNull()
+                      : table.requestAt.equals(
+                          requestAt.millisecondsSinceEpoch,
+                        )),
+            ))
+            .get();
+    return [
+      for (final result in rows)
+        if (result.readTableOrNull(mirror) case final current?)
+          _mirroredExtendedCarbReceipt(current)
+        else
+          _linkedExtendedCarbReceipt(result.readTable(table)),
+    ];
+  }
+
+  Map<String, dynamic> _mirroredExtendedCarbReceipt(ExtendedCarbData row) => {
+    'id': row.externalId,
+    'at': row.createdAt,
+    'carbs': row.carbs?.round() ?? 0,
+    'duration': Duration(minutes: row.durationMinutes ?? 0).inMilliseconds,
+    'valid': row.isValid,
+    'updatedAt': row.modifiedAt ?? row.receivedAt,
+  };
+
+  Map<String, dynamic> _linkedExtendedCarbReceipt(
+    MealExtendedCarbLinkData row,
+  ) => {
+    'id': row.externalId,
+    'at': row.entryCreatedAt,
+    'carbs': row.grams,
+    'duration': Duration(minutes: row.durationMinutes).inMilliseconds,
+    'valid': true,
+  };
+
+  Future<bool> linkManualExtendedCarb(
+    int mealId,
+    DateTime? requestAt,
+    DateTime openedAt,
+    ExtendedCarb entry,
+  ) => db.transaction(() async {
+    final meal = await db.mealDao.getMealById(mealId);
+    final context = MealAddOnBolusContext.decode(meal?.addOnBolusContext);
+    if (meal == null ||
+        !const {
+          'waiting-for-bolus',
+          'bolused-waiting',
+          'eating-extra',
+        }.contains(meal.status) ||
+        context?.requestedAt != requestAt ||
+        (context != null && context.requestedExtendedCarbs <= 0) ||
+        await extendedCarbsSkipped(mealId, requestAt, openedAt) ||
+        !entry.isValid ||
+        entry.carbs <= 0 ||
+        entry.duration < Duration.millisecondsPerMinute) {
+      return false;
+    }
+    return linkExtendedCarbs(
+      mealId,
+      requestAt,
+      0,
+      false,
+      [
+        {
+          'id': entry.externalId,
+          'at': entry.createdAt.millisecondsSinceEpoch,
+          'carbs': entry.carbs,
+          'duration': entry.duration,
+        },
+      ],
+      const {},
+      manual: true,
+    );
+  });
+
   /// Links the matched entries and projects the confirmation in one
   /// transaction. While the meal is open, only an entry AAPS invalidated is
   /// unlinked; missing evidence never releases one. Once the meal has ended,
@@ -151,8 +243,9 @@ class MealCalculatorStateUseCase {
     int grams,
     bool confirmed,
     List<Map<String, dynamic>> rows,
-    Set<int> invalidated,
-  ) => db.transaction(() async {
+    Set<int> invalidated, {
+    bool manual = false,
+  }) => db.transaction(() async {
     final meal = await db.mealDao.getMealById(mealId);
     if (meal == null) return false;
     final context = MealAddOnBolusContext.decode(meal.addOnBolusContext);
@@ -173,7 +266,7 @@ class MealCalculatorStateUseCase {
       table,
     )..where((link) => link.entryCreatedAt.isIn(entries.keys))).get();
     if (owned.any((link) => link.mealId != mealId || link.requestAt != at)) {
-      if (requestAt != null) {
+      if (!manual && requestAt != null) {
         await _projectExtendedConfirmation(mealId, requestAt, grams, false);
       }
       return false;
@@ -195,7 +288,9 @@ class MealCalculatorStateUseCase {
           ))
           .go();
     }
+    final ownedByStart = {for (final link in owned) link.entryCreatedAt: link};
     for (final row in entries.values) {
+      final previous = ownedByStart[row['at']];
       final values = MealExtendedCarbLinkCompanion.insert(
         mealId: mealId,
         entryCreatedAt: row['at'] as int,
@@ -205,7 +300,16 @@ class MealCalculatorStateUseCase {
         durationMinutes: Duration(
           milliseconds: (row['duration'] as num).toInt(),
         ).inMinutes,
+        manual: Value(manual || previous?.manual == true),
       );
+      final externalId = values.externalId.value ?? previous?.externalId;
+      if (previous != null &&
+          previous.externalId == externalId &&
+          previous.grams == values.grams.value &&
+          previous.durationMinutes == values.durationMinutes.value &&
+          previous.manual == values.manual.value) {
+        continue;
+      }
       await db
           .into(table)
           .insert(
@@ -218,12 +322,13 @@ class MealCalculatorStateUseCase {
                     : values.externalId,
                 grams: values.grams,
                 durationMinutes: values.durationMinutes,
+                manual: values.manual,
               ),
               target: [table.entryCreatedAt],
             ),
           );
     }
-    if (requestAt != null) {
+    if (!manual && requestAt != null) {
       await _projectExtendedConfirmation(mealId, requestAt, grams, confirmed);
     }
     return true;

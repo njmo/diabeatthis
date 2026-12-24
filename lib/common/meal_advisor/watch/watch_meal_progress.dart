@@ -24,6 +24,7 @@ Map<String, Object?> watchMealProgress(
   final progress = mealProgressPlanForStatus(
     status,
     decision: decision,
+    waitMinutes: waitMinutes,
     history: history,
     addOn: addOn,
     mirroredAddOn: mirroredAddOn,
@@ -50,7 +51,7 @@ Map<String, Object?> watchMealProgress(
           case final DateTime deadline)
         'waitUntilMs': deadline.millisecondsSinceEpoch,
     if (stage == MealProgressStage.bolus ||
-        (stage == MealProgressStage.waiting && waitingForExtendedCarbs)) ...{
+        (status == 'bolused-waiting' && waitingForExtendedCarbs)) ...{
       if (waitingForExtendedCarbs) 'waitingForExtendedCarbs': true,
       if (carbs ?? addOn?.requestedCarbs case final int value) 'carbs': value,
       // Like the phone, a meal without eCarbs shows no eCarbs to enter.

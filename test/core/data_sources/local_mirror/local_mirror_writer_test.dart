@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:clock/clock.dart';
 import 'package:diabeatthis/core/data_sources/config/data_source_config.dart';
+import 'package:diabeatthis/core/data_sources/local_mirror/repositories/local_repository_mirroring.dart';
 import 'package:diabeatthis/core/data_sources/local_mirror/services/local_mirror_writer.dart';
 import 'package:diabeatthis/core/domain/model/bolus_calculator_result.dart';
 import 'package:diabeatthis/core/domain/model/bolus_wizard.dart' as domain;
@@ -26,6 +30,48 @@ void main() {
 
   tearDown(() async {
     await db.close();
+  });
+
+  test('an old history response cannot restore invalidated eCarbs', () async {
+    final time = DateTime.utc(2026, 1, 1, 12);
+    final entry = domain.ExtendedCarb(
+      externalId: 'entry',
+      createdAt: time,
+      carbs: 10,
+      duration: const Duration(hours: 1).inMilliseconds,
+    );
+    final response = Completer<List<domain.ExtendedCarb>>();
+    final stale = withClock(
+      Clock.fixed(time),
+      () => LocalRepositoryMirroring(writer).normalizedTreatments(
+        read: () => response.future,
+        source: TreatmentsSource.aaps,
+        operation: 'history',
+      ),
+    );
+    await withClock(
+      Clock.fixed(time.add(const Duration(seconds: 1))),
+      () => writer.mirrorTreatments([
+        entry.copyWith(isValid: false),
+      ], TreatmentsSource.aaps),
+    );
+    response.complete([entry]);
+    expect(await stale, isEmpty);
+    expect(
+      await db.localMirrorDao.getExtendedCarbsBetween(time, time),
+      isEmpty,
+    );
+    await withClock(
+      Clock.fixed(time.add(const Duration(seconds: 2))),
+      () => writer.mirrorTreatments([entry], TreatmentsSource.aaps),
+    );
+    expect(
+      (await db.localMirrorDao.getExtendedCarbsBetween(
+        time,
+        time,
+      )).single.isValid,
+      isTrue,
+    );
   });
 
   test('mirrors glucose readings into local storage', () async {

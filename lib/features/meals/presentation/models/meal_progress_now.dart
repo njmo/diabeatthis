@@ -70,7 +70,9 @@ class MealProgressNow {
         )
         .firstOrNull;
     final bolusAt = firstAt(_bolusStatuses.contains);
-    final waitStartedAt = firstAt((status) => status == 'bolused-waiting');
+    final waitStartedAt = details.advisorDecision?.initialWaitTime == 0
+        ? null
+        : firstAt((status) => status == 'bolused-waiting');
     MealExtendedCarbsProgress? extendedCarbs;
     final grams = proposal.grams;
     final duration = proposal.durationMinutes;
@@ -84,7 +86,10 @@ class MealProgressNow {
           ? null
           : anchor.add(Duration(minutes: delay));
       final durationMs = Duration(minutes: duration).inMilliseconds;
-      final matching = expected == null
+      final linked = details.firstRequestExtendedCarbs;
+      final matching = linked.isNotEmpty
+          ? linked
+          : expected == null
           ? const <ExtendedCarb>[]
           : (history?.extendedCarbs ?? const <ExtendedCarb>[])
                 .where(
@@ -102,12 +107,16 @@ class MealProgressNow {
         (sum, carb) => sum + carb.carbs,
       );
       final entered = enteredGrams >= grams ? matching.first : null;
-      extendedCarbs = MealExtendedCarbsProgress(
-        grams: grams,
-        durationMinutes: duration,
-        expectedStart: expected,
-        entered: entered,
-      );
+      final skipped = (details.meal.skippedExtendedCarbs ?? 0) > 0;
+      // The details page already shows the explicit skip and its amount.
+      if (!skipped || entered != null) {
+        extendedCarbs = MealExtendedCarbsProgress(
+          grams: grams,
+          durationMinutes: duration,
+          expectedStart: expected,
+          entered: entered,
+        );
+      }
     }
     return MealProgressNow(
       status: details.meal.status,

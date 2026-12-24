@@ -649,6 +649,7 @@ class MealDecisionRuntimeState extends ConsumerState<MealDecisionRuntime>
                 history: history,
                 addOn: addOn,
                 waitDeadline: wait?.deadline,
+                waitMinutes: advice?.initialWaitTime,
                 carbs: shownCarbs,
                 // eCarbs given as an extra bolus are never typed in as eCarbs.
                 extendedCarbs:

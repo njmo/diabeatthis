@@ -48,30 +48,39 @@ class MealDao extends DatabaseAccessor<DatabaseImpl> with _$MealDaoMixin {
         );
   }
 
-  /// Finishes a meal whose only remaining step is entering eCarbs, after the
-  /// user explicitly confirmed not entering them. The skipped grams stay on the
-  /// meal so its details show that eCarbs were not given.
-  Future<bool> skipPendingExtendedCarbs(int mealId) => transaction(() async {
+  /// Skips the remainder of an open request. An additional serving can still
+  /// be in progress, while a completion request finishes the meal.
+  Future<bool> skipPendingExtendedCarbs(
+    int mealId, {
+    DateTime? expectedRequestAt,
+    bool keepEating = false,
+  }) => transaction(() async {
     final current = await getMealById(mealId);
     final context = MealAddOnBolusContext.decode(current?.addOnBolusContext);
     if (current == null ||
-        current.status != 'waiting-for-bolus' ||
+        current.status != (keepEating ? 'eating-extra' : 'waiting-for-bolus') ||
         context == null ||
+        (expectedRequestAt != null &&
+            context.requestedAt != expectedRequestAt) ||
         context.awaitingBolus ||
         context.requestedExtendedCarbs <= 0 ||
         context.extendedCarbsConfirmed) {
       return false;
     }
-    if (!await tryUpdateMealStatus(
-      mealId,
-      'summarized',
-      occurredAt: clock.now(),
-    )) {
+    if (!keepEating &&
+        !await tryUpdateMealStatus(
+          mealId,
+          'summarized',
+          occurredAt: clock.now(),
+        )) {
       return false;
     }
     await writeMeal(
       mealId,
       MealCompanion(
+        addOnBolusContext: keepEating
+            ? Value(context.copyWith(requestedExtendedCarbs: 0).encode())
+            : const Value.absent(),
         // A meal reopened for an add-on can skip eCarbs again; keep the total.
         skippedExtendedCarbs: Value(
           (current.skippedExtendedCarbs ?? 0) +

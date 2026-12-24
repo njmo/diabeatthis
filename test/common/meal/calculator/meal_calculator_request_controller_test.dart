@@ -561,6 +561,26 @@ void _shownInAapsTests() {
       expect(refreshes, greaterThan(0));
     });
 
+    test(
+      'an off-schedule receipt refreshes the card without counting grams',
+      () async {
+        final owner = controller();
+        await owner.register(event, openedAt: opened);
+        await owner.observe(evidence());
+        final initialRefreshes = refreshes;
+        final received = evidence(extended: true);
+        received['extendedCarb']['at'] = wizardAt
+            .add(const Duration(minutes: 30))
+            .millisecondsSinceEpoch;
+        await owner.observe(received);
+
+        expect(amounts()[7]?.enteredExtendedCarbs, 0);
+        expect(refreshes, initialRefreshes + 1);
+        await owner.observe(received);
+        expect(refreshes, initialRefreshes + 1);
+      },
+    );
+
     test('entries owned by another meal do not count for this one', () async {
       final otherAt = wizardAt.add(const Duration(minutes: 2));
       final owner = controller(

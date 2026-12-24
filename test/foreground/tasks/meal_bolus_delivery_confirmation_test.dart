@@ -1,4 +1,7 @@
 import 'package:clock/clock.dart';
+import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_controller.dart';
+import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_controller_provider.dart';
+import 'package:diabeatthis/common/meal/calculator/meal_calculator_request_store.dart';
 import 'package:diabeatthis/common/monitoring/meal_monitoring_phase.dart';
 import 'package:diabeatthis/core/domain/model/manual_bolus.dart';
 import 'package:diabeatthis/core/domain/model/meal.dart';
@@ -7,6 +10,7 @@ import 'package:diabeatthis/core/drift/providers/database_provider.dart';
 import 'package:diabeatthis/core/notifications/providers/notifications_controller_provider.dart';
 import 'package:diabeatthis/features/dashboard/data/providers/meal_advisor_result_provider.dart';
 import 'package:diabeatthis/features/dashboard/data/utils/meal_advisor.dart';
+import 'package:diabeatthis/features/meal_advisor/domain/utils/wbt_extended_carbs_calculator.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_database_provider.dart';
 import 'package:diabeatthis/features/meals/data/providers/meal_wizard_recorder_provider.dart';
 import 'package:diabeatthis/foreground/event/internal/monitoring_status_changed.dart';
@@ -15,6 +19,7 @@ import 'package:diabeatthis/foreground/providers/calculator_submissions_provider
 import 'package:diabeatthis/foreground/providers/latest_bolus_wizard_provider.dart';
 import 'package:diabeatthis/foreground/providers/meal_bolus_delivery_history_provider.dart';
 import 'package:diabeatthis/foreground/runtime/task_cancelled_exception.dart';
+import 'package:diabeatthis/foreground/task/tasks/meal_monitor_task/executors/bolus_then_wait_executor.dart';
 import 'package:diabeatthis/foreground/task/tasks/meal_monitor_task/executors/finalize_meal_executor.dart';
 import 'package:diabeatthis/foreground/task/tasks/meal_monitor_task/executors/meal_monitor_state_executor.dart';
 import 'package:diabeatthis/foreground/task/tasks/meal_monitor_task/executors/wait_for_bolus_executor.dart';
@@ -149,6 +154,72 @@ void main() {
     harness.cancel();
     container.dispose();
   });
+
+  test(
+    'an immediate meal reaches the eCarbs choice once its calculator entry is accepted',
+    () async {
+      final at = clock.now();
+      final meal = Meal(
+        id: 1,
+        name: 'Meal',
+        status: 'waiting-for-bolus',
+        carbs: 20,
+      );
+      final calculator = MealCalculatorRequestController(
+        store: MemoryMealCalculatorRequestStore(),
+        publishWindow: (_, _) async {},
+        readContext: (_) async => null,
+        projectExtendedConfirmation: (_, _, _, _) async {},
+        onError: (error, stack) => Error.throwWithStackTrace(error, stack),
+      );
+      final updates = <String>[];
+      final container = ProviderContainer(
+        overrides: [
+          mealCalculatorRequestControllerProvider.overrideWithValue(calculator),
+          mealWizardRecorderProvider.overrideWithValue((_, _, _) async {}),
+          mealBolusDeliveryHistoryProvider.overrideWithValue((_) async => []),
+          notificationsControllerForegroundProvider.overrideWithValue(
+            FakeNotificationsController(),
+          ),
+          updateMealProvider.overrideWith(
+            (ref, args) async => updates.add(args.$2),
+          ),
+        ],
+      );
+      final harness = FakeRuntimeHarness(container: container);
+      addTearDown(() {
+        harness.cancel();
+        calculator.dispose();
+        container.dispose();
+      });
+      container.read(mealCalculatorRequestControllerProvider);
+      container
+          .read(latestBolusWizardProvider.notifier)
+          .update(testBolusWizard(createdAt: at, carbs: 20, insulin: 1));
+      final next =
+          await WaitForBolusExecutor(
+                initialAdvice: MealAdvice.full(
+                  MealDecision.bolusAndEatNow,
+                  null,
+                  at,
+                  extendedCarbs: const WbtExtendedCarbsSuggestion(
+                    kcal: 150,
+                    wbt: 1.5,
+                    grams: 15,
+                  ),
+                ),
+              )
+              .execute(
+                harness.runtimeContext,
+                MealMonitorContext(activeMeal: meal),
+              )
+              .timeout(const Duration(seconds: 3));
+      expect(next, isA<BolusThenWaitExecutor>());
+      expect((next as BolusThenWaitExecutor).recommendedMinutes, 0);
+      expect(updates, ['bolused-waiting']);
+      expect(await calculator.hasPendingScheduledExtendedCarbs(1), isTrue);
+    },
+  );
 
   test('wizard advances the meal before the late recorded bolus appears', () {
     fakeAsync((async) {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show mapEquals, setEquals;
@@ -29,6 +30,7 @@ class MealCalculatorRequestController {
     this.remindExtendedCarbs,
     this.readClaimedWizards,
     this.readClaimedExtendedCarbs,
+    this.readManualExtendedCarbs,
     this.extendedCarbsSkipped,
     this.linkExtendedCarbs,
     DateTime Function()? now,
@@ -51,6 +53,7 @@ class MealCalculatorRequestController {
   final void Function()? onEntriesChanged;
   Set<int> _savedEntries = const {};
   Map<int, MealFirstRequestAmounts> _savedAmounts = const {};
+  String _savedExtendedCarbEvidence = '[]';
   final Future<void> Function(int)? onTreatmentSurplus;
   final Future<List<int>?> Function(int, DateTime, int)? readAcceptedWizards;
   final Future<List<Map<String, dynamic>>> Function(DateTime, DateTime)?
@@ -72,6 +75,9 @@ class MealCalculatorRequestController {
   /// of this meal. A null request is the meal's first calculator request.
   final Future<Set<int>> Function(int mealId, DateTime? requestAt)?
   readClaimedExtendedCarbs;
+
+  final Future<List<Map<String, dynamic>>> Function(int, DateTime?)?
+  readManualExtendedCarbs;
 
   /// Persists the entries matched for this request together with the
   /// confirmation, replacing [projectExtendedConfirmation]. Returns false when
@@ -229,10 +235,9 @@ class MealCalculatorRequestController {
     if (evidence['extendedCarb'] case final Map carb) {
       final row = Map<String, dynamic>.from(carb);
       final at = row['at'] as int;
-      row['observedAt'] = _firstObservedAt.putIfAbsent(
-        at,
-        () => _now().millisecondsSinceEpoch,
-      );
+      final observedAt = _now().millisecondsSinceEpoch;
+      row['observedAt'] = _firstObservedAt.putIfAbsent(at, () => observedAt);
+      row['updatedAt'] = observedAt;
       _latest!['extendedCarb'] = row;
       while (_firstObservedAt.length > 4096) {
         _firstObservedAt.remove(_firstObservedAt.keys.first);
@@ -263,8 +268,11 @@ class MealCalculatorRequestController {
     if (!request.matchesMealStage(mealId, null)) {
       // A later stage closes only once its context is gone, as after
       // finishing without eCarbs; a newer pending stage stays open.
+      final context = await readContext(mealId);
       if (request.contextRequestedAt == null ||
-          await readContext(mealId) != null) {
+          (context != null &&
+              (context.requestedAt != request.contextRequestedAt ||
+                  context.requestedExtendedCarbs > 0))) {
         return;
       }
     }
@@ -373,7 +381,6 @@ class MealCalculatorRequestController {
     // A stage finished without its eCarbs has ended; it must not claim
     // entries made afterwards. Plain summarization keeps it open.
     if (id != null &&
-        context == null &&
         extendedCarbsSkipped != null &&
         await extendedCarbsSkipped!(
           id,
@@ -450,25 +457,6 @@ class MealCalculatorRequestController {
         ...request.tracker.evidence['extendedCarbs'] as List,
       ];
     }
-    if (request.event.extendedCarbs > 0 &&
-        readExtendedReceipts != null &&
-        request.event.extendedCarbsDelayMinutes != null) {
-      final anchor =
-          evidence['mealWizardAt'] as int? ??
-          request.openedAt.millisecondsSinceEpoch;
-      final expected = DateTime.fromMillisecondsSinceEpoch(
-        anchor,
-      ).add(Duration(minutes: request.event.extendedCarbsDelayMinutes!));
-      final receipts = await readExtendedReceipts!(
-        expected.subtract(extendedCarbsEarlyStartTolerance),
-        expected.add(extendedCarbsLateStartTolerance),
-      );
-      evidence['extendedCarbs'] = [
-        ...receipts,
-        // Live invalidations retained by the owner override stale mirror rows.
-        ...request.tracker.evidence['extendedCarbs'] as List,
-      ];
-    }
     if (id != null &&
         request.event.extendedCarbs > 0 &&
         readClaimedExtendedCarbs != null) {
@@ -490,7 +478,38 @@ class MealCalculatorRequestController {
         onError(error, stack);
       }
     }
+    if (id != null &&
+        request.event.extendedCarbs > 0 &&
+        readManualExtendedCarbs != null) {
+      evidence['manualExtendedCarbs'] = await readManualExtendedCarbs!(
+        id,
+        request.contextRequestedAt,
+      );
+    }
     var complete = request.tracker.update(evidence);
+    final starts = request.tracker.expectedExtendedCarbsStarts;
+    if (starts.isNotEmpty && readExtendedReceipts != null) {
+      // Use the same calculator anchors for the mirror read and the match.
+      final ordered = starts.toList()..sort();
+      final receipts = await readExtendedReceipts!(
+        DateTime.fromMillisecondsSinceEpoch(
+          ordered.first,
+        ).subtract(extendedCarbsEarlyStartTolerance),
+        DateTime.fromMillisecondsSinceEpoch(
+          ordered.last,
+        ).add(extendedCarbsLateStartTolerance),
+      );
+      if (receipts.isNotEmpty) {
+        complete = request.tracker.update({
+          ...evidence,
+          'extendedCarbs': [
+            ...receipts,
+            // Retained live updates override stale mirror rows.
+            ...request.tracker.evidence['extendedCarbs'] as List,
+          ],
+        });
+      }
+    }
     var extendedCarbsCounted = true;
     if (id != null &&
         request.event.extendedCarbs > 0 &&
@@ -592,11 +611,27 @@ class MealCalculatorRequestController {
     // The card also shows each first request's grams, so any change to them
     // refreshes it, not only a change in which meals have an entry.
     final amounts = mealFirstRequestAmounts(_requests.values);
+    final extendedCarbEvidence = jsonEncode([
+      for (final request in _requests.values)
+        if (request.event.mealId != null &&
+            request.hasPendingScheduledExtendedCarbs)
+          [
+            request.event.mealId,
+            request.openedAt.millisecondsSinceEpoch,
+            request.event.extendedCarbs,
+            request.event.extendedCarbsDurationMinutes,
+            request.shownInAaps?.extendedCarbs,
+            request.tracker.expectedExtendedCarbsStarts,
+            request.tracker.evidence['extendedCarbs'],
+          ],
+    ]);
     if (!_disposed &&
         (!setEquals(entries, _savedEntries) ||
-            !mapEquals(amounts, _savedAmounts))) {
+            !mapEquals(amounts, _savedAmounts) ||
+            extendedCarbEvidence != _savedExtendedCarbEvidence)) {
       _savedEntries = entries;
       _savedAmounts = amounts;
+      _savedExtendedCarbEvidence = extendedCarbEvidence;
       onEntriesChanged?.call();
     }
   }

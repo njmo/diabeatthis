@@ -134,6 +134,8 @@ final mealCalculatorRequestControllerProvider =
           }
           return useCase.readClaimedExtendedCarbs(id, requestAt);
         },
+        readManualExtendedCarbs: (id, requestAt) async =>
+            await stateUseCase()?.readManualExtendedCarbs(id, requestAt) ?? [],
         linkExtendedCarbs:
             (id, requestAt, grams, confirmed, rows, invalidated) async {
               // Unlinked eCarbs are not given; the next evaluation retries.
@@ -168,6 +170,12 @@ final mealCalculatorRequestControllerProvider =
 Stream<void> mealCalculatorRefreshTriggers(DatabaseImpl db) => db
     .customSelect(
       'SELECT id, status, add_on_bolus_context FROM meal',
-      readsFrom: {db.meal, db.mealWizardLink, db.bolusWizard},
+      readsFrom: {
+        db.meal,
+        db.mealWizardLink,
+        db.bolusWizard,
+        db.extendedCarb,
+        db.mealExtendedCarbLink,
+      },
     )
     .watch();

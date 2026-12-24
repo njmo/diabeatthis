@@ -191,6 +191,19 @@ void main() {
     );
   });
 
+  test('the meal details use the explicitly linked entry outside the plan', () {
+    final actual = _ecarbs(
+      calculatorAt.add(const Duration(minutes: 30)),
+      minutes: 90,
+    );
+    final now = MealProgressNow.from(
+      details: waiting.copyWith(firstRequestExtendedCarbs: [actual]),
+      history: null,
+      proposal: _proposal,
+    );
+    expect(now.extendedCarbs?.entered, actual);
+  });
+
   test('eCarbs with fewer grams than planned are not entered yet', () {
     final expected = calculatorAt.add(const Duration(minutes: 45));
     final partial = ExtendedCarb(

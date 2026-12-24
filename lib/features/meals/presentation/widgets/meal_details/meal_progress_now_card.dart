@@ -27,7 +27,7 @@ class MealProgressNowCard extends ConsumerWidget {
         : null;
     final carbs = progress.extendedCarbs;
     final waitingForExtendedCarbs =
-        wait?.waitingForExtendedCarbs == true ||
+        wait?.waitingForExtendedCarbs ??
         (progress.waitsBeforeEating && carbs != null && carbs.entered == null);
     final waitEndsAt = progress.waitEndsAt;
     final waitOver = waitEndsAt == null || !waitEndsAt.isAfter(now);

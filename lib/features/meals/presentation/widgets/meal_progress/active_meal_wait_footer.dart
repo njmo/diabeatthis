@@ -25,7 +25,9 @@ class ActiveMealWaitFooter extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final wait = ref.watch(mealWaitStatusProvider).value;
-    if (wait == null || wait.mealId != meal.id) {
+    if (wait == null ||
+        wait.mealId != meal.id ||
+        !wait.deadline.isAfter(wait.startedAt)) {
       return const SizedBox.shrink();
     }
     final now =

@@ -164,6 +164,14 @@ class ExternalEventHandler with Logging {
     }
     final rawTreatments = nativeTreatmentPayloads(event);
     if (rawTreatments != null) {
+      final extended = rawTreatments.where((row) {
+        final duration = row['duration'];
+        return row['carbs'] != null && duration is num && duration > 0;
+      }).length;
+      logI(
+        'AAPS treatments received: ${rawTreatments.length}, '
+        'with extended-carbohydrate fields: $extended',
+      );
       _treatmentBuffer.add(rawTreatments);
       return;
     }
