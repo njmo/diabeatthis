@@ -18,6 +18,7 @@ import '../../../core/notifications/handlers/notification_response_handler.dart'
 import '../../../core/notifications/in_app/in_app_notification_center.dart';
 import '../../../features/low_treatment/data/providers/low_treatment_suggestion_visibility_provider.dart';
 import '../../../features/low_treatment/presentation/controllers/low_treatment_sheet_launcher.dart';
+import '../../../features/meals/data/providers/meal_extended_carb_choices_provider.dart';
 import '../../providers/foreground_task_state_provider.dart';
 import '../../router/providers/app_router_provider.dart';
 import '../bridge/data_synchronization_bridge.dart';
@@ -119,6 +120,7 @@ class TaskEventHandler with Logging {
             _ref.invalidate(mealWaitStatusProvider);
             _ref.invalidate(mealCalculatorEntriesProvider);
             _ref.invalidate(mealFirstRequestAmountsProvider);
+            _ref.invalidate(mealExtendedCarbChoicesProvider);
           },
           alive: (data) {
             _ref.read(foregroundTaskStateProvider.notifier).setAlive(data);
@@ -137,6 +139,7 @@ class TaskEventHandler with Logging {
   void retryPendingUiActions() {
     _ref.invalidate(mealCalculatorEntriesProvider);
     _ref.invalidate(mealFirstRequestAmountsProvider);
+    _ref.invalidate(mealExtendedCarbChoicesProvider);
     _ref.invalidate(mealWaitStatusProvider);
     _ref.invalidate(lowTreatmentSuggestionVisibilityProvider);
     _lowTreatmentLauncher.retryPending();

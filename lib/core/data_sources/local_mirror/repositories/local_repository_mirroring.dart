@@ -1,3 +1,5 @@
+import 'package:clock/clock.dart';
+
 import '../../../domain/model/device_status.dart';
 import '../../../domain/model/glucose.dart';
 import '../../../domain/model/treatment_base.dart';
@@ -40,9 +42,15 @@ class LocalRepositoryMirroring with Logging {
     required TreatmentsSource source,
     required String operation,
   }) async {
+    // A history query can finish after a newer live edit or invalidation.
+    final observedAt = clock.now().millisecondsSinceEpoch;
     final records = await read();
     try {
-      return await _writer.mirrorTreatments(records, source);
+      return await _writer.mirrorTreatments(
+        records,
+        source,
+        observedAt: observedAt,
+      );
     } catch (error, stackTrace) {
       logW('$operation local mirror write failed: $error\n$stackTrace');
       return records;

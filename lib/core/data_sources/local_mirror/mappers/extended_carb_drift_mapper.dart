@@ -14,6 +14,7 @@ extension ExtendedCarbDriftMapper on domain.ExtendedCarb {
       createdAt: Value(createdAt.millisecondsSinceEpoch),
       carbs: Value(carbs.toDouble()),
       durationMinutes: Value(Duration(milliseconds: duration).inMinutes),
+      isValid: Value(isValid),
     );
   }
 }
@@ -25,6 +26,7 @@ extension ExtendedCarbDomainMapper on drift.ExtendedCarbData {
       createdAt: DateTime.fromMillisecondsSinceEpoch(createdAt),
       carbs: carbs?.round() ?? 0,
       duration: Duration(minutes: durationMinutes ?? 0).inMilliseconds,
+      isValid: isValid,
     );
   }
 }

@@ -1,6 +1,7 @@
 import '../../../../common/meal/manual_meal_decision.dart';
 import '../../../../common/meal/meal_completion_decision.dart';
 import '../../../../common/nutrition/meal_nutrition_totals.dart';
+import '../../../../core/domain/model/extended_carb.dart';
 import '../../../../core/domain/model/low_treatment_context.dart';
 import '../../../../core/domain/model/meal.dart' as domain;
 import '../../../low_treatment/domain/models/recorded_low_treatment.dart';
@@ -13,6 +14,7 @@ export '../../domain/models/ingredient_nutrition_data.dart';
 
 class MealDetailsData {
   final List<MealWizardAssignment>? wizardAssignments;
+  final List<ExtendedCarb> firstRequestExtendedCarbs;
   final MealRecordData meal;
   final MealAdvisorDecisionData? advisorDecision;
   final List<MealIngredientDetailsData> ingredients;
@@ -26,6 +28,7 @@ class MealDetailsData {
 
   const MealDetailsData({
     this.wizardAssignments,
+    this.firstRequestExtendedCarbs = const [],
     required this.meal,
     required this.advisorDecision,
     required this.ingredients,
@@ -40,6 +43,7 @@ class MealDetailsData {
 
   MealDetailsData copyWith({
     List<MealWizardAssignment>? wizardAssignments,
+    List<ExtendedCarb>? firstRequestExtendedCarbs,
     MealRecordData? meal,
     MealAdvisorDecisionData? advisorDecision,
     List<MealIngredientDetailsData>? ingredients,
@@ -53,6 +57,8 @@ class MealDetailsData {
   }) {
     return MealDetailsData(
       wizardAssignments: wizardAssignments ?? this.wizardAssignments,
+      firstRequestExtendedCarbs:
+          firstRequestExtendedCarbs ?? this.firstRequestExtendedCarbs,
       meal: meal ?? this.meal,
       advisorDecision: advisorDecision ?? this.advisorDecision,
       ingredients: ingredients ?? this.ingredients,

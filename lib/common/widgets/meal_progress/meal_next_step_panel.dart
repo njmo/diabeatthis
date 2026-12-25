@@ -26,11 +26,15 @@ class MealNextStepPanel extends StatelessWidget {
   const MealNextStepPanel({
     super.key,
     required this.step,
+    this.title,
+    this.prompt,
     this.note,
     this.actions = const [],
   });
 
   final MealNextStep step;
+  final String? title;
+  final Widget? prompt;
 
   /// Why the step matters beyond this meal, e.g. that it holds the next one.
   final String? note;
@@ -45,7 +49,7 @@ class MealNextStepPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = mealNextStepTitle(step);
+    final title = this.title ?? mealNextStepTitle(step);
     if (title == null) return const SizedBox.shrink();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark
@@ -120,6 +124,11 @@ class MealNextStepPanel extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(left: _indent, top: 6),
               child: Wrap(spacing: 5, runSpacing: 5, children: amounts),
+            ),
+          if (prompt case final prompt?)
+            Padding(
+              padding: const EdgeInsets.only(left: _indent, top: 8),
+              child: prompt,
             ),
           if (actions.isNotEmpty || note != null)
             Padding(

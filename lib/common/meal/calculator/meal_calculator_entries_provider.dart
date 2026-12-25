@@ -67,13 +67,14 @@ Map<int, MealFirstRequestAmounts> mealFirstRequestAmounts(
 
 /// Whether the meal's first calculator request still expects planned eCarbs
 /// in AAPS, as last recorded by the meal monitor.
-Future<bool> readMealFirstRequestExtendedCarbsPending(int mealId) async {
-  if (kIsWeb || !Platform.isAndroid) return false;
+Future<MealCalculatorRequest?> readPendingFirstExtendedCarbs(int mealId) async {
+  if (kIsWeb || !Platform.isAndroid) return null;
   return (await PreferencesMealCalculatorRequestStore().read())
       .map(MealCalculatorRequest.fromJson)
-      .any(
+      .where(
         (request) =>
             request.matchesMealStage(mealId, null) &&
             request.hasPendingScheduledExtendedCarbs,
-      );
+      )
+      .firstOrNull;
 }

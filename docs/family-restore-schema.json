@@ -48,7 +48,7 @@
     "local": ["is_synced","is_deleted"]
   },
   "extended_carb": {
-    "review": ["source","external_id","created_at","received_at","carbs","duration_minutes"],
+    "review": ["source","external_id","created_at","received_at","carbs","duration_minutes","is_valid","modified_at"],
     "local": ["is_synced","is_deleted"]
   },
   "family_cloud_connection": {
@@ -155,7 +155,7 @@
     "local": ["is_synced","is_deleted"]
   },
   "meal_extended_carb_link": {
-    "restore": ["id","meal_id","entry_created_at","external_id","request_at","grams","duration_minutes","created_at"],
+    "restore": ["id","meal_id","entry_created_at","external_id","request_at","grams","duration_minutes","manual","created_at"],
     "local": ["is_synced","is_deleted"]
   },
   "meal_wizard_link": {

@@ -13,6 +13,7 @@ CREATE TABLE meal_extended_carb_link (
   request_at INTEGER,
   grams REAL NOT NULL CHECK (grams > 0),
   duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
+  manual BOOLEAN NOT NULL DEFAULT FALSE,
   created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   UNIQUE (entry_created_at)
 );

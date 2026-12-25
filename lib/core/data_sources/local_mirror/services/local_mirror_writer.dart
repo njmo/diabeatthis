@@ -1,3 +1,5 @@
+import 'package:clock/clock.dart';
+
 import '../../../../common/history/bolus_wizard_grouping.dart';
 import '../../../../common/meal/meal_bolus_delivery.dart';
 import '../../../domain/model/bg_check.dart';
@@ -36,8 +38,10 @@ class LocalMirrorWriter with Logging {
 
   Future<List<Treatment>> mirrorTreatments(
     Iterable<Treatment> treatments,
-    TreatmentsSource source,
-  ) => _dao.transaction(() async {
+    TreatmentsSource source, {
+    int? observedAt,
+  }) => _dao.transaction(() async {
+    final version = observedAt ?? clock.now().millisecondsSinceEpoch;
     final batch = treatments.toList();
     final accepted = <Treatment>[];
     final rejectedWizards = <BolusWizard>{};
@@ -86,14 +90,22 @@ class LocalMirrorWriter with Logging {
         case ManualBolus():
           pendingBoluses.add(treatment);
         case Treat():
+          if (treatment.externalId case final id?) {
+            await _dao.invalidateExtendedCarbReplacedByTreat(
+              treatment.createdAt,
+              id,
+              observedAt: version,
+            );
+          }
           // Decide after calculator and delivery records have been persisted.
           accepted.add(treatment);
           continue;
         case ExtendedCarb():
-          if (treatment.isValid) {
-            await _dao.upsertExtendedCarb(treatment.toCompanion(source));
-          } else {
-            await _dao.deleteExtendedCarbByCreatedAt(treatment.createdAt);
+          if (!await _dao.upsertExtendedCarb(
+            treatment.toCompanion(source),
+            observedAt: version,
+          )) {
+            continue;
           }
         default:
           continue;

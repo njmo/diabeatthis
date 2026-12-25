@@ -7,20 +7,28 @@ import '../../../../common/notifications/meal_completion_notification_cleanup.da
 import '../../../../core/drift/providers/database_provider.dart';
 import '../../../../foreground/event/internal/meal_bolus_continued_manually.dart';
 
-/// After eating, with carbs covered, the meal waits only for eCarbs. The child
-/// may finish it without them after an explicit confirmation; the meal keeps
-/// the skipped grams so its details show that eCarbs were not given.
+/// Records skipped eCarbs for a completion request or an ongoing serving.
 Future<void> confirmFinishMealWithoutExtendedCarbs({
   required BuildContext context,
   required WidgetRef ref,
   required int mealId,
   required int grams,
+  required DateTime requestedAt,
+  bool keepEating = false,
 }) async {
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
-      title: Text(lang.mealFinishWithoutExtendedCarbsTitle),
-      content: Text(lang.mealFinishWithoutExtendedCarbsBody(grams)),
+      title: Text(
+        keepEating
+            ? lang.mealSkipExtendedCarbsTitle
+            : lang.mealFinishWithoutExtendedCarbsTitle,
+      ),
+      content: Text(
+        keepEating
+            ? lang.mealSkipExtraExtendedCarbsBody(grams)
+            : lang.mealFinishWithoutExtendedCarbsBody(grams),
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialog, false),
@@ -28,7 +36,11 @@ Future<void> confirmFinishMealWithoutExtendedCarbs({
         ),
         FilledButton(
           onPressed: () => Navigator.pop(dialog, true),
-          child: Text(lang.mealFinishWithoutExtendedCarbs),
+          child: Text(
+            keepEating
+                ? lang.mealSkipExtendedCarbsConfirm
+                : lang.mealFinishWithoutExtendedCarbs,
+          ),
         ),
       ],
     ),
@@ -40,15 +52,25 @@ Future<void> confirmFinishMealWithoutExtendedCarbs({
   final finished = await ref
       .read(databaseProvider)
       .mealDao
-      .skipPendingExtendedCarbs(mealId);
+      .skipPendingExtendedCarbs(
+        mealId,
+        expectedRequestAt: requestedAt,
+        keepEating: keepEating,
+      );
   if (!finished) {
     messenger.showSnackBar(
-      SnackBar(content: Text(lang.mealFinishWithoutExtendedCarbsFailed)),
+      SnackBar(
+        content: Text(
+          keepEating
+              ? lang.mealSkipExtraExtendedCarbsFailed
+              : lang.mealFinishWithoutExtendedCarbsFailed,
+        ),
+      ),
     );
     return;
   }
   // The monitor closes the calculator request and stops waiting for eCarbs;
   // the eCarbs instruction must not stay visible after the decision.
   router.send(MealBolusContinuedManually(mealId));
-  await cleanup.call(mealId, requiresBolus: false);
+  if (!keepEating) await cleanup.call(mealId, requiresBolus: false);
 }

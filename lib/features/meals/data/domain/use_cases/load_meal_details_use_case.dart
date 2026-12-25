@@ -3,6 +3,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../../../common/l10n/language.dart';
 import '../../../../../common/nutrition/meal_nutrition_totals.dart';
+import '../../../../../core/domain/model/extended_carb.dart' as domain;
 import '../../../../../core/drift/database_impl.dart';
 import '../../../../../core/drift/providers/database_provider.dart';
 import '../../mappers/meal_details_data_mapper.dart';
@@ -71,8 +72,24 @@ class LoadMealDetailsUseCase {
         : null;
     final copySource = await _loadCopySource(db, meal);
     final copyUsages = await _loadCopyUsages(db, meal);
+    final extendedLinks =
+        await (db.select(db.mealExtendedCarbLink)
+              ..where(
+                (row) => row.mealId.equals(mealId) & row.requestAt.isNull(),
+              )
+              ..orderBy([(row) => OrderingTerm.asc(row.entryCreatedAt)]))
+            .get();
 
     return MealDetailsData(
+      firstRequestExtendedCarbs: [
+        for (final link in extendedLinks)
+          domain.ExtendedCarb(
+            externalId: link.externalId,
+            createdAt: DateTime.fromMillisecondsSinceEpoch(link.entryCreatedAt),
+            carbs: link.grams.round(),
+            duration: Duration(minutes: link.durationMinutes).inMilliseconds,
+          ),
+      ],
       wizardAssignments: await MealWizardLinkRepository(
         db,
       ).assignmentsForMeal(mealId),

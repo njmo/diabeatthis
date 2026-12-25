@@ -28,6 +28,7 @@ final mealProgressPlanProvider = StreamProvider.autoDispose
         yield mealProgressPlanForStatus(
           meal.status,
           decision: advice?.decision,
+          waitMinutes: advice?.wait?.recommendedMinutes,
           history: history.map((entry) => entry.status),
           addOn: addOn,
         );

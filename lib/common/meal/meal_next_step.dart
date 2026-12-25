@@ -70,7 +70,7 @@ class MealNextStep {
   /// continuation's own rules: no awaited bolus, no unentered eCarbs).
   final bool canContinueWithoutLink;
 
-  /// The meal may finish with its remaining eCarbs recorded as skipped.
+  /// The remaining eCarbs may be skipped once the ordinary carbs are covered.
   final bool canSkipExtendedCarbs;
 
   /// The child may start eating without the first request's eCarbs.
@@ -191,6 +191,7 @@ MealNextStep _requestStep({
       extendedCarbs: extendedCarbs.missing,
       enteredExtendedCarbs: extendedCarbs.entered,
       bolusPending: true,
+      extendedCarbsPending: extendedCarbs.missing != null,
       canContinueWithoutLink: waitingForBolus,
     );
   }
@@ -222,7 +223,6 @@ MealNextStep _requestStep({
     extendedCarbsPending: extendedCarbsPending,
     canContinueWithoutLink:
         waitingForBolus && !bolusPending && !extendedCarbsPending,
-    canSkipExtendedCarbs:
-        waitingForBolus && !bolusPending && extendedCarbsPending,
+    canSkipExtendedCarbs: !bolusPending && extendedCarbsPending,
   );
 }
